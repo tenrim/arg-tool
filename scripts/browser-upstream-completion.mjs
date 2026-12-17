@@ -348,6 +348,9 @@ try {
   await page.waitForSelector('#tonal-native:visible');
   assert.equal(await page.locator('#tonal-module,#tonal-method,#tonal-args').count(), 0);
   await page.getByRole('button', { name: '计算音程／移调', exact: true }).click();
+  await page.waitForFunction(() =>
+    document.getElementById('tonal-output').value.includes('半音数：7'),
+  );
   assert.match(await page.locator('#tonal-output').inputValue(), /半音数：7/);
   await page.locator('#tonal-operation').selectOption('transpose');
   await page.locator('#tonal-second').fill('-1');
@@ -414,7 +417,7 @@ try {
     (await import('./preferences.js')).setPreferences({ showAdvancedParameters: true }),
   );
   await page.locator('#video-advanced>summary').click();
-  await page.waitForSelector('#video-capabilities:visible');
+  await page.locator('#video-use-command').check();
   await page.waitForFunction(() => document.getElementById('video-mode').value === 'native');
   await page.locator('#video-file').setInputFiles([
     { name: 'original.mp4', mimeType: 'video/mp4', buffer: Buffer.from('fixture') },
@@ -423,15 +426,19 @@ try {
   ]);
   await page.locator('#video-run').click();
   await page.waitForFunction(() =>
-    document.getElementById('video-status').textContent.includes('输入文件名重复'),
+    document.getElementById('video-status').textContent.includes('不重复'),
   );
   await page.locator('#video-file').setInputFiles([]);
-  await page.locator('#video-capabilities').click();
+  await page.evaluate(() => {
+    location.hash = 'video?task=native%3Avideo-capabilities';
+  });
+  await page.waitForFunction(() => document.getElementById('video-mode').value === 'capabilities');
+  await page.locator('#video-run').click();
   await page
     .waitForFunction(
       () => {
         const s = document.getElementById('video-status').textContent;
-        return s && !s.includes('正在');
+        return /处理完成|处理失败/.test(s);
       },
       null,
       { timeout: 120000 },
@@ -445,9 +452,9 @@ try {
       );
       throw e;
     });
-  assert.match(await page.locator('#video-status').textContent(), /已从真实固定核心/);
+  assert.match(await page.locator('#video-status').textContent(), /处理完成/);
   const dl = page.waitForEvent('download');
-  await page.getByRole('link', { name: '下载完整核心能力与帮助', exact: true }).click();
+  await page.locator('a[download="ffmpeg-capabilities.txt"]').click();
   const downloaded = await dl,
     capabilityText = await readFile(await downloaded.path(), 'utf8');
   assert.match(capabilityText, /libavcodec/);

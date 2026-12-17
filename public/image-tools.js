@@ -36,6 +36,7 @@ function pngDecoder() {
     document.head.append(script);
   }));
 }
+import { svgInspector } from './material-tools/svg.js';
 export function initImageTools() {
   let image = null,
     bytes = null,
@@ -339,6 +340,11 @@ export function initImageTools() {
   for (const id of ['lsb-channels', 'lsb-pixel-order', 'lsb-bit-order', 'lsb-trim'])
     $(id).onchange = extractionChanged;
   $('lsb-offset').oninput = extractionChanged;
+  let svgFile = null;
+  const svgTool = svgInspector(() => svgFile);
+  svgTool.root.dataset.svgInspector = '';
+  svgTool.root.hidden = true;
+  $('image-info').after(svgTool.root);
   async function load(file, { isCurrent = () => true } = {}) {
     if (!isCurrent()) return false;
     document.dispatchEvent(new Event('arg:imagechange'));
@@ -351,6 +357,15 @@ export function initImageTools() {
     $('image-gallery').replaceChildren();
     $('image-empty').hidden = false;
     canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    svgTool.clear();
+    svgFile = /\.svg$/i.test(file.name) || file.type === 'image/svg+xml' ? file : null;
+    svgTool.root.hidden = !svgFile;
+    if (svgFile) {
+      $('image-info').textContent = file.name + ' · SVG 矢量图';
+      svgTool.root.open = true;
+      status('可在 SVG 图层与结构检查中读取矢量内容。');
+      return true;
+    }
     $('image-info').textContent = '正在读取：' + file.name;
     status('正在读取图片…');
     try {
@@ -422,21 +437,9 @@ export function initImageTools() {
       return false;
     }
   }
-  const zone = $('image-input').closest('.upload-zone');
   $('image-input').onchange = (event) => {
     const file = event.target.files[0];
     event.target.value = '';
-    if (file) load(file);
-  };
-  zone.ondragover = (event) => {
-    event.preventDefault();
-    zone.classList.add('dragover');
-  };
-  zone.ondragleave = () => zone.classList.remove('dragover');
-  zone.ondrop = (event) => {
-    event.preventDefault();
-    zone.classList.remove('dragover');
-    const file = event.dataTransfer.files[0];
     if (file) load(file);
   };
   $('image-view').onclick = view;

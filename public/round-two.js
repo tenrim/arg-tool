@@ -37,7 +37,8 @@ export function initRoundTwo({ getAudio, getImage, getFile }) {
     analysis = uiElement('div'),
     analysisSurface = surface('');
   for (const child of [...base.children])
-    if (!child.matches('.upload-zone,#image-info')) analysisSurface.append(child);
+    if (!child.matches('.upload-zone,#image-info,[data-svg-inspector]'))
+      analysisSurface.append(child);
   analysis.append(analysisSurface);
   for (const child of [...image.children])
     if (child !== base && !child.matches('.page-heading,.tool-provenance')) analysis.append(child);

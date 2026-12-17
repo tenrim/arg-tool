@@ -116,6 +116,52 @@ test('every registered browser suite exists and full verification uses the same 
     'Every existing first-party module needs a test owner',
   );
 });
+test('文件、预热、配方与跨页结果都有离线回归，真实图片服务仅按需运行', async () => {
+  const cases = [
+    ['file-drop', ['ui/file-drop']],
+    ['page-preparation', ['page-preparation', 'prepared-worker']],
+    [
+      'material-tools',
+      ['material-tools/pdf', 'material-tools/sheet-selection', 'file-workbench/folder'],
+    ],
+    [
+      'chef-compatibility',
+      [
+        'cyberchef-client',
+        'cyberchef-worker',
+        'cyberchef-operation-corrections',
+        'chef-tools/worker-crypto',
+        'chef-tools/parameter-model',
+        'chef-tools/schema',
+      ],
+    ],
+    [
+      'retained-results',
+      [
+        'tool-preferences',
+        'basics/session',
+        'round4/grid-cutter',
+        'video/commands',
+        'chef-tools/task-view',
+        'media-workspace/audio',
+        'parameter-presets',
+      ],
+    ],
+  ];
+  const files = cases.flatMap(([, names]) => names.map((name) => 'public/' + name + '.js'));
+  const plan = await planChecks(files);
+  assert.deepEqual(plan.unknown, []);
+  for (const [suite, names] of cases) {
+    const check = plan.checks.find((row) => row.id === 'browser:' + suite);
+    for (const name of names)
+      assert.ok(check?.reasons.includes('public/' + name + '.js'), suite + ': ' + name);
+  }
+  assert.ok(integrationBrowserSuites.includes('image-survey'));
+  const survey = await planChecks(['scripts/browser-image-survey.mjs']);
+  assert.deepEqual(survey.unknown, []);
+  assert.ok(ids(survey).includes('browser:image-survey-local'));
+  assert.ok(!ids(survey).includes('browser:image-survey'));
+});
 test('vendor license notices still select integrity; UI lifecycle imports retain motion coverage', async () => {
   const [notice, source, component] = await Promise.all([
     planChecks(['public/vendor/round1/LICENSE.md']),

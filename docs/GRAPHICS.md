@@ -32,11 +32,15 @@
 
 `UPSTREAM.json` 保留输入／输出 SHA-256，运行包保留依赖、字体原始通知。字体获取地址、Git blob 和 SHA-256 在 `upstream/graphics/notices.json`，Excalidraw 主许可证来自官方 v0.18.1 标签。
 
+Excalidraw 0.18.1 在打开白板和退出只读模式时都会注册 `unload`，回调只调用 `onBlur()` 重置按键状态。固定运行包 `excalidraw-entry.js:62,153` 对应 npm 包 `dist/dev/index.js:25185–25191,30395,30489`。为兼容禁用该事件的浏览器，`graphics/engines.js` 在白板实例存活期间临时适配窗口的监听注册与移除，按固定包的回调源码和参数把这对操作转到 `pagehide`。多个白板共用适配，最后一个销毁时还原。笔记保存仍由原控制器负责。更新固定包时需复核该回调，若上游已改用受支持事件则移除适配。
+
 公共编辑器主题在 `ui/components.css`，页面 CSS 只负责布局。编辑器装饰性 CSS 动效关闭，绘图及拖动保持即时响应。
 
 ## 定向验证
 
 `tests/graphics.test.mjs` 覆盖格式、关系、安全资源、完整来源字节、备份和修订冲突。`scripts/browser-graphics.mjs` 使用真实编辑器检查绘图、脑图、工具结果联动、笔记预览／再次编辑、保存失败恢复，以及桌面、手机、子目录。共享导航、笔记、UI 与许可按测试计划选择对应契约。
+
+`scripts/browser-graphics.mjs` 在禁用 `unload` 的权限策略下检查完整操作和控制台错误。`scripts/browser-graphic-contracts.mjs` 还检查两个白板依次销毁时的监听数、独立窗口监听及原始方法还原。
 
 ## 控制器分工（2026-11-01）
 

@@ -151,7 +151,8 @@ function initFoundation() {
         );
     },
   });
-  function configure() {
+  function configure(event) {
+    if (event?.detail?.uiSource === 'navigation' && event.detail.unchanged) return;
     session.invalidate();
     const type = family.value;
     dir.querySelector('[value=encode]').textContent =

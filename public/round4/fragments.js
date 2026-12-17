@@ -14,6 +14,7 @@ import {
 } from './common.js';
 import { clamp, zoomAt, pinchView } from './fragment-geometry.js';
 import { resultRecording, canvasRecord } from '../result-recording.js';
+import { gridCutter } from './grid-cutter.js';
 export function init(root) {
   root.classList.add('frag-root');
   uiRender(
@@ -479,10 +480,12 @@ export function init(root) {
     if (e.code === 'Space') space = false;
   };
   host.onblur = () => (space = false);
-  $('frag-files').onchange = async () => {
+  const cutter = gridCutter(addFragments);
+  root.querySelector('.frag-toolbar').after(cutter.root);
+  $('frag-files').onchange = () => addFragments([...$('frag-files').files]);
+  async function addFragments(files) {
     recording.clear();
     const token = ++version,
-      files = [...$('frag-files').files],
       pending = [];
     try {
       if (!files.length) return;
@@ -531,7 +534,7 @@ export function init(root) {
       pending.forEach((a) => a.image.close());
       if (token === version) $('frag-files').value = '';
     }
-  };
+  }
   $('frag-resize').onclick = () => {
     try {
       const w = Math.round(finite($('frag-width').value, 100, 4096)),

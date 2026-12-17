@@ -18,6 +18,7 @@ import {
   updateStatus,
 } from '../ui/index.js';
 import { resultRecording } from '../result-recording.js';
+import { fontInspector } from './font-inspector.js';
 import { LANGUAGES, viewsFor } from './catalog.js';
 import { characterModel, exportCharacters } from './model.js';
 
@@ -71,6 +72,7 @@ export function mountCharacterTables(main) {
             Field({ label: '在当前分组查找', control: query }),
           ],
         }),
+        fontInspector().root,
         note,
         Toolbar({ children: [summary, copyPage, download] }),
         grid,
@@ -95,8 +97,10 @@ export function mountCharacterTables(main) {
   const drafts = new Map();
   const currentLanguage = () => LANGUAGES.find((l) => l.id === language.value);
   function groups() {
-    view.replaceChildren(...viewsFor(currentLanguage()).map(([id, title]) => Option(title, id)));
-    view.value = drafts.get(language.value)?.view || currentLanguage().defaultView;
+    const available = model ? model.views(currentLanguage()) : viewsFor(currentLanguage());
+    const draft = drafts.get(language.value)?.view;
+    view.replaceChildren(...available.map(([id, title]) => Option(title, id)));
+    view.value = available.some(([id]) => id === draft) ? draft : currentLanguage().defaultView;
     query.value = drafts.get(language.value)?.query || '';
     note.textContent =
       currentLanguage().note +
@@ -208,6 +212,7 @@ export function mountCharacterTables(main) {
       const data = await response.json();
       if (disposed || controller.signal.aborted) return;
       model = characterModel(data);
+      groups();
       if (!panel.hidden) render();
     } catch (error) {
       if (error.name !== 'AbortError' && !disposed) {

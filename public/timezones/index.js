@@ -27,7 +27,6 @@ import {
 } from '../ui/index.js';
 import { notebookActions } from '../handoff/button.js';
 import { mountTaskLifecycle } from '../capabilities/task-lifecycle.js';
-import { CLDR_VERSION } from '../reference-locale/names.js';
 
 export function mountTimezones(main) {
   const prior = main.querySelector('#panel-timezones');
@@ -289,7 +288,7 @@ export function mountTimezones(main) {
         updateStatus(searchStatus, `找到 ${total} 个名称，当前显示 ${result.items.length} 个。`);
         updateStatus(
           metadata,
-          `IANA ${result.version} · ${result.zoneCount} 个完整默认编译名称（含别名）。中文城市及国家／地区名称取自本地 Unicode CLDR ${CLDR_VERSION}；未收录名称和历史规则说明保留原文。`,
+          `IANA ${result.version} · ${result.zoneCount} 个完整默认编译名称（含别名）。中文城市及国家／地区名称取自本地 Unicode CLDR ${result.localeVersion}；未收录名称和历史规则说明保留原文。`,
         );
       },
       (message) => {

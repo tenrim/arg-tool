@@ -309,6 +309,7 @@ try {
     await page.locator('#ct-audio .ct-source').selectOption('text');
     assert.equal(await page.locator('#ct-audio .ct-input').inputValue(), '保留输入与来源状态');
     await page.locator('#ct-audio .ct-source').selectOption('shared');
+    await page.locator('#panel-audio>.tool-provenance summary').first().click();
     const notices = page.locator('#panel-audio>.tool-provenance .project-notices').first();
     await notices.locator('summary').click();
     await notices.locator('a').first().waitFor({ state: 'visible' });
@@ -343,10 +344,12 @@ try {
       await page.waitForFunction(() =>
         document.querySelector('#ct-audio .ct-status').textContent.startsWith('处理完成'),
       );
-      assert(
-        await page.locator('#ct-audio .ct-result textarea').isVisible(),
-        'a real result replaces the empty state with its full text view',
-      );
+      const structured = page.locator('#ct-audio .ct-result [data-chef-result=structured]');
+      assert(await structured.isVisible());
+      assert.match(await structured.innerText(), /audio-meta-1\.0/);
+      const metadata = JSON.parse(await structured.getByLabel('原始 JSON 数据').inputValue());
+      assert.equal(metadata.artifact.container.type, 'wav');
+      assert.equal(metadata.artifact.byte_length, 32044);
       assert.equal(await page.locator('#ct-audio .ct-result [data-ui=empty-state]').count(), 0);
       assert(
         await page.locator('#ct-audio-result-notebook').isEnabled(),
@@ -406,14 +409,24 @@ try {
           .evaluateAll((nodes) =>
             nodes.map((n) => ({
               align: getComputedStyle(n).alignItems,
+              controls: [...n.children]
+                .map(
+                  (child) =>
+                    child.querySelector('.ui-select-trigger,input,select,textarea,button') || child,
+                )
+                .filter((control) => control.getClientRects().length)
+                .map((control) => control.getBoundingClientRect().bottom),
               margins: [...n.querySelectorAll(':scope>[data-ui=field]')].map(
                 (f) => getComputedStyle(f).marginBottom,
               ),
             })),
           );
         assert(rows.length);
+        assert(rows.some((row) => row.controls.length >= 2));
         for (const row of rows) {
-          assert.equal(row.align, 'flex-end');
+          assert(['flex-end', 'flow-end', 'end'].includes(row.align), row.align);
+          if (row.controls.length > 1)
+            assert(Math.max(...row.controls) - Math.min(...row.controls) < 2, JSON.stringify(row));
           assert(row.margins.every((m) => m === '0px'));
         }
       }
@@ -450,10 +463,14 @@ try {
     });
     await page.waitForFunction(() => document.getElementById('hanzi-output').clientHeight < 120);
     await go(page, 'encoding/base?task=topic%3Abase-family&op=To+Base32', 'encoding');
+    await page.evaluate(async () =>
+      (await import('./preferences.js')).setPreferences({ showAdvancedParameters: true }),
+    );
+    await page.locator('#panel-encoding .ct-advanced:not([open]) > summary').click();
     const alphabet = page.locator('#panel-encoding .chef-editable-value');
     if (width === 1920) {
       const bounds = await alphabet
-        .locator('.ui-select-trigger,input')
+        .locator('.ui-select-trigger:visible,select:not([data-animate-ui]):visible,input:visible')
         .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().top));
       assert.equal(bounds.length, 2);
       assert(Math.abs(bounds[0] - bounds[1]) < 2, 'preset and editable value share a row');

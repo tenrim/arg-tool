@@ -161,6 +161,13 @@ test('ZIP and GZIP round trips, corruption and bounds fail explicitly', () => {
   assert.throws(() => extractArchive(huge, 0), /32 MB/);
 });
 test('Coordinates round-trip UTM/MGRS/geohash and hemisphere notation', () => {
+  const seconds = coordinate('10°0′30″N', true);
+  for (const input of ['10°30″N', '10°30"N', '10D30SN', '10 0 30 N'])
+    assert.equal(coordinate(input, true), seconds);
+  assert.equal(coordinate('10°30′N', true), 10.5);
+  assert.equal(coordinate('10°30″W', false), -seconds);
+  assert.equal(distanceBearing(10, 0, seconds, 0).distance.toFixed(3), '0.927');
+  assert.throws(() => coordinate('10°60″N', true));
   assert.equal(coordinate('39°54′0″N', true), 39.9);
   assert.equal(coordinate('0°30′0″S', true), -0.5);
   assert.equal(coordinate('116.4E', false), 116.4);

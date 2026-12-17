@@ -43,7 +43,14 @@ sources:
     url: /vendor/cyberchef/modules/Crypto.js
     language: en
     kind: implementation
-    locator: JWT Sign 使用 jsonwebtoken；浏览器 Worker 中存在密钥类型运行错误
+    locator: JWT Sign 的输入及算法参数
+  - id: adapter
+    title: JWT 签名与密钥导入
+    publisher: 迷雾工具箱
+    url: /chef-tools/worker-crypto.js
+    language: zh-CN
+    kind: implementation
+    locator: sign、jwtKey
 ---
 
 ## 介绍
@@ -64,7 +71,7 @@ HS256 使用 HMAC-SHA256，RFC 7518 要求密钥至少 256 位。RS256 使用 RS
 ## 可独立复算的签名样例
 <!-- sources: jws, jwa -->
 
-这些例子只使用公开测试材料，按 RFC 签名输入复算。固定载荷中的 iat 已经写明，避免库自动补充当前时间使结果变化。章末另有当前入口的运行说明。
+这些例子只使用公开测试材料，按 RFC 签名输入复算。固定载荷中的 iat 已经写明，避免库自动补充当前时间使结果变化。后两例按给定字节计算，重新序列化 JSON 或补入头部字段都会改变结果。
 
 :::example HS256 的完整表示
 [输入]
@@ -96,11 +103,11 @@ HMAC-SHA512 产生 64 字节认证码。头部含义和签署时选用的算法�
 :::
 
 ## 核对签名和密钥用途
-<!-- sources: jws, bcp, engine -->
+<!-- sources: jws, bcp, engine, adapter -->
 
 签发后可以用与算法匹配的验证密钥检查三段结构。使用共享秘密时，验证方需有同一秘密。使用公私钥时，验证使用公钥，私有材料只由签发方持有。
 
-在固定浏览器 Worker 中，用本章合成 HS256 输入以及独立生成的 RSA、ECDSA 测试私钥调用，均在密钥类型判断处报 TypeError，无可用签名输出。上述签名实例按标准使用独立算法计算。看到这个错误时，应先区分运行环境问题和证书、密钥内容问题。
+浏览器中的 Web Crypto 接口负责 HS、RS 和 ES 系列的签名运算。工具将 JSON 对象重新序列化，头部默认包含 typ 为 JWT 的字段。载荷缺少 iat 时，签署时间以 Unix 秒数补入。算法为 none 时第三段为空，生成的是无签名令牌，不能用它确认数据来源。
 
 ## 常见误区
 

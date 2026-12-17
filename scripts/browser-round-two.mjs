@@ -239,6 +239,7 @@ try {
   await fill('coord-lat', '39°54′0″N');
   await fill('coord-lon', '116.4');
   await click('coord-run');
+  await status('coord-status', '坐标转换完成');
   assert.match(await value('coord-output'), /UTM：50 N/);
   await fill('coord-code', '50 N 448000 4417000');
   await select('coord-format', 'utm');

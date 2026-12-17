@@ -146,8 +146,11 @@ export function taskSession(
     if (!adopting) rawInput = null;
     invalidate();
   });
-  view.parameters.addEventListener('input', () => invalidate(), { capture: true });
-  view.parameters.addEventListener('change', () => invalidate(), { capture: true });
+  const parametersChanged = ({ detail }) => {
+    if (detail?.uiSource !== 'navigation' || !detail.unchanged) invalidate();
+  };
+  view.parameters.addEventListener('input', parametersChanged, { capture: true });
+  view.parameters.addEventListener('change', parametersChanged, { capture: true });
   view.run.onclick = run;
   view.stop.onclick = () => invalidate('已停止');
   view.use.onclick = () => {
@@ -172,12 +175,22 @@ export function taskSession(
       if (result === snapshot) updateStatus(view.status, error.message || String(error), 'error');
     }
   };
+  let lastTask;
   const leave = ({ detail }) => {
-    if (detail.name !== id) invalidate();
+    if (detail.name === id) return;
+    recording.invalidateRequests();
+    if (busy) invalidate();
   };
   document.addEventListener('arg:panelchange', leave);
   const task = ({ detail }) => {
-    if (detail.panel === id) invalidate();
+    if (detail.panel !== id) return;
+    if (detail.reason === 'leave') {
+      recording.invalidateRequests();
+      if (busy) invalidate();
+      return;
+    }
+    if (detail.id !== lastTask || detail.id == null) invalidate();
+    lastTask = detail.id;
   };
   document.addEventListener('arg:nativetaskchange', task);
   const api = {

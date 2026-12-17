@@ -50,11 +50,24 @@ export function preparePlistXML(source) {
     values.push(node.textContent);
     node.textContent = marker + (values.length - 1);
   }
-  const tokens = new RegExp(marker + '(\\d+)', 'g');
   return {
     text: new XMLSerializer().serializeToString(root).replace(/></g, '>\n<'),
-    restore: (output) => output.replace(tokens, (_, index) => values[Number(index)]),
+    marker,
+    values,
   };
+}
+export async function preparePlist(bytes, signal) {
+  if (binaryPlistBytes({ type: 'bytes', bytes })) {
+    const { artifact } = await parseBinaryPlist(bytes, { signal });
+    return { binary: JSON.stringify(artifact.value, null, 2) };
+  }
+  let xml;
+  try {
+    xml = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    fail('INPUT_INVALID', 'XML 属性列表需要有效的 UTF-8。');
+  }
+  return preparePlistXML(xml);
 }
 export function binaryPlistBytes(input) {
   if (input.type === 'bytes')

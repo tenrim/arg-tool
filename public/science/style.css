@@ -125,7 +125,7 @@
 .element:hover,
 .element:focus-visible {
   border-color: var(--accent, #e7b75b);
-  background: #20384a;
+  background: var(--surface-raised);
 }
 .element-grid.filtered {
   grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
@@ -138,7 +138,7 @@
   display: none !important;
 }
 .science-panel .error {
-  color: #ffaca3;
+  color: var(--error);
 }
 .science-panel .status {
   overflow-wrap: anywhere;

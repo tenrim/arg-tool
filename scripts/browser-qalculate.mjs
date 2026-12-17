@@ -89,11 +89,11 @@ try {
           await import('./capabilities/registry.js'),
         registry = await loadRegistry(),
         { toolGroups } = await import('./navigation.js'),
-        { articles } = await import('./knowledge/articles/qalculate.js');
+        { ARTICLES } = await import('./knowledge/content.js');
       return {
         capability: resolveCapability(registry, 'native:qalculate').entry.title,
         navigation: toolGroups.flatMap((g) => g.items).find(([id]) => id === 'qalculate')?.[1],
-        knowledge: articles[0].title,
+        knowledge: ARTICLES.find((a) => a.id === 'function-native:qalculate').title,
         search: searchEntries(registry, 'Qalculate').some((e) => e.id === 'native:qalculate'),
       };
     });

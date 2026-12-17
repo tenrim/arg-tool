@@ -14,7 +14,7 @@ import {
   updateStatus,
 } from '../ui/index.js';
 import { appendDiscoveryActions } from './bridge.js';
-import { filterSky, skyName } from './reference-core.js';
+
 const ns = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs = {}, text) => {
   const n = document.createElementNS(ns, tag);
@@ -61,7 +61,8 @@ export function mountDiscoveryBrowser(panel, tool, api) {
     picker = null,
     selected = '',
     version = 0,
-    latestResult = null;
+    latestResult = null,
+    skyModel;
   const note = Status({ className: 'sky-stat' });
   stage.append(note);
   const pick = (selection) => api.select(selection);
@@ -79,14 +80,18 @@ export function mountDiscoveryBrowser(panel, tool, api) {
     updateStatus(note, '正在载入浏览资料…');
     stage.querySelector('[data-retry]')?.remove();
     try {
-      const data = await read(
-        id === 'currencies'
-          ? 'reference/countries.json'
-          : id === 'marine'
-            ? 'discovery/marine-flags.json'
-            : 'discovery/sky-index.json',
-      );
+      const [data, model] = await Promise.all([
+        read(
+          id === 'currencies'
+            ? 'reference/countries.json'
+            : id === 'marine'
+              ? 'discovery/marine-flags.json'
+              : 'discovery/sky-index.json',
+        ),
+        id === 'sky' ? import('./reference-core.js') : null,
+      ]);
       if (disposed || current !== version) return;
+      skyModel = model;
       records = data;
       if (id === 'currencies') buildCurrencies();
       else if (id === 'marine') buildMarine();
@@ -189,6 +194,7 @@ export function mountDiscoveryBrowser(panel, tool, api) {
   }
   function drawSky() {
     if (!chart || !records) return;
+    const { filterSky, skyName } = skyModel;
     const p = {
       query: document.getElementById('sky-query').value,
       filter: document.getElementById('sky-filter').value,

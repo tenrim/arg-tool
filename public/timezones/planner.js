@@ -21,7 +21,7 @@ export function validateParticipants(participants) {
   return participants.map((p) => {
     const start = clock(p.start),
       end = clock(p.end);
-    if (start >= end) throw Error('可用时段结束须晚于开始；跨午夜时段请拆成两个地点条件。');
+    if (start === end) throw Error('可用时段的开始和结束不能相同。');
     return { ...p, startMinute: start, endMinute: end };
   });
 }
@@ -38,11 +38,11 @@ export function meetingAt(utc, duration, participants, zones) {
       const local = utcToLocal(zone, utc + (t === duration ? duration * 60 - 1 : t * 60)),
         d = new Date(local.local * 1000),
         minute = d.getUTCHours() * 60 + d.getUTCMinutes() + d.getUTCSeconds() / 60;
-      if (
-        minute < p.startMinute ||
-        minute >= p.endMinute ||
-        (p.weekdays && [0, 6].includes(d.getUTCDay()))
-      ) {
+      const inWindow =
+        p.startMinute < p.endMinute
+          ? minute >= p.startMinute && minute < p.endMinute
+          : minute >= p.startMinute || minute < p.endMinute;
+      if (!inWindow || (p.weekdays && [0, 6].includes(d.getUTCDay()))) {
         available = false;
         break;
       }

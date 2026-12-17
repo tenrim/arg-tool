@@ -1,4 +1,5 @@
-import { Converter } from '../vendor/round1/opencc-js/full.js';
+// Loaded by a query worker or when a reference view first needs its search model.
+const { Converter } = await import('../vendor/round1/opencc-js/full.js');
 
 // Search-only orthographic normalization. Never rewrite records, exports or IDs.
 // Both the source text and query use the same pinned OpenCC dictionaries.

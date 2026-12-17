@@ -405,24 +405,25 @@ const cases = {
     await chooseNativeTask(page, 'native:cipher-detect');
     const source = page.locator('#analysis-input');
     const sourceField = source.locator('xpath=ancestor::*[@data-ui="field"][1]');
-    const caption = sourceField.locator(':scope > span').first();
+    const checkLabel = async () => {
+      assert.equal(await source.getAttribute('aria-label'), '待分析文本');
+      assert.equal(await sourceField.locator(':scope > [data-ui=field-label]:visible').count(), 0);
+      assert.ok(await source.isVisible());
+    };
     await source.fill('SGVsbG8=');
     assert.equal(await sourceField.getAttribute('data-label-visibility'), null);
-    assert((await caption.boundingBox()).height > 5);
+    await checkLabel();
     const magic = await operation(page, 'Magic');
     await magic.locator('.ct-source').selectOption('shared');
     await ready(page);
     assert.equal(await source.inputValue(), 'SGVsbG8=');
-    assert.equal(await sourceField.getAttribute('data-label-visibility'), 'screen-reader');
-    assert(
-      (await caption.boundingBox()).height <= 1,
-      'shared caption is visually hidden and retained',
-    );
+    await checkLabel();
+    assert.equal(await magic.locator('.ct-input-area #analysis-input').count(), 1);
     await aligned(source, magic.locator('.ui-result-placeholder'), 'Magic original shared source');
     await chooseNativeTask(page, 'native:cipher-detect');
     assert.equal(await source.inputValue(), 'SGVsbG8=');
     assert.equal(await sourceField.getAttribute('data-label-visibility'), null);
-    assert((await caption.boundingBox()).height > 5);
+    await checkLabel();
     await chooseNativeTask(page, 'native:beast-codec');
     await ready(page);
     const beast = page.locator('#panel-beast-codec');

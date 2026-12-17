@@ -35,6 +35,10 @@ try {
           this.__terminated = false;
           window.__taskWorkers.push(this);
         }
+        postMessage(data, ...args) {
+          if (!data?.prepare) this.__submitted = true;
+          return super.postMessage(data, ...args);
+        }
         set onmessage(handler) {
           this.__handler = handler;
           super.onmessage = handler;
@@ -49,7 +53,7 @@ try {
       };
       const set = window.setTimeout,
         clear = window.clearTimeout;
-      window.__taskTimers = new Set();
+      window.__taskTimers = new Map();
       window.setTimeout = function (handler, delay, ...args) {
         if (delay !== 30000 || typeof handler !== 'function')
           return set.call(window, handler, delay, ...args);
@@ -62,7 +66,7 @@ try {
           delay,
           ...args,
         );
-        window.__taskTimers.add(id);
+        window.__taskTimers.set(id, handler);
         return id;
       };
       window.clearTimeout = function (id) {
@@ -90,6 +94,9 @@ try {
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto('https://arg.test/#home');
+    await page.evaluate(async () => {
+      window.__idleLookupTimer = (await import('/idle-worker.js')).clearIdleLookup;
+    });
     await page.waitForSelector('#panel-home [data-capability]');
     const go = async (route) => {
       await page.evaluate((route) => (location.hash = route), route);
@@ -129,7 +136,19 @@ try {
         }
       });
       return {
-        requested,
+        async waitForRequest() {
+          let timeout;
+          try {
+            await Promise.race([
+              requested,
+              new Promise((_, reject) => {
+                timeout = setTimeout(() => reject(Error('未收到待测试的本地请求：' + path)), 12000);
+              }),
+            ]);
+          } finally {
+            clearTimeout(timeout);
+          }
+        },
         async finish() {
           release();
           await done;
@@ -152,18 +171,21 @@ try {
       assert.equal(await page.locator('#' + id + '-' + output).textContent(), '');
       const state = await page.evaluate((suffix) => {
         const worker = window.__taskWorkers
-          .filter((worker) => worker.__url.endsWith(suffix))
+          .filter((worker) => worker.__submitted && worker.__url.endsWith(suffix))
           .at(-1);
-        return { terminated: worker?.__terminated, timers: window.__taskTimers.size };
+        const callbacks = [...window.__taskTimers.values()];
+        const idle = callbacks.filter((fn) => fn === window.__idleLookupTimer).length;
+        return { terminated: worker?.__terminated, timers: callbacks.length - idle, idle };
       }, workerSuffix);
       assert.equal(state.terminated, true, id + ' Worker terminated');
       assert.equal(state.timers, 0, id + ' timeout released');
+      assert.ok(state.idle <= 1, 'only one completed lookup may remain warm');
       // Even a callback already queued before terminate must fail the engine's
       // revision guard. This explicitly exercises stale-response rejection.
       await page.evaluate(
         ({ suffix, result }) => {
           const worker = window.__taskWorkers
-            .filter((worker) => worker.__url.endsWith(suffix))
+            .filter((worker) => worker.__submitted && worker.__url.endsWith(suffix))
             .at(-1);
           worker.__handler({ data: { result } });
         },
@@ -186,10 +208,10 @@ try {
         page: 0,
         items: [{ id: 'LATE', title: '旧资料结果', fields: [['结果', '不应显示']] }],
       };
-    await go('calendar?task=native%3Acalendar');
     const lunar = await gate('/vendor/science/lunar.js', { failure: true });
+    await go('calendar?task=native%3Acalendar');
     await page.locator('#calendar-run').click();
-    await lunar.requested;
+    await lunar.waitForRequest();
     await go('home');
     await assertStopped('calendar', '/science/worker.js', scienceLate);
     await lunar.finish();
@@ -200,11 +222,11 @@ try {
       () => document.querySelector('#calendar-status').dataset.state === 'success',
     );
     assert.match(await page.locator('#calendar-output').textContent(), /农历|干支/);
+    const unicode = await gate('/vendor/reference/unicode.json');
     await go('unicode?task=native%3Aunicode');
     await page.locator('#unicode-query').fill('U+0041');
-    const unicode = await gate('/vendor/reference/unicode.json');
     await page.locator('#unicode-run').click();
-    await unicode.requested;
+    await unicode.waitForRequest();
     await go('home');
     await assertStopped('unicode', '/reference/worker.js', referenceLate);
     await unicode.finish();
@@ -222,11 +244,11 @@ try {
       '',
       'editing a query clears old results quietly',
     );
+    const chemistry = await gate('/science/worker.js');
     await go('chemistry?task=native%3Achemistry-formula');
     await page.locator('#chem-input').fill('Ca(OH)2');
-    const chemistry = await gate('/science/worker.js');
     await page.locator('#chemistry-run').click();
-    await chemistry.requested;
+    await chemistry.waitForRequest();
     await go('chemistry?task=native%3Achemistry-molecule');
     await assertStopped('chemistry', '/science/worker.js', scienceLate);
     await chemistry.finish();

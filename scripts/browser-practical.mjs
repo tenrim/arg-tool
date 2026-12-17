@@ -112,7 +112,7 @@ try {
       search.value = '上海';
       search.dispatchEvent(new Event('input', { bubbles: true }));
       const before = p.select.value;
-      p.load([
+      await p.load([
         {
           id: 'Asia/Shanghai',
           canonical: 'Asia/Shanghai',

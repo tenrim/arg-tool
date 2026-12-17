@@ -89,6 +89,7 @@ function observe() {
     childList: true,
     attributes: true,
     attributeFilter: [
+      'data-startup-visible',
       'hidden',
       'open',
       'disabled',

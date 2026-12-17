@@ -30,6 +30,13 @@ sources:
     language: en
     kind: implementation
     locator: PGP Encrypt and Sign / PGP Decrypt and Verify，双角色所需密钥
+  - id: roles
+    title: OpenPGP 解密与验签的密钥选择
+    publisher: 迷雾工具箱
+    url: /chef-tools/worker-crypto.js
+    language: zh-CN
+    kind: implementation
+    locator: importPGP
 ---
 
 ## 介绍
@@ -43,9 +50,11 @@ OpenPGP 可以将签名和加密组合。签名关联发送者的私钥与消息
 典型的签名后加密结构把消息与签名一起放进加密容器。正文由临时会话密钥处理，每个接收者用其公钥保护一份会话密钥副本。接收者打开容器后，再用签名者的公钥核验正文与签名的一致性。
 
 ## 两种密钥角色
-<!-- sources: std, keybase, engine -->
+<!-- sources: std, keybase, engine, roles -->
 
 签名者私钥用于签名。接收者公钥用于封装会话密钥。解密时以接收者私钥恢复会话密钥，再用原签名者公钥检查签名。这四份材料可以来自两个不同人，不必由同一人同时扮演发送者和接收者。
+
+发送者也可以把消息加密给自己。即使签名者和接收者使用同一套密钥，解密仍需私钥，验签仍按公钥核对。两项操作按用途分别选取密钥。
 
 ## 固定内容与临时测试身份
 <!-- sources: std, keybase, engine -->

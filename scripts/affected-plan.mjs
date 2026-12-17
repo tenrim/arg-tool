@@ -1,7 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import { normalize, localPath, moduleGraph, sourceFiles, closure } from './module-graph.mjs';
-import { rules, vendorOwners, generatorOwners, browserFile, browserSuites } from './test-map.mjs';
+import {
+  rules,
+  sharedBrowserRules,
+  vendorOwners,
+  generatorOwners,
+  browserFile,
+  browserSuites,
+} from './test-map.mjs';
 
 export function changedFiles({ base, cwd = process.cwd() } = {}) {
   const git = (args) =>
@@ -269,6 +276,8 @@ export async function planChecks(files, { unitOnly = false, staticOnly = false }
     const rule = rules.find(([pattern]) => pattern.test(file));
     if (rule) {
       choose(rule, file);
+      for (const [pattern, name] of sharedBrowserRules)
+        if (pattern.test(file)) addBrowser(name, file);
       continue;
     }
     if (/^public\/(?:fonts|assets)\//.test(file)) {

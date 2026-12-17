@@ -299,7 +299,7 @@ export function resultView(root) {
     else if (response.dish?.type === 3) text = htmlText(response.result);
     else {
       try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(response.bytes);
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response.bytes);
         if (/[\x00-\x08\x0e-\x1f]/.test(text)) current.binary = true;
       } catch {
         current.binary = true;
@@ -310,7 +310,7 @@ export function resultView(root) {
     // Show valid UTF-8 without changing the bytes used by download/continue.
     if (/(?:Decrypt|Encrypt)$/.test(op) && args.includes('Raw') && response.dish?.type === 1) {
       try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(response.bytes);
+        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response.bytes);
         if (/[\x00-\x08\x0e-\x1f]/.test(text)) current.binary = true;
       } catch {
         current.binary = true;

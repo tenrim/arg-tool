@@ -119,7 +119,7 @@ export function mountNotebook(
         ).finally(() => {
           creatingNote = false;
           add.disabled = false;
-          title.disabled = !active;
+          title.disabled = !active || needsEditorSync;
           editor?.enable(!!active);
           if (!panel.hidden && view === 'notes') editor?.focus();
         });
@@ -875,8 +875,8 @@ export function mountNotebook(
       print.disabled =
       deleteButton.disabled =
       addFile.disabled =
-      title.disabled =
         !active;
+    title.disabled = !active || needsEditorSync || creatingNote;
     if (!active) {
       title.value = '';
       return;
@@ -981,8 +981,9 @@ export function mountNotebook(
     const id = active.id;
     const ed = await ensureEditor();
     if (disposed || active?.id !== id) return;
-    needsEditorSync = false;
     ed.set(active);
+    needsEditorSync = false;
+    title.disabled = creatingNote;
     ed.enable(true);
     if (!dirty) updateStatus(status, '已保存到本机', 'success');
   }
@@ -1068,9 +1069,9 @@ export function mountNotebook(
         await refresh();
         if (active) {
           if (needsEditorSync && view === 'notes') {
-            needsEditorSync = false;
             const ed = await ensureEditor();
             ed.set(active);
+            needsEditorSync = false;
           }
           if (dirty) capture();
           display();
@@ -1296,13 +1297,13 @@ export function mountNotebook(
   display();
   // Public transaction service for editable drawings. Refetch the latest note,
   // flush any Vditor draft first, and use the same optimistic store revision.
-  function update(id, mutate, { title = '未命名笔记', checkpoint = false } = {}) {
+  function update(id, mutate, { title: initialTitle = '未命名笔记', checkpoint = false } = {}) {
     const work = actionTail
       .catch(() => {})
       .then(async () => {
         await flush();
         const editorRevision = editRevision;
-        const note = id ? await store.get(id) : newNote(title);
+        const note = id ? await store.get(id) : newNote(initialTitle);
         if (!note) throw Error('所属笔记已被删除。');
         const saved = await store.save(mutate(structuredClone(note)), { checkpoint });
         notes = notes.filter((n) => n.id !== saved.id);
@@ -1313,6 +1314,7 @@ export function mountNotebook(
             dirty = false;
             if (panel.hidden || view !== 'notes') {
               needsEditorSync = true;
+              title.disabled = true;
             } else {
               editor?.set(active);
               display();

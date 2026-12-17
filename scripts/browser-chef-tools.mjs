@@ -73,11 +73,68 @@ try {
   }
   const value = (id) =>
     task(id).locator('.ct-output, textarea[aria-label="原始 JSON 数据"]').inputValue();
+  await choose('crypto', 'GOST Encrypt');
+  const gost = task('crypto');
+  await gost.locator('.ct-input').fill('ARG-TEST');
+  await gost.locator('[data-arg="0"] input').fill('01'.repeat(32));
+  await run('crypto');
+  const ciphertext = await value('crypto');
+  await gost.locator('.ct-direction').selectOption('GOST Decrypt');
+  await gost.locator('.ct-input').fill(ciphertext);
+  await run('crypto');
+  assert.equal(await value('crypto'), 'ARG-TEST', '手动切向后粘贴 Hex 密文');
+  await gost.locator('.ct-direction').selectOption('GOST Encrypt');
+  await gost.locator('.ct-input').fill('ARG-TEST');
+  await run('crypto');
+  await gost.locator('.ct-use').click();
+  await gost.locator('.ct-direction').selectOption('GOST Decrypt');
+  await run('crypto');
+  assert.equal(await value('crypto'), 'ARG-TEST');
+  // Key Wrap is a recipe-only operation. Execute both directions with the actual
+  // catalogue schema, including a non-default input/output format.
+  assert.equal(
+    await page.evaluate(async () => {
+      const { CyberChefClient } = await import('./cyberchef-client.js');
+      const { inverseArgs } = await import('./chef-tools/inverse.js');
+      const { defaults, schemas } = await import('./chef-tools/schema.js');
+      const ops = (await (await fetch('./vendor/cyberchef/catalogue.json')).json()).operations;
+      const op = 'GOST Key Wrap',
+        inverse = 'GOST Key Unwrap';
+      const args = defaults(ops[op]);
+      args[0].string = '01'.repeat(32);
+      args[1].string = '02'.repeat(8);
+      args[2] = 'Raw';
+      args[3] = 'Hex';
+      const client = new CyberChefClient();
+      try {
+        const result = await client.bake('B'.repeat(32), [{ op, args }], { structured: true });
+        const restored = await client.bake(
+          result.bytes.buffer,
+          [{ op: inverse, args: inverseArgs(ops[op], ops[inverse], args, schemas, defaults) }],
+          { structured: true },
+        );
+        return new TextDecoder().decode(restored.bytes);
+      } finally {
+        client.close();
+      }
+    }),
+    'B'.repeat(32),
+  );
+
   // Both native and engine conversions use one parameter/action card above the
   // same responsive input/result cards, with no duplicate heading or shortcut.
   await chooseOperation(page, 'A1Z26 Cipher Encode');
   const nativeLayout = page.locator('#panel-basics .ui-conversion');
   await choose('encoding', 'To Base64');
+  const encoding = task('encoding');
+  await encoding.locator('.ct-source').selectOption('hex');
+  await encoding.locator('.ct-input').fill('41 42');
+  await chooseOperation(page, 'A1Z26 Cipher Encode');
+  assert.equal(await page.locator('#basics-input').inputValue(), '');
+  await choose('encoding', 'To Base64');
+  assert.equal(await encoding.locator('.ct-source').inputValue(), 'hex');
+  assert.equal(await encoding.locator('.ct-input').inputValue(), '41 42');
+  await encoding.locator('.ct-source').selectOption('text');
   await task('encoding').locator('.ct-input').fill('clue');
   await run('encoding');
   await task('encoding').locator('.ct-input').fill('new clue');

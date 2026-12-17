@@ -3,6 +3,7 @@ import {
   metadata,
   framePixels,
   encodePNG,
+  pngGrid,
   spriteSheet,
   sliceSheet,
   exportAll,
@@ -11,7 +12,8 @@ let model, source;
 self.onmessage = ({ data: { id, op, ...data } }) => {
   try {
     let result;
-    if (op === 'decode') {
+    if (op === 'png-grid') result = pngGrid(data.bytes, data.columns, data.rows);
+    else if (op === 'decode') {
       source = model = decodeAnimation(data.bytes);
       result = metadata(model);
     } else {

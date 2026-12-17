@@ -69,5 +69,11 @@ export function notebookActions({ id, source = 'text', snapshot }) {
   };
   onDisconnect(note, () => setEnabled(false));
   onDisconnect(graphic, () => setEnabled(false));
-  return { buttons: [note, graphic], setEnabled };
+  return {
+    buttons: [note, graphic],
+    setEnabled,
+    invalidateRequests: () => {
+      generation++;
+    },
+  };
 }

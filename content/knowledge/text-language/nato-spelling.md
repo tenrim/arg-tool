@@ -11,10 +11,17 @@ sources:
   - id: icao
     title: ICAO Annex 10 — Aeronautical Telecommunications, Volume II
     publisher: 国际民用航空组织
-    url: https://www.icao.int/Meetings/anconf12/Document%20Archive/AN10_V2_cons%5B1%5D.pdf
+    url: https://store.icao.int/en/annex-10-aeronautical-telecommunications-volume-ii-communication-procedures-including-those-with-pans-status
     language: en
     kind: standard
-    locator: 图 5-1，无线电拼读字母表与第 5.2.1.4 节数字
+    locator: ICAO 标准出版页，全文需购买。第 5.2.1.3 节拼读字母与第 5.2.1.4 节数字
+  - id: faa
+    title: Radio and Interphone Communications
+    publisher: 美国联邦航空管理局
+    url: https://www.faa.gov/air_traffic/publications/atpubs/atc_html/chap2_section_4.html#2-4-16
+    language: en
+    kind: official-doc
+    locator: 2-4-16，表 2-4-1，ICAO 无线电拼读字母与数字发音
   - id: history
     title: Annex 10 — Aeronautical Telecommunications
     publisher: 国际民用航空组织
@@ -32,12 +39,12 @@ sources:
 ---
 
 ## 介绍
-<!-- sources: icao, history -->
+<!-- sources: icao, history, faa -->
 
 无线电拼读字母表把单个字母换成约定单词。B 和 D 的字母名称尾音相近，Bravo 与 Delta 则提供了更长的声音线索。在嘈杂或失真的通话里，接收方可以凭完整词辨认原字母。
 
 ## 逐字查表
-<!-- sources: icao, worker -->
+<!-- sources: icao, faa, worker -->
 
 转换保持输入字母的先后，每个标准拼读词承载一个字母。书面结果可以在拼读词之间留空格，读者据此找到每个条目的边界。
 
@@ -51,7 +58,7 @@ A、R、G 依次对应三个约定词。结果若有末尾空格，它属于分�
 :::
 
 ## 约定拼写
-<!-- sources: icao, history, worker -->
+<!-- sources: icao, history, faa, worker -->
 
 Alfa 使用 f，Juliett 以双 t 结尾。国际民航组织记录了这两种拼法的选择，用于帮助不同母语的使用者接近预期发音。
 
@@ -65,7 +72,7 @@ Alfa Juliett
 :::
 
 ## 字母之外的符号
-<!-- sources: icao, worker -->
+<!-- sources: icao, faa, worker -->
 
 民航无线电通信对数字另有发音规定。文本转换也可为数字和标点提供词面提示，但这些文本提示需要与真实通话中的发音和分组规则区分。
 

@@ -1,6 +1,10 @@
 import { create } from './core.js';
 
 const paths = {
+  dark: 'M20.5 14a9 9 0 0 1-10.5-10.5A9 9 0 1 0 20.5 14Z',
+  light:
+    'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  system: 'M3 4h18v13H3zM12 17v3m-4 0h8',
   notebook: 'M5 3h14v18H5zM3 7h4M3 12h4M3 17h4M9 7h6M9 11h6',
   whiteboard: 'M3 3h18v14H3zM8 21l4-4 4 4M7 7h4v4H7zM14 8h4M14 12h3',
   mindmap: 'M3 9h6v6H3zM15 3h6v5h-6zM15 16h6v5h-6zM9 12h3V5h3M12 12v7h3',

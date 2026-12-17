@@ -37,7 +37,7 @@ export const EVENT_CONTRACTS = {
   'arg:nativetaskchange': [
     'capabilities/native-workspaces.js',
     '原生任务切换或离开',
-    'panel、id、capabilityId、reason；同步取消与失效',
+    'panel、id、capabilityId、reason；leave 取消未完成请求，实际任务变化清除旧结果',
   ],
   'arg:opencapability': [
     'capabilities/browser.js chef-tools/index.js',

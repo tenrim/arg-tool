@@ -28,6 +28,49 @@ test('固定目录逐项分类，全部文字操作接受原默认参数结构',
     assert.equal(catalogue.operation(op).executable, true, op);
 });
 
+test('机器人只列出和接受实际选项，分组标题保留在原目录中', () => {
+  assert.equal(catalogue.operation('Strings').defaults[2], 'Alphanumeric + punctuation (A)');
+  const grouped = [
+    'Strings',
+    'Convert area',
+    'Convert data units',
+    'Convert distance',
+    'Convert mass',
+    'Convert speed',
+  ];
+  for (const op of grouped) {
+    const info = catalogue.operation(op);
+    const indices = op === 'Strings' ? [2] : [0, 1];
+    for (const i of indices) {
+      const original = originalCatalogue.operations[op].args[i].value;
+      const marker = (item) => /^\[\/?[^\]]+\]$/.test(item);
+      const titles = original.filter(marker);
+      if (op === 'Strings') assert.deepEqual(titles, ['[ASCII]', '[Unicode]']);
+      else {
+        const opening = titles.filter((item) => !item.startsWith('[/'));
+        assert.ok(opening.length, op);
+        assert.deepEqual(
+          titles,
+          opening.flatMap((item) => [item, item.replace('[', '[/')]),
+          op,
+        );
+      }
+      const values = original.filter((item) => !marker(item));
+      assert.deepEqual(info.parameters[i].value, values, op);
+      assert.ok(values.includes(info.defaults[i]), op);
+      const validate = (value) =>
+        catalogue.validate({
+          engine: 'cyberchef',
+          input: '1',
+          recipe: [{ op, args: info.defaults.with(i, value) }],
+        });
+      for (const title of titles)
+        assert.throws(() => validate(title), { code: 'INVALID_ARGUMENTS' }, op);
+      for (const value of values) assert.equal(validate(value).recipe[0].args[i], value, op);
+    }
+  }
+});
+
 test('复合参数只接受原结构，禁止多余代码和 URL 字段', () => {
   const info = catalogue.operation('AES Encrypt');
   const job = (key) => ({

@@ -1,5 +1,5 @@
 import { mount, script } from './common.js';
-import { mountCubing } from './cubing-view.js';
+import { Button, Status, updateStatus, onDisconnect } from '../ui/index.js';
 import { setProjectSources } from '../project-sources.js';
 export function parseCubeMoves(text) {
   const clean = text.trim();
@@ -54,5 +54,34 @@ export function initCube() {
         },
       },
     );
-  return mountCubing(panel, { facelets, selectSources });
+  const status = Status(),
+    retry = Button({ text: '重新载入魔方', hidden: true, on: { click: load } });
+  panel.querySelector('.tool-provenance').before(status, retry);
+  let loading = false,
+    mounted = false;
+  async function load() {
+    if (mounted || loading || panel.hidden) return;
+    loading = true;
+    retry.hidden = true;
+    updateStatus(status, '正在载入魔方组件…');
+    try {
+      const { mountCubing } = await import('./cubing-view.js');
+      if (!panel.isConnected || panel.hidden) return;
+      const controller = mountCubing(panel, { facelets, selectSources });
+      mounted = true;
+      status.remove();
+      retry.remove();
+      controller.load();
+    } catch (error) {
+      updateStatus(status, error.message || '魔方组件未能载入。', 'error');
+      retry.hidden = false;
+    } finally {
+      loading = false;
+    }
+  }
+  const enter = ({ detail }) => {
+    if (detail?.name === 'cube') load();
+  };
+  document.addEventListener('arg:panelchange', enter);
+  onDisconnect(panel, () => document.removeEventListener('arg:panelchange', enter));
 }

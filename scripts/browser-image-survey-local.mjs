@@ -142,6 +142,10 @@ try {
     document.querySelector('#image-info')?.textContent.includes('clue.png'),
   );
   assert.equal(await page.evaluate(() => surveyTicket.isCurrent()), false);
+  await target('forensics-image-survey');
+  assert.equal((await report(barcode)).symbols[0].text, message);
+  assert.match((await record()).text, /MIST 原文/);
+  assert.ok(Object.keys(await zip()).some((name) => name.endsWith('-barcode/report.json')));
 
   const linear = await page.evaluate(async () => {
     const { prepareZXingModule, writeBarcode } = await import('/vendor/hunt/zxing/index.js');
@@ -258,7 +262,7 @@ try {
     if (action === '离页') await target('file-image');
     assert.equal(await page.evaluate(() => window.pendingSurvey.terminated), true, action);
     const count = await panel.locator('.image-survey-results > *').count();
-    assert.equal(count, action === '停止' ? 1 : 0);
+    assert.equal(count, ['停止', '离页'].includes(action) ? 1 : 0);
     await page.evaluate(() => {
       window.pauseSurvey = null;
       window.pendingSurvey.deliver();

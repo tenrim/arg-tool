@@ -18,7 +18,8 @@ export function validateArguments(parameters, args) {
   parameters.forEach((schema, index) => {
     const arg = args[index];
     let valid = false;
-    if (textTypes.has(schema.type)) valid = text(arg);
+    if (schema.type === 'label') valid = arg === '';
+    else if (textTypes.has(schema.type)) valid = text(arg);
     else if (choiceTypes.has(schema.type))
       valid =
         text(arg) && schema.value.some((v) => (typeof v === 'object' ? v.name : String(v)) === arg);

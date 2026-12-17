@@ -37,6 +37,14 @@ test('水沸点：独立核对 IAPWS 原文第 7 页 Table 1 三个点及临界�
   assert.throws(() => boilingTemperature(22065));
 });
 test('露点：饱和边界、常见室内值、表面判断、零下与空表面', () => {
+  for (let air = -30; air <= 50; air++) {
+    for (const surface of [air - 0.001, air, air + 0.001]) {
+      if (surface < -30 || surface > 50) continue;
+      const result = calc('dew-point', { air, surface, rh: 100 });
+      assert.equal(result.dew, air);
+      assert.equal(result.condenses, surface <= air);
+    }
+  }
   near(calc('dew-point', { air: 20, rh: 100, surface: 20 }).dew, 20);
   const a = calc('dew-point', { air: 20, rh: 50, surface: 10 });
   near(a.dew, 9.2701, 0.0001);

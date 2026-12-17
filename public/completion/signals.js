@@ -1,5 +1,5 @@
 import { SemaphoreEncoding } from '../vendor/puzzle-lib/Semaphore/SemaphoreEncoding.js';
-import { prussianCode, prussianSVG } from './prussian.js';
+import { prussianCode, prussianSegments, prussianSVG } from './prussian.js';
 const letters = Object.fromEntries(
   Object.entries(SemaphoreEncoding)
     .filter(([k]) => k.startsWith('Letter'))
@@ -144,15 +144,23 @@ export async function prussian(text, { direction }) {
       ),
     };
   }
+  // The codebook may explicitly spell a resting arm as ".0". Match both
+  // sides by posture, retaining the book's spelling in the text and diagram.
+  const byCode = new Map(
+    rows.map((row) => [
+      direction === 'visual' ? prussianCode(prussianSegments(row.code).join('')) : row.code,
+      row,
+    ]),
+  );
   const codes = text
     .trim()
     .split(/\s+/)
     .map((s) => (direction === 'visual' ? prussianCode(s) : s));
   const output = codes
     .map((code) => {
-      let row = rows.find((r) => r.code === code);
+      let row = byCode.get(code);
       if (!row && /^\d{2}(?:5\.[23]|4\.[123])$/.test(code)) {
-        const base = rows.find((r) => r.code === '00' + code.slice(2));
+        const base = byCode.get('00' + code.slice(2));
         if (base) row = { code, text: base.text.replaceAll('##', code.slice(0, 2)) };
       }
       if (!row) {
@@ -162,5 +170,5 @@ export async function prussian(text, { direction }) {
       return `${row.code}: ${row.text || '（原码表未定义）'}`;
     })
     .join('\n');
-  return { output, svg: prussianSVG(codes) };
+  return { output, svg: prussianSVG(codes.map((code) => byCode.get(code)?.code ?? code)) };
 }

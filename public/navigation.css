@@ -100,7 +100,7 @@
 }
 .tool-navigation .tool-category-menu a[aria-current='page'] {
   color: var(--accent);
-  border-color: rgba(240, 165, 0, 0.24);
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
   background: var(--accent-bg);
 }
 @media (max-width: 800px) {

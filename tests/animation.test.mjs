@@ -1,17 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
 import {
   decodeAnimation,
   metadata,
   framePixels,
   encodePNG,
+  pngGrid,
   spriteSheet,
   sliceSheet,
   exportAll,
 } from '../public/animation/core.js';
 import { unzipSync } from '../public/vendor/round2/fflate.js';
 import { gif, png, chunk } from './fixtures/animation.mjs';
+test('Grid tiles keep 16-bit RGBA, including samples under zero and near-zero alpha', () => {
+  const left = [1, 2, 3, 4, 5, 6, 0, 0],
+    right = [7, 8, 9, 10, 11, 12, 0, 1];
+  const original = png({ depth: 16, rows: [0, ...left, ...right] });
+  const { tiles } = pngGrid(original, 2, 1);
+  for (const [i, sample] of [left, right].entries()) {
+    const tile = Buffer.from(tiles[i]);
+    assert.deepEqual([...tile.subarray(24, 26)], [16, 6]);
+    assert.deepEqual([...inflateSync(tile.subarray(tile.indexOf('IDAT') + 4))], [0, ...sample]);
+  }
+});
+test('Grid tiles split an Adam7 palette PNG at a non-byte boundary without remapping indices', () => {
+  // Two rows 10110010101 and 01101001110, packed in passes 1, 2, 4, 6 and 7.
+  const base = png({
+    width: 11,
+    height: 2,
+    depth: 1,
+    color: 3,
+    rows: [0, 0xc0, 0, 0, 0, 0xe0, 0, 0x40, 0, 0x69, 0xc0],
+  });
+  const header = Buffer.from(base.subarray(16, 29));
+  header[12] = 1;
+  const palette = Buffer.concat([chunk('PLTE', [9, 7, 1, 17, 51, 25]), chunk('tRNS', [0, 128])]);
+  const original = Buffer.concat([
+    base.subarray(0, 8),
+    chunk('IHDR', header),
+    palette,
+    base.subarray(33),
+  ]);
+  const { tiles } = pngGrid(original, 2, 1);
+  for (const [i, rows] of [
+    [0, 0xb0, 0, 0x68],
+    [0, 0x54, 0, 0x38],
+  ].entries()) {
+    const tile = Buffer.from(tiles[i]);
+    assert.deepEqual([...tile.subarray(24, 29)], [1, 3, 0, 0, 0]);
+    assert.ok(tile.includes(palette));
+    assert.deepEqual([...inflateSync(tile.subarray(tile.indexOf('IDAT') + 4))], rows);
+  }
+});
 test('GIF: all 35 frames, exact zero delay, loops and complete reversible exports', () => {
   const bytes = gif(),
     m = decodeAnimation(bytes);

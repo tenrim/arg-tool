@@ -537,9 +537,115 @@
     installed.add(Operation.prototype);
   }
 
+  function adapt(module, name, run) {
+    const prototype = module?.[name]?.prototype;
+    if (!prototype || installed.has(prototype)) return;
+    const original = prototype.run;
+    prototype.run = function (input, args) {
+      return run(input, args, original.bind(this));
+    };
+    installed.add(prototype);
+  }
+
+  // Recipe.mjs:207 asks Dish for the operation's declared input type before
+  // run(). For these operations keep binary dishes intact and encode actual
+  // strings as UTF-8, including U+0080–00FF (Utils.mjs:476–488 uses Latin-1).
+  const utf8OrBytes = Symbol('utf8OrBytes');
+  function byteInput(module, name, run) {
+    const Operation = module?.[name];
+    if (!Operation || installed.has(Operation.prototype)) return;
+    const dish = Object.getPrototypeOf(self.chef.dish);
+    if (!installed.has(dish)) {
+      const get = dish.get;
+      dish.get = function (type) {
+        if (type !== utf8OrBytes) return get.call(this, type);
+        if (this.type === 1) return new TextEncoder().encode(this.value).buffer;
+        return get.call(this, 'ArrayBuffer');
+      };
+      installed.add(dish);
+    }
+    module[name] = class extends Operation {
+      constructor() {
+        super();
+        Object.defineProperty(this, 'inputType', { value: utf8OrBytes });
+      }
+    };
+    adapt(module, name, run);
+  }
+
+  function encodeBase92(input, args, original) {
+    // ToBase92.mjs:38 treats each charCodeAt as exactly one octet.
+    const bytes = new Uint8Array(input);
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 8192)
+      text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    return original(text, args);
+  }
+
+  function railFence(input, args, original) {
+    if (!args.every(Number.isSafeInteger)) throw new Error('栅栏栏数和偏移量必须为整数。');
+    // Both pinned operations use only .length and [index]. Preserve scalar
+    // boundaries without changing either transposition or offset conventions.
+    return original(/[\uD800-\uDBFF]/.test(input) ? Array.from(input) : input, args);
+  }
+
+  function checksum(input, args, original) {
+    if (args[0] === 'Custom') {
+      const width = String(args[1]?.string ?? '').trim();
+      if (!/^\d+$/.test(width) || !Number.isSafeInteger(Number(width)) || Number(width) < 1)
+        throw new Error('自定义 CRC 的位宽必须是正整数。');
+    }
+    return original(input, args);
+  }
+
+  function transition(input, args, original) {
+    const normalized = input
+      .split(/\r?\n/)
+      .map((line) => {
+        if (!line.includes(':') || line.includes('/')) return line;
+        const address = line.toLowerCase();
+        if (!address.includes('.')) return address;
+        const start = address.lastIndexOf(':') + 1;
+        const octets = address.slice(start).split('.');
+        if (octets.length !== 4 || octets.some((n) => !/^(0|[1-9]\d{0,2})$/.test(n) || +n > 255))
+          throw new Error('IPv6 地址末尾需要四段 0–255 的 IPv4 十进制数。');
+        const hex = octets.map((n) => (+n).toString(16).padStart(2, '0')).join('');
+        return address.slice(0, start) + hex.slice(0, 4) + ':' + hex.slice(4);
+      })
+      .join('\n');
+    return original(normalized, args);
+  }
+
+  async function plist(input, args, original) {
+    // DOMParser lives on the page. Ask the same parser as clue analysis to
+    // prepare this exact step, even when previous recipe steps produced it.
+    const { port1, port2 } = new MessageChannel();
+    try {
+      const prepared = await new Promise((resolve, reject) => {
+        port1.onmessage = ({ data }) =>
+          data.error ? reject(new Error(data.error)) : resolve(data);
+        port1.onmessageerror = () => reject(new Error('属性列表解析结果无效。'));
+        self.postMessage({ action: 'preparePlist', data: { input, port: port2 } }, [port2]);
+      });
+      if (prepared.binary) return prepared.binary;
+      const text = original(prepared.text, args);
+      const tokens = new RegExp(prepared.marker + '(\\d+)', 'g');
+      return text.replace(tokens, (_, index) => prepared.values[Number(index)]);
+    } finally {
+      port1.close();
+    }
+  }
+
   self.CyberChefOperationCorrections = Object.freeze({
     importEncodings,
     apply(modules) {
+      byteInput(modules?.Default, 'To Base92', encodeBase92);
+      byteInput(modules?.Default, 'P-list Viewer', plist);
+      adapt(modules?.Default, 'CRC Checksum', checksum);
+      adapt(modules?.Default, 'IPv6 Transition Addresses', transition);
+      for (const direction of ['Encode', 'Decode'])
+        adapt(modules?.Ciphers, 'Rail Fence Cipher ' + direction, railFence);
+      self.ChefWorkerCrypto?.apply(modules, adapt);
       patchLSB(modules?.Image);
       patchChecksum(modules?.Crypto);
       patchExif(modules?.Image);

@@ -23,6 +23,17 @@ import { validateFiles, ZIP_NAME_ENCODINGS } from './model.js';
 import { fileJob } from './client.js';
 import { resultRecording } from '../result-recording.js';
 
+import { pdfCompare } from '../material-tools/pdf.js';
+import { folderTools } from './folder.js';
+import { inspectCell } from '../material-tools/sheet-selection.js';
+import { contactSheet } from '../material-tools/sheets.js';
+import {
+  section,
+  input as materialInput,
+  field as materialField,
+  action,
+  download as saveBlob,
+} from '../material-tools/panel.js';
 function download(bytes, name, type = 'application/octet-stream') {
   const url = URL.createObjectURL(new Blob([bytes], { type }));
   Link({ attrs: { href: url, download: name } }).click();
@@ -124,6 +135,7 @@ function workspace(host, meta) {
     panel,
     controls,
     result,
+    resultCard,
     status,
     run,
     stop,
@@ -141,6 +153,7 @@ export function mountFileWorkbench(host) {
 }
 function mountComparison(host) {
   const ui = workspace(host, FILE_TASKS[0]);
+  const visual = pdfCompare(() => sides.map((s) => s.files));
   const sides = ['旧版本', '新版本'].map((label, index) => {
     const item = { files: [] };
     const count = Status({ text: '尚未选择文件' });
@@ -151,6 +164,8 @@ function mountComparison(host) {
     const change = (files) => {
       ui.invalidate();
       item.files = files;
+      visual.clear();
+      syncComparison();
       updateStatus(
         count,
         files.length
@@ -171,6 +186,8 @@ function mountComparison(host) {
     mode.onchange = () => {
       encodingField.hidden = mode.value !== 'zip';
       ui.invalidate();
+      visual.clear();
+      syncComparison();
     };
     item.mode = mode;
     item.encoding = encoding;
@@ -190,11 +207,26 @@ function mountComparison(host) {
     });
     return item;
   });
+  function syncComparison() {
+    const pdfPair = sides.every(
+      (s) =>
+        s.mode.value === 'files' &&
+        s.files.length === 1 &&
+        (s.files[0].file.type === 'application/pdf' || /\.pdf$/i.test(s.files[0].path)),
+    );
+    visual.root.hidden = !pdfPair;
+    if (pdfPair) visual.root.open = true;
+    ui.run.textContent = pdfPair ? '比较文件字节' : '比较版本';
+  }
+  syncComparison();
   ui.controls.append(
     FormGrid({ children: sides.map((s) => s.card) }),
+    visual.root,
     Toolbar({ children: [ui.run, ui.stop] }),
   );
-  ui.result.append(EmptyState({ text: '选择两侧文件、文件夹或 ZIP 后比较。' }));
+  ui.result.append(
+    EmptyState({ text: '选择两侧文件、文件夹或 ZIP 后比较。两侧各选一个 PDF 即可逐页比较画面。' }),
+  );
   ui.run.onclick = async () => {
     ui.invalidate();
     const rows = await ui.execute({
@@ -277,8 +309,49 @@ function mountBatch(host) {
   const ui = workspace(host, FILE_TASKS[1]);
   let files = [],
     rows = [];
+  const folder = folderTools(() => files);
+  const columns = materialInput('number', 4, { min: 1, max: 12 });
+  const contact = section('图片联系表', '生成带文件名的联系表', async (ctx) => {
+    const {
+      sheet,
+      blob,
+      columns: actualColumns,
+    } = await contactSheet(
+      files.map((e) => e.file),
+      files.map((e) => e.path),
+      Number(columns.value),
+      ctx.check,
+    );
+    ctx.check();
+    let url;
+    ctx.keep(() => {
+      if (url) URL.revokeObjectURL(url);
+    });
+    const view = inspectCell(
+      sheet,
+      actualColumns,
+      files.map((e) => e.path),
+      (i, detail) => {
+        if (url) URL.revokeObjectURL(url);
+        url = URL.createObjectURL(files[i].file);
+        const img = Box({ tag: 'img', attrs: { src: url, alt: files[i].path } });
+        img.style.maxWidth = '100%';
+        detail.replaceChildren(
+          img,
+          action('下载原图', () => saveBlob(files[i].file, files[i].file.name)),
+        );
+      },
+    );
+    ctx.out.append(
+      sheet,
+      view,
+      action('下载联系表 PNG', () => saveBlob(blob, '图片联系表.png')),
+    );
+  });
+  contact.controls.append(materialField('列数', columns));
   const operation = Select({
     id: 'file-batch-operation',
+    attrs: { 'data-direction-label': '批量操作' },
     children: BATCH_OPERATIONS.map(([v, t]) => Option(t, v)),
   });
   const maxEdge = Input({
@@ -345,6 +418,13 @@ function mountBatch(host) {
   };
   const reset = () => {
     ui.invalidate();
+    folder.clear();
+    contact.clear();
+    folder.root.hidden = operation.value !== 'folder';
+    contact.root.hidden = operation.value !== 'contact';
+    const grouped = !folder.root.hidden || !contact.root.hidden;
+    batchActions.hidden = ui.resultCard.hidden = grouped;
+    if (grouped) (operation.value === 'folder' ? folder : contact).root.open = true;
     rows = files.map(() => ({}));
     ui.result.append(Toolbar({ children: [retry, pack] }), list);
     imageOptions.hidden = !operation.value.startsWith('image-');
@@ -361,11 +441,14 @@ function mountBatch(host) {
       updateStatus(ui.status, error.message, 'error');
     }
   };
+  const batchActions = Toolbar({ children: [ui.run, ui.stop] });
   ui.controls.append(
     Toolbar({ children: [picker('选择多个文件', choose), picker('选择文件夹', choose, true)] }),
     Field({ label: '批量操作', control: operation }),
+    folder.root,
+    contact.root,
     imageOptions,
-    Toolbar({ children: [ui.run, ui.stop] }),
+    batchActions,
   );
   operation.onchange = maxEdge.oninput = quality.oninput = reset;
   ui.stop.addEventListener('click', draw);

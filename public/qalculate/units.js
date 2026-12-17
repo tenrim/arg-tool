@@ -20,8 +20,14 @@ import {
 } from '../ui/index.js';
 import { UNIT_DISCIPLINES, unitDiscipline } from '../capabilities/unit-catalog.js';
 import { qalculateClient } from './client.js';
-import { findUnit, unitGroups, unitAmount } from './player-model.js';
-import { reportResult, recordJSON, unitExpression } from './model.js';
+import {
+  findUnit,
+  unitGroups,
+  unitAmount,
+  conversionRequest,
+  checkedConversion,
+} from './player-model.js';
+import { reportResult, recordJSON } from './model.js';
 import { resultRecording } from '../result-recording.js';
 import { liveCalculation } from './live.js';
 
@@ -188,16 +194,12 @@ export function mountUnits(main) {
       busy = true;
       state();
     },
-    run: async (expression) => {
+    run: async ({ expressions, category }) => {
       const result = await calc.run('calculate', {
-        expressions: [expression],
+        expressions,
         options: ['precision 20'],
       });
-      const errors = result.values.flatMap((v) =>
-        v.messages.filter((m) => m.type === 0).map((m) => m.text),
-      );
-      if (errors.length) throw Error(errors.join('\n'));
-      return result;
+      return checkedConversion(result, category);
     },
     publish: (result) => {
       if (panel.hidden || disposed) return;
@@ -228,10 +230,11 @@ export function mountUnits(main) {
       live.update(
         value === null
           ? null
-          : unitExpression(
+          : conversionRequest(
               value,
               findUnit(groups, from.value)?.expression || from.value,
               findUnit(groups, to.value)?.expression || to.value,
+              quantity.value,
             ),
         { immediate },
       );
@@ -271,9 +274,11 @@ export function mountUnits(main) {
     note.textContent =
       group.id === 'Currency'
         ? '使用随包固定汇率，不是实时汇率。'
-        : group.id === 'Information'
-          ? 'kB 按 1000 字节，KiB 按 1024 字节。'
-          : '';
+        : group.id === 'Ratio'
+          ? '引擎按普通单位换算对数比值，请核对功率比和幅度比的定义。'
+          : group.id === 'Information'
+            ? 'kB 按 1000 字节，KiB 按 1024 字节。'
+            : '';
     note.hidden = !note.textContent;
     state();
   }

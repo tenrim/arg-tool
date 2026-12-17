@@ -360,8 +360,10 @@ export function mountAlpertron(host) {
       body: [view.root, functions],
     });
     const leave = ({ detail }) => {
-      if (detail?.name !== id) client.cancel('已离开数论工作区');
-      else if (!navigator.connection?.saveData) client.ready(calculator.id).catch(() => {});
+      if (detail?.name !== id) {
+        invalidate();
+        client.cancel('已离开数论工作区');
+      } else if (!navigator.connection?.saveData) client.ready(calculator.id).catch(() => {});
     };
     document.addEventListener('arg:panelchange', leave);
     onDisconnect(panel, () => {

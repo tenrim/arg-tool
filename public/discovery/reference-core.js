@@ -1,3 +1,5 @@
+import { SKY_TYPES } from './sky-types.js';
+export { SKY_TYPES };
 import { currencyLabels, currencySymbols } from '../reference-locale/names.js';
 import { normalizeChineseSearch as fold } from '../reference/chinese-search.js';
 import { CHINESE_SKY } from '../vendor/reference-chinese/sky.js';
@@ -180,28 +182,7 @@ export function queryMarineBook(p, pages) {
     p,
   );
 }
-export const SKY_TYPES = {
-  G: '星系',
-  GPair: '星系对',
-  GTrpl: '星系三重组',
-  GGroup: '星系群',
-  OCl: '疏散星团',
-  GCl: '球状星团',
-  'Cl+N': '星团与星云',
-  PN: '行星状星云',
-  HII: '电离氢区',
-  Neb: '星云',
-  RfN: '反射星云',
-  SNR: '超新星遗迹',
-  EmN: '发射星云',
-  DrkN: '暗星云',
-  '*': '单星',
-  '**': '双星',
-  '*Ass': '恒星星协',
-  Dup: '重复目录记录',
-  NonEx: '不存在／未确认的目录记录',
-  Other: '其他',
-};
+
 export const CONSTELLATIONS = {
   And: '仙女座',
   Ant: '唧筒座',

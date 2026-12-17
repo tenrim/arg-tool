@@ -9,8 +9,8 @@ import {
   FormGrid,
 } from '../ui/index.js';
 import { parameterName, optionName, operationName } from '../cyberchef-i18n.js';
-import { schemas, defaults, populate } from './parameter-model.js';
-export { schemas, defaults, populate } from './parameter-model.js';
+import { schemas, defaults, populate, optionGroup } from './parameter-model.js';
+export { schemas, defaults, populate, recipeArgs, optionGroup } from './parameter-model.js';
 const elem = uiElement;
 
 export function renderParameters(fields, definition, step, onChange) {
@@ -20,6 +20,7 @@ export function renderParameters(fields, definition, step, onChange) {
   const args = schemas(definition);
   let checks;
   args.forEach((arg, i) => {
+    if (arg.type === 'label') return;
     const composite = arg.type === 'toggleString' || arg.type.startsWith('editable');
     const field = Field({
       tag: composite ? 'div' : 'label',
@@ -69,9 +70,20 @@ export function renderParameters(fields, definition, step, onChange) {
       ['option', 'argSelector', 'populateOption', 'populateMultiOption'].includes(arg.type)
     ) {
       control = elem('select');
+      let group;
       for (const option of arg.value) {
+        const marker = optionGroup(option);
+        if (marker) {
+          group = null;
+          if (!marker[1]) {
+            group = elem('optgroup');
+            group.label = optionName(marker[2]);
+            control.append(group);
+          }
+          continue;
+        }
         const name = typeof option === 'object' ? option.name : String(option);
-        control.append(uiOption(optionName(name), name));
+        (group || control).append(uiOption(optionName(name), name));
       }
       control.value = String(step.args[i]);
       control.onchange = () => change(control.value);
@@ -143,15 +155,15 @@ export function renderParameters(fields, definition, step, onChange) {
     }
   });
   function visibility() {
-    const labels = [...fields.querySelectorAll('[data-arg]')].sort(
-      (a, b) => +a.dataset.arg - +b.dataset.arg,
+    const labels = new Map(
+      [...fields.querySelectorAll('[data-arg]')].map((field) => [+field.dataset.arg, field]),
     );
-    for (const field of labels) field.hidden = false;
+    for (const field of labels.values()) field.hidden = false;
     args.forEach((arg, i) => {
       if (arg.type === 'argSelector') {
         const option = arg.value.find((v) => v.name === step.args[i]);
-        for (const n of option?.off || []) if (labels[n]) labels[n].hidden = true;
-        for (const n of option?.on || []) if (labels[n]) labels[n].hidden = false;
+        for (const n of option?.off || []) if (labels.has(n)) labels.get(n).hidden = true;
+        for (const n of option?.on || []) if (labels.has(n)) labels.get(n).hidden = false;
       }
     });
   }

@@ -6,7 +6,7 @@
 .r4-box {
   padding: 18px;
   border: 1px solid var(--border, #263345);
-  background: #101722;
+  background: var(--surface);
   min-width: 0;
 }
 .r4-row {
@@ -40,8 +40,8 @@
   position: relative;
   width: 100%;
   height: 460px;
-  border: 1px solid #354454;
-  background: #0b111b;
+  border: 1px solid var(--line);
+  background: var(--bg-deep);
   overflow: hidden;
   touch-action: none;
 }
@@ -55,7 +55,7 @@
   gap: 16px;
 }
 .r4-note {
-  color: #a9b8c8;
+  color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.7;
 }
@@ -76,7 +76,7 @@
   max-height: 350px;
   overflow: auto;
   padding: 12px;
-  color: #bfeae7;
+  color: var(--ink);
 }
 .r4-chess {
   display: grid;
@@ -131,8 +131,8 @@
   overflow: auto;
 }
 .r4-moves button[aria-current='true'] {
-  border-color: #ffc45b;
-  color: #ffc45b;
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .r4-view svg {
   max-width: 100%;
@@ -147,7 +147,7 @@
 .r4-table td,
 .r4-table th {
   padding: 8px;
-  border-bottom: 1px solid #29394d;
+  border-bottom: 1px solid var(--line);
   text-align: left;
 }
 .r4-panel [hidden] {

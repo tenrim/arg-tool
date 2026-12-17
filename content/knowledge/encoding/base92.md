@@ -47,6 +47,13 @@ sources:
     language: en
     kind: implementation
     locator: To Base92 与 From Base92
+  - id: bytes
+    title: Base92 输入字节的处理
+    publisher: 迷雾工具箱
+    url: /cyberchef-operation-corrections.js
+    language: zh-CN
+    kind: implementation
+    locator: byteInput、encodeBase92
 ---
 
 ## 介绍
@@ -55,7 +62,9 @@ sources:
 Base92 试图以可见字符承载二进制数据。常规符号表承载 91 个数位，两个符号有 8,281 种组合，足以记录 13 位的 8,192 种数值。方案名称还来自原始实现为特殊空值保留了一个符号。
 
 ## 十三位到两个数位
-<!-- sources: author, alphabet, pinned -->
+<!-- sources: author, alphabet, pinned, bytes -->
+
+分组的对象是字节。文字先按 UTF-8 转为字节，例如“中”对应十六进制 E4 B8 AD，共 24 位。文件和前一步已产生的字节直接参与分组。
 
 依次取连续 13 位作为一个整数。除以 91 得到商与余数，先输出表示商的字符，再输出表示余数的字符。数据宽度为 13 位，组合中有多出来的数值区间，正常编码不会产生那些值。
 

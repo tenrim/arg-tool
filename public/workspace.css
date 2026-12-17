@@ -142,7 +142,7 @@ body.site-ui {
   padding: 12px 14px;
   text-align: left;
   background: var(--bg);
-  border-color: rgba(240, 165, 0, 0.35);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .site-ui .upload-symbol {
   grid-column: 1;
@@ -971,7 +971,7 @@ body.site-ui {
 .rail-group-count {
   margin-left: auto;
   font: 10px var(--mono);
-  color: #778399;
+  color: var(--muted);
 }
 .rail-tool {
   display: flex;
@@ -998,7 +998,7 @@ body.site-ui {
 .rail-tool[aria-current='page'] {
   color: var(--accent);
   background: var(--accent-bg);
-  border-color: rgba(240, 165, 0, 0.12);
+  border-color: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .rail-tool[aria-current='page'] svg {
   color: var(--accent);
@@ -1148,7 +1148,7 @@ body.site-ui {
 .directory-filters button[aria-pressed='true'],
 .directory-modes button[aria-pressed='true'] {
   background: var(--accent-bg);
-  border-color: rgba(240, 165, 0, 0.3);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   color: var(--accent);
 }
 .directory-toolbar {
@@ -1186,7 +1186,7 @@ body.site-ui {
   background: var(--surface);
 }
 .directory-card:hover {
-  border-color: rgba(240, 165, 0, 0.4);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .directory-card-open {
   display: flex;
@@ -1367,10 +1367,10 @@ body.site-ui {
 .site-ui.workbench-app .image-engine-tabs [aria-selected='true'],
 .site-ui.workbench-app .r2-tabs [aria-selected='true'],
 .site-ui.workbench-app .hunt-tabs .selected {
-  border-color: rgba(240, 165, 0, 0.15);
+  border-color: color-mix(in srgb, var(--accent) 15%, transparent);
 }
 .site-ui.workbench-app .upload-zone {
-  border: 1px dashed rgba(240, 165, 0, 0.35);
+  border: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
   border-radius: 8px;
   background: var(--bg-deep);
   min-height: 92px;

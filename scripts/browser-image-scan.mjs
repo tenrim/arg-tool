@@ -91,6 +91,7 @@ try {
     );
     assert.match(await page.locator('#image-output').inputValue(), /提取 8 个完整字节/);
     const footer = page.locator('#panel-image>.tool-provenance');
+    await footer.locator('summary').first().click();
     assert.match(await footer.innerText(), /StegOnline/);
     assert.doesNotMatch(await footer.innerText(), /完整扫描/);
     assert.equal(await footer.evaluate((n) => n === n.parentElement.lastElementChild), true);

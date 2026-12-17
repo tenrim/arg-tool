@@ -21,7 +21,12 @@ import {
   setTextareaValue,
   element,
 } from '../ui/index.js';
-import { FORENSICS_TASKS, FORENSICS_OPTIONS, SERVER_FILE_LIMIT_BYTES } from './catalog.js';
+import {
+  FORENSICS_TASKS,
+  FORENSICS_OPTIONS,
+  SERVER_FILE_LIMIT_BYTES,
+  pdfInfoAction,
+} from './catalog.js';
 import { resultRecording } from '../result-recording.js';
 import { STEGOVERITAS_TIPS, STEGOVERITAS_REUSED } from './stegoveritas-catalog.js';
 import { IMAGE_SURVEY, surveyPlan, surveyOptions } from './image-plan.js';
@@ -59,6 +64,7 @@ async function readForensicsJson(response) {
   if (!response.ok) throw Error(`处理服务返回异常状态（HTTP ${response.status}）。`);
   throw Error('服务器未返回有效的分析结果，当前环境可能尚未启用文件分析服务。');
 }
+import { extractPdf, readPdfInfo } from '../material-tools/pdf.js';
 export function mountForensics(host, { openTool, loadImage, receiveFileImage }) {
   const receivers = new Map();
   async function openStep(step, original, depth, current) {
@@ -101,6 +107,7 @@ function mount(host, task, openStep) {
     body: Box({ children: [controls, status, resultCard] }),
   });
   host.append(panel);
+  let releasePdf;
   let file = null,
     revision = 0,
     controller = null,
@@ -131,12 +138,21 @@ function mount(host, task, openStep) {
     id: task.id + '-record',
     panel,
     anchor: resultCard,
-    onLeave: () => invalidate(),
+    onLeave: (reason) => {
+      if (reason === 'task-change') return invalidate();
+      if (!controller) return;
+      controller.abort();
+      run.disabled = false;
+      stop.disabled = true;
+      updateStatus(status, '已停止，已返回的结果仍可查看。');
+    },
   });
   function invalidate() {
     revision++;
     controller?.abort();
     controller = null;
+    releasePdf?.();
+    releasePdf = undefined;
     urls.forEach((url) => URL.revokeObjectURL(url));
     urls = [];
     outputFiles = [];
@@ -156,6 +172,7 @@ function mount(host, task, openStep) {
     type: 'file',
     attrs: {
       'aria-label': '选择待分析文件',
+      ...(task.engine === 'pdfinfo' ? { accept: '.pdf,application/pdf' } : {}),
       ...(survey ? { accept: '.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff' } : {}),
     },
     on: {
@@ -173,6 +190,14 @@ function mount(host, task, openStep) {
   const options = new Map();
   const fields = new Map();
   const form = FormGrid();
+  const pdfLocation =
+    task.engine === 'pdfinfo'
+      ? Select({
+          id: 'pdfinfo-location',
+          children: [Option('本机浏览器', 'local'), Option('Poppler 服务器', 'server')],
+        })
+      : null;
+  if (pdfLocation) form.append(Field({ label: '处理位置', control: pdfLocation }));
   for (const spec of FORENSICS_OPTIONS[task.engine] || []) {
     const control = spec.choices
       ? Select({ children: spec.choices.map(([v, l]) => Option(l, v)) })
@@ -184,11 +209,18 @@ function mount(host, task, openStep) {
             attrs: { ...(spec.min != null ? { min: spec.min, max: spec.max } : {}) },
           });
     control.addEventListener('input', invalidate);
+    if (pdfLocation && spec.key === 'mode') {
+      control.id = 'pdfinfo-operation';
+      control.dataset.directionLabel = 'PDF 操作';
+    }
     if (task.engine === 'stegoveritas' && spec.key === 'mode')
       control.id = 'forensics-stegoveritas-mode';
     control.addEventListener('change', invalidate);
     options.set(spec.key, control);
-    const field = Field({ label: spec.label, control });
+    const field = Field({
+      label: pdfLocation && spec.key === 'mode' ? 'PDF 操作' : spec.label,
+      control,
+    });
     fields.set(spec.key, field);
     form.append(field);
   }
@@ -240,19 +272,43 @@ function mount(host, task, openStep) {
         control: password,
       }),
     );
+  const transferNotice = Status({
+    text: survey
+      ? '图片最多 20 MB。条码、动图帧与化物为图在本地检查，同时上传至本站进行隔离分析。服务端最长 4 分钟。'
+      : '服务器处理：点击后上传到本站，不发送到第三方网站；临时文件随任务结束删除。',
+  });
   controls.append(
     FilePicker({ input, triggerLabel: survey ? '选择图片' : '选择文件', showFilename: false }),
     filename,
     preview.node,
     form,
     modeTip,
-    Status({
-      text: survey
-        ? '图片最多 20 MB。条码、动图帧与化物为图在本地检查，同时上传至本站进行隔离分析。服务端最长 4 分钟。'
-        : '服务器处理：点击后上传到本站，不发送到第三方网站；临时文件随任务结束删除。',
-    }),
+    transferNotice,
     Toolbar({ children: [run, stop] }),
   );
+  if (pdfLocation) {
+    const mode = options.get('mode');
+    const extractOption = Option('提取文字、图片和附件', 'extract');
+    const syncRun = () => {
+      run.textContent = pdfInfoAction(pdfLocation.value, mode.value);
+    };
+    const locationChanged = () => {
+      invalidate();
+      const local = pdfLocation.value === 'local';
+      if (local) mode.append(extractOption);
+      else {
+        if (mode.value === 'extract') mode.value = 'default';
+        extractOption.remove();
+      }
+      syncRun();
+      transferNotice.textContent = local
+        ? 'PDF 在本机读取，最多 64 MB。'
+        : '点击后将 PDF 与填写的打开密码发送至本站服务器，最多 20 MB。';
+    };
+    pdfLocation.addEventListener('change', locationChanged);
+    mode.addEventListener('change', syncRun);
+    locationChanged();
+  }
   if (task.engine === 'stegoveritas')
     controls.append(
       Status({ text: '已有能力入口（不会自动转交当前文件）：' }),
@@ -267,7 +323,9 @@ function mount(host, task, openStep) {
   }
   run.onclick = async () => {
     invalidate();
-    if (!file || !file.size || file.size > SERVER_FILE_LIMIT_BYTES)
+    const local = pdfLocation?.value === 'local';
+    if (local && !file?.size) return updateStatus(status, '请先选择 PDF 文件。', 'error');
+    if (!local && (!file || !file.size || file.size > SERVER_FILE_LIMIT_BYTES))
       return updateStatus(status, '请选择 1 字节至 20 MB 的文件。', 'error');
     const rev = revision;
     controller = new AbortController();
@@ -281,6 +339,56 @@ function mount(host, task, openStep) {
     stop.disabled = false;
     updateStatus(status, '正在读取文件…');
     try {
+      if (local) {
+        if (options.get('mode').value === 'extract') {
+          const out = Box();
+          const zip = await extractPdf(original, password.value, {
+            signal,
+            out,
+            check() {
+              signal.throwIfAborted();
+              if (rev !== revision) throw new DOMException('PDF 已切换。', 'AbortError');
+            },
+            keep(release) {
+              if (signal.aborted) release();
+              else {
+                signal.addEventListener('abort', release, { once: true });
+                releasePdf = () => {
+                  signal.removeEventListener('abort', release);
+                  if (!signal.aborted) release();
+                };
+              }
+            },
+            message(message) {
+              if (!signal.aborted) updateStatus(status, message);
+            },
+          });
+          if (signal.aborted || rev !== revision) return;
+          result.replaceChildren(out);
+          recording.publish({
+            files: [new File([zip], 'PDF提取.zip', { type: 'application/zip' })],
+          });
+          updateStatus(status, '已在本机提取 PDF 内容。', 'success');
+          return;
+        }
+        const text = await readPdfInfo(original, options.get('mode').value, password.value, signal);
+        if (signal.aborted || rev !== revision) return;
+        const name = 'PDF信息-' + options.get('mode').value + '.txt';
+        const report = Textarea({
+          attrs: { readonly: true, 'aria-label': 'PDF 信息' },
+          autoSize: true,
+          minRows: 4,
+          maxRows: 18,
+        });
+        setTextareaValue(report, text);
+        result.replaceChildren(
+          report,
+          link(new Blob([text], { type: 'text/plain;charset=utf-8' }), name, '下载完整报告'),
+        );
+        recording.publish({ text, name });
+        updateStatus(status, '已在本机读取 PDF 信息。', 'success');
+        return;
+      }
       if (extra && (!extra.size || extra.size + original.size > SERVER_FILE_LIMIT_BYTES))
         throw Error('本次上传的原文件与附加文件合计须为 1 字节至 20 MB。');
       const buffer = await original.arrayBuffer();
@@ -346,7 +454,7 @@ function mount(host, task, openStep) {
       }
       const response = await request();
       const value = await readForensicsJson(response);
-      if (rev !== revision) return;
+      if (signal.aborted || rev !== revision) return;
       if (!response.ok || value.error) throw Error(value.error || '处理服务返回错误');
       if (!value.complete || !Array.isArray(value.files)) throw Error('结果不完整');
       outputFiles = value.files.map((f) => ({ name: f.name, bytes: bytes(f.data) }));
@@ -441,6 +549,10 @@ function mount(host, task, openStep) {
         value.result.status === 'ok' ? 'success' : 'error',
       );
     } catch (error) {
+      if (rev === revision && releasePdf) {
+        releasePdf();
+        releasePdf = undefined;
+      }
       if (rev === revision && !signal.aborted) updateStatus(status, error.message, 'error');
     } finally {
       if (rev === revision) {

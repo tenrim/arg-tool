@@ -63,6 +63,22 @@ export function mediaSummary(meta) {
     ),
   ].join('\n');
 }
+// The frames filter uses a microsecond time base. Read integer PTS rather
+// than the rounded pts_time display or a nominal frame number.
+export function frameTimestamps(logs, count) {
+  const stamps = [];
+  for (const match of logs.matchAll(
+    /\[Parsed_showinfo_\d+[^\]]*\]\s+n:\s*(\d+)\s+pts:\s*(-?\d+)\s+pts_time:/g,
+  )) {
+    const index = Number(match[1]),
+      pts = Number(match[2]);
+    if (index !== stamps.length || !Number.isSafeInteger(pts) || pts < 0 || pts <= stamps.at(-1))
+      throw Error('原始帧时间戳无效，无法可靠定位。');
+    stamps.push(pts);
+  }
+  if (stamps.length !== count) throw Error('原始帧时间戳与导出图片数量不一致，无法可靠定位。');
+  return stamps.map((pts) => pts / 1000000);
+}
 export function planMedia(o, meta) {
   if (EDIT_MODES.some(([id]) => id === o.mode)) return planEditing(o, meta, numeric);
   const mode = o.mode,
@@ -118,6 +134,7 @@ export function planMedia(o, meta) {
   const base = [
     '-protocol_whitelist',
     'file,pipe',
+    ...(mode === 'frames' ? ['-copyts', '-start_at_zero'] : []),
     ...(start ? ['-ss', String(start)] : []),
     ...(clip ? ['-t', String(length)] : []),
     '-i',
@@ -140,9 +157,19 @@ export function planMedia(o, meta) {
         throw Error(
           `预计 ${Math.ceil(length * fps)} 帧，超过设定的 ${max} 帧；请降低帧率、缩短范围或提高上限，不会静默截断。`,
         );
+      // Keep the first source frame in each sampling interval. The fps
+      // filter would rewrite timestamps and choose a later frame.
+      const bucket = (time) => `floor((${time}-${start})*${fps}+1e-9)`;
+      const filters = [
+        `trim=start=${start}:end=${start + length}`,
+        `select='isnan(prev_selected_t)+gt(${bucket('t')},${bucket('prev_selected_t')})'`,
+        scale,
+        'settb=1/1000000',
+        'showinfo',
+      ];
       return [
         job(
-          ['-map', '0:v:0', '-vf', [`fps=${fps}`, scale].filter(Boolean).join(',')],
+          ['-map', '0:v:0', '-vf', filters.filter(Boolean).join(','), '-vsync', '0'],
           'frame-%06d.png',
         ),
       ];

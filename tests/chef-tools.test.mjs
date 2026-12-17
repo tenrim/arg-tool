@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { classifyCatalogue, GROUPS, searchScore } from '../public/chef-tools/catalog.js';
-import { defaults, schemas } from '../public/chef-tools/schema.js';
+import { defaults, schemas, recipeArgs } from '../public/chef-tools/schema.js';
 import { checkImageSize } from '../public/chef-tools/limits.js';
 import { fileKind } from '../public/chef-tools/result-view.js';
 import { createRegistry, CHEF_OPERATION_PAIRS } from '../public/capabilities/registry.js';
@@ -12,6 +12,27 @@ import { CHAIN_ONLY_OPERATIONS } from '../public/capabilities/operation-policy.j
 const catalogue = JSON.parse(
   await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url), 'utf8'),
 );
+test('CyberChef 分组只作标题，标签保持原参数索引，旧配方能复用', () => {
+  const ops = catalogue.operations;
+  for (const [op, definition] of Object.entries(ops)) {
+    const values = defaults(definition);
+    assert.equal(values.length, definition.args.length, op);
+    definition.args.forEach((arg, i) => {
+      if (arg.type === 'option') {
+        assert.ok(arg.value.includes(values[i]), op + ' ' + arg.name);
+        assert.doesNotMatch(values[i], /^\[.*\]$/, op + ' ' + arg.name);
+      }
+    });
+  }
+  assert.equal(defaults(ops['CRC Checksum'])[0], 'CRC-32/ISO-HDLC');
+  assert.equal(recipeArgs(ops.Strings, ['All', 7, '[ASCII]'])[2], 'Alphanumeric + punctuation (A)');
+  const current = defaults(ops.Colossus);
+  current[7] = 'Letter Count';
+  const old = current.filter((_, i) => ![0, 8, 31, 41].includes(i));
+  assert.equal(old.length, 53);
+  assert.deepEqual(recipeArgs(ops.Colossus, old), current);
+  assert.deepEqual(recipeArgs(ops.Colossus, current), current);
+});
 test('every pinned operation has a destination and preserved upstream arguments', () => {
   const entries = classifyCatalogue(catalogue);
   assert.equal(entries.length, 505);

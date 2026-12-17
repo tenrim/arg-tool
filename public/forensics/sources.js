@@ -32,6 +32,9 @@ export function forensicSources(task) {
           ]
         : common),
       task.url,
+      ...(task.engine === 'pdfinfo'
+        ? ['https://github.com/mozilla/pdf.js', 'https://github.com/Hopding/pdf-lib']
+        : []),
       ...(['pcrt', 'spectrogram', 'stegoveritas'].includes(task.engine)
         ? ['https://github.com/python-pillow/Pillow']
         : []),

@@ -1,7 +1,7 @@
 import { Button, Toolbar } from '../ui/index.js';
 import { input, field, grid } from './view-helpers.js';
 import { workspace } from './form.js';
-import { coordinate, distanceBearing } from '../round2/coordinates-engine.js';
+import { coordinate, distanceBearing } from '../round2/coordinate-values.js';
 export function mountDistance(main) {
   const a = input('geo-distance-lat1', '39.9', 'text'),
     b = input('geo-distance-lon1', '116.4', 'text'),

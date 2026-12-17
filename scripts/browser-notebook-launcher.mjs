@@ -43,15 +43,19 @@ try {
     assert.equal(await page.locator('[data-ui=floating-actions]').count(), 1);
     const placed = await launcher.boundingBox();
     assert(placed.width >= 44 && placed.height >= 44);
-    assert(placed.x >= 0 && placed.x + placed.width <= width - 12);
-    assert(placed.y + placed.height <= 900 - 12);
+    const narrow = width <= 600;
+    assert(placed.x >= 0 && placed.x + placed.width <= width - (narrow ? 12 : 16));
+    assert(placed.y + placed.height <= 900 - (narrow ? 8 : 16));
     await input.fill('ABC');
     await input.evaluate((node) => node.setSelectionRange(1, 2));
     const keyboard = page.locator('.completion-keyboard-trigger');
     await keyboard.waitFor({ state: 'visible' });
     const keyBox = await keyboard.boundingBox(),
       noteBox = await launcher.boundingBox();
-    assert(keyBox.y + keyBox.height <= noteBox.y - 7, 'floating actions have separate hit targets');
+    assert(
+      narrow ? keyBox.x + keyBox.width <= noteBox.x - 7 : keyBox.y + keyBox.height <= noteBox.y - 7,
+      'floating actions have separate hit targets',
+    );
     assert.equal(
       await keyboard.evaluate(
         (node) => node.parentElement === document.querySelector('#notebook-launcher').parentElement,

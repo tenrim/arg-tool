@@ -78,16 +78,4 @@ export function bindDrop(input, handler) {
     if (file) handler(file);
     input.value = '';
   });
-  const zone = input.closest('.upload-zone');
-  zone.addEventListener('dragover', (event) => {
-    event.preventDefault();
-    zone.classList.add('dragover');
-  });
-  zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
-  zone.addEventListener('drop', (event) => {
-    event.preventDefault();
-    zone.classList.remove('dragover');
-    const file = event.dataTransfer.files[0];
-    if (file) handler(file);
-  });
 }

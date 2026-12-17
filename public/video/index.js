@@ -21,6 +21,15 @@ import { mediaJob } from './runtime.js';
 import { EDIT_MODES, MULTI_MODES } from './editing.js';
 import { editingFields, editingVisibility, EDIT_HELP } from './editing-ui.js';
 
+import {
+  section,
+  input as sheetInput,
+  field as sheetField,
+  download as saveBlob,
+  action,
+} from '../material-tools/panel.js';
+import { inspectCell } from '../material-tools/sheet-selection.js';
+import { contactSheet } from '../material-tools/sheets.js';
 export function mountVideo(ui) {
   const $ = (id) => document.getElementById(id);
   const controls = {},
@@ -114,6 +123,7 @@ export function mountVideo(ui) {
     summary = element('pre', { id: 'video-summary' }),
     log = element('pre', { id: 'video-log', className: 'hunt-log' });
   const run = Button({ id: 'video-run', text: '执行处理', variant: 'primary' }),
+    sheetRun = Button({ id: 'video-run-sheet', text: '抽帧并生成时间联系表' }),
     stop = Button({ id: 'video-stop', text: '停止', disabled: true });
   const panel = ui.section('video', '视频处理', '10', '', [
     [
@@ -137,7 +147,7 @@ export function mountVideo(ui) {
             parameters,
             advanced,
             help,
-            Toolbar({ children: [run, stop] }),
+            Toolbar({ children: [run, sheetRun, stop] }),
             status,
           ],
         }),
@@ -176,7 +186,7 @@ export function mountVideo(ui) {
     generation++;
     job?.cancel();
     job = null;
-    run.disabled = false;
+    run.disabled = sheetRun.disabled = false;
     stop.disabled = true;
     clear();
   }
@@ -216,6 +226,7 @@ export function mountVideo(ui) {
     // Shared native-workspace navigation owns operation selector visibility.
     for (const [id, node] of Object.entries(fields)) if (id !== 'mode') node.hidden = !visible[id];
     advanced.hidden = mode !== 'native';
+    sheetRun.hidden = mode !== 'frames';
     const multiple = MULTI_MODES.includes(mode);
     if (fileOrder.hidden === multiple) {
       fileOrder.hidden = !multiple;
@@ -228,7 +239,7 @@ export function mountVideo(ui) {
         : mode === 'audio'
           ? '默认提取完整音轨。可选择单条或全部音轨；原音轨格式保留原编码。轨道详情可在“媒体信息与轨道”查看。'
           : mode === 'frames'
-            ? '按设定帧率采样，不默认缩小画面；超出帧数上限会提示，不会只返回前几帧。'
+            ? '每个采样区间提取第一张实际画面，空区间跳过。联系表标注原视频帧时间。默认保留尺寸，预计超限时会提示。'
             : mode === 'subtitle'
               ? '提取内嵌文字字幕，不识别烧录在画面中的字幕。'
               : '媒体在本机浏览器处理，不上传。输入合计最多 256 MB；完整输出最多 256 MB／1000 个文件。';
@@ -310,7 +321,9 @@ export function mountVideo(ui) {
       );
     results.append(box);
   }
-  run.addEventListener('click', async () => {
+  run.addEventListener('click', () => processVideo(false));
+  sheetRun.addEventListener('click', () => processVideo(true));
+  async function processVideo(makeSheet) {
     cancel();
     const revision = generation,
       current = () => revision === generation;
@@ -328,7 +341,7 @@ export function mountVideo(ui) {
     });
     const files = MULTI_MODES.includes(options.mode) ? [...orderedFiles] : Array.from(file.files),
       active = (job = mediaJob());
-    run.disabled = true;
+    run.disabled = sheetRun.disabled = true;
     stop.disabled = false;
     try {
       const result = await active.run(files, options, (message) => {
@@ -369,6 +382,55 @@ export function mountVideo(ui) {
           element('p', { text: '预览取决于浏览器对原格式的支持；下载报告保留全部时间区间。' }),
         );
       }
+      if (options.mode === 'frames') {
+        const frames = result.files
+          .filter((f) => /\.png$/i.test(f.name))
+          .sort((a, b) => a.name.localeCompare(b.name));
+        if (frames.length) {
+          const cols = sheetInput('number', 4, { min: 1, max: 12 });
+          const sheet = section('视频帧时间联系表', '生成联系表', async (ctx) => {
+            const labels = result.times.map(
+              (time) => time.toFixed(6).replace(/(\.\d{3})0{3}$/, '$1') + ' 秒',
+            );
+            const value = await contactSheet(frames, labels, Number(cols.value), ctx.check);
+            ctx.check();
+            const originalURL = URL.createObjectURL(files[0]);
+            ctx.keep(() => URL.revokeObjectURL(originalURL));
+            const video = element('video', {
+              attrs: { src: originalURL, controls: true, preload: 'metadata' },
+            });
+            video.style.maxWidth = '100%';
+            let frameUrl;
+            ctx.keep(() => {
+              if (frameUrl) URL.revokeObjectURL(frameUrl);
+            });
+            const view = inspectCell(value.sheet, value.columns, labels, (i, detail) => {
+              const time = result.times[i];
+              if (frameUrl) URL.revokeObjectURL(frameUrl);
+              frameUrl = URL.createObjectURL(frames[i]);
+              const frame = element('img', { attrs: { src: frameUrl, alt: labels[i] } });
+              frame.style.maxWidth = '100%';
+              detail.replaceChildren(
+                frame,
+                video,
+                action('下载该帧 PNG', () => saveBlob(frames[i], frames[i].name)),
+              );
+              video.currentTime = time;
+            });
+            ctx.out.append(
+              value.sheet,
+              view,
+              action('下载联系表 PNG', () => saveBlob(value.blob, '视频帧联系表.png')),
+            );
+          });
+          sheet.controls.append(sheetField('列数', cols));
+          results.append(sheet.root);
+          if (makeSheet) {
+            await sheet.execute();
+            if (!current()) return;
+          }
+        }
+      }
       for (const file of result.files) publishFile(file);
       if (result.logs) {
         const f = new File([result.logs], 'ffmpeg-log.txt', { type: 'text/plain' });
@@ -395,11 +457,11 @@ export function mountVideo(ui) {
     } finally {
       if (current()) {
         job = null;
-        run.disabled = false;
+        run.disabled = sheetRun.disabled = false;
         stop.disabled = true;
       }
     }
-  });
+  }
   onDisconnect(root, () => {
     cancel();
     document.removeEventListener('arg:nativetaskchange', taskChanged);

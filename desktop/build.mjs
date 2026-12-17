@@ -24,6 +24,7 @@ run(['desktop/node_modules/electron/install.js'], { ...process.env, ELECTRON_INS
 run(['scripts/build.mjs']);
 
 const version = APP_VERSION.slice(1);
+const packageVersion = version.split('.').length === 2 ? version + '.0' : version;
 const installerName = 'Mist-Toolbox-' + version + '-win-x64-setup.exe';
 await build({
   win: ['nsis'],
@@ -34,7 +35,7 @@ await build({
     appId: 'cn.mistarg.toolbox.offline',
     productName: '迷雾工具箱',
     npmRebuild: false,
-    extraMetadata: { version },
+    extraMetadata: { version: packageVersion },
     directories: { output: fileURLToPath(output) },
     electronDist: localPath('./node_modules/electron/dist'),
     files: ['main.cjs', 'assets.cjs', 'services.cjs', 'local-site.cjs', 'package.json'],

@@ -116,11 +116,13 @@ export async function createNoteEditor(
     abc: 'ABC 五线谱',
     smiles: '化学结构',
   };
+  let mode = document.documentElement.dataset.uiMode || 'dark';
+  const syntax = (value) => (value === 'dark' ? 'github-dark' : 'github');
   const finish = new Promise((resolve) => {
     instance = new window.Vditor(host, {
       cdn: new URL('vditor', base).href,
       lang: 'zh_CN',
-      theme: 'dark',
+      theme: mode === 'dark' ? 'dark' : 'classic',
       mode: 'ir',
       height: 'auto',
       minHeight: 380,
@@ -208,7 +210,7 @@ export async function createNoteEditor(
         maxWidth: 1200,
         hljs: {
           enable: true,
-          style: 'github-dark',
+          style: syntax(mode),
           lineNumber: true,
           renderMenu: (_code, menu) => {
             const text = menu.querySelector('textarea').value;
@@ -232,7 +234,7 @@ export async function createNoteEditor(
           },
         },
         math: { engine: 'KaTeX' },
-        theme: { current: 'dark', path: new URL('vditor/dist/css/content-theme', base).href },
+        theme: { current: mode, path: new URL('vditor/dist/css/content-theme', base).href },
         actions: ['desktop', 'tablet', 'mobile', 'mp-wechat'],
         markdown: {
           sanitize: true,
@@ -323,7 +325,22 @@ export async function createNoteEditor(
     queueMicrotask(() => {
       if (!disposed) host.dataset.contentTheme = instance.vditor.options.preview.theme.current;
     });
-  host.dataset.contentTheme = 'dark';
+  host.dataset.contentTheme = mode;
+  const syncTheme = () => {
+    const next = document.documentElement.dataset.uiMode;
+    if (!next || mode === next || disposed) return;
+    // Retain any custom Vditor content or syntax palette selected by the author.
+    const { preview } = instance.vditor.options;
+    instance.setTheme(
+      next === 'dark' ? 'dark' : 'classic',
+      preview.theme.current === mode ? next : undefined,
+      preview.hljs.style === syntax(mode) ? syntax(next) : undefined,
+    );
+    mode = next;
+    theme();
+  };
+  document.addEventListener('arg:preferenceschange', syncTheme);
+  syncTheme();
   const visitAsset = (e) => {
     const node = e.target.closest?.('a[href],img[src],.vditor-ir__link');
     if (!node) return;
@@ -457,6 +474,7 @@ export async function createNoteEditor(
       host.removeEventListener('paste', paste, true);
       host.removeEventListener('input', input);
       host.removeEventListener('beforeinput', beforeInput, true);
+      document.removeEventListener('arg:preferenceschange', syncTheme);
       host.removeEventListener('click', theme, true);
       host.removeEventListener('click', visitAsset, true);
       renders.destroy();

@@ -19,7 +19,7 @@ import {
   bindRunShortcut,
 } from './ui/index.js';
 import { parseInert } from './ui/index.js';
-import { schemas, defaults, renderParameters } from './chef-tools/schema.js';
+import { schemas, defaults, recipeArgs, renderParameters } from './chef-tools/schema.js';
 import { acquireCyberChef, releaseCyberChef } from './cyberchef-client.js';
 import { magicResult, structuredResult } from './chef-tools/structured-result.js';
 import {
@@ -67,6 +67,9 @@ export function initCyberChef() {
     id: 'chef-result',
     anchor: $('chef-download'),
     source: 'chef',
+    onLeave: (reason) => {
+      if (reason === 'task-change') invalidate();
+    },
   });
   function message(text, error = false, tone = 'info') {
     updateStatus(status, text, error ? 'error' : tone);
@@ -267,10 +270,7 @@ export function initCyberChef() {
     return list.map((step) => {
       if (!step || !Object.hasOwn(catalogue.operations, step.op) || !Array.isArray(step.args))
         throw Error('配方包含未知操作或无效参数');
-      const args = defaults(catalogue.operations[step.op]);
-      step.args.forEach((value, i) => {
-        if (i < args.length) args[i] = value;
-      });
+      const args = recipeArgs(catalogue.operations[step.op], step.args);
       return {
         op: step.op,
         args,
@@ -307,7 +307,8 @@ export function initCyberChef() {
       debugProgress = response.progress;
       result = response;
       let presented = response.result;
-      if (presented instanceof ArrayBuffer) presented = new TextDecoder().decode(presented);
+      if (presented instanceof ArrayBuffer)
+        presented = new TextDecoder('utf-8', { ignoreBOM: true }).decode(presented);
       if (response.dish?.type === 1) presented = response.dish.value;
       else if (
         response.dish?.type === 6 &&
@@ -480,7 +481,14 @@ export function initCyberChef() {
   input.before(Toolbar({ children: [inputTabs, addInput, removeInput] }));
   const leave = ({ detail }) => {
     if (detail?.name !== 'cyberchef') {
-      invalidate();
+      if (readingFile) {
+        fileRevision++;
+        readingFile = false;
+        $('chef-file').value = '';
+        $('chef-input-info').textContent = '文件读取已取消';
+      }
+      if (busy || !result) invalidate();
+      else importRevision++;
       releaseCyberChef(client);
       client = null;
     }
@@ -525,7 +533,7 @@ export function initCyberChef() {
       if (current !== fileRevision) return;
       fileBytes = bytes;
       showOriginal(file);
-      input.value = new TextDecoder().decode(bytes.slice(0, 200000));
+      input.value = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes.slice(0, 200000));
       $('chef-input-info').textContent =
         `${file.name} · ${bytes.length.toLocaleString()} 原始字节 · 文本预览`;
       message('文件已载入，执行时使用原始字节');
@@ -574,7 +582,7 @@ export function initCyberChef() {
     if (!result) return;
     fileBytes = result.bytes.slice();
     showOriginal(null);
-    input.value = new TextDecoder().decode(fileBytes.slice(0, 200000));
+    input.value = new TextDecoder('utf-8', { ignoreBOM: true }).decode(fileBytes.slice(0, 200000));
     $('chef-input-info').textContent = `${fileBytes.length} 字节 · 上一步结果`;
     $('chef-file').value = '';
     invalidate();
@@ -701,7 +709,7 @@ export function initCyberChef() {
       input.value =
         typeof payload === 'string'
           ? payload
-          : new TextDecoder().decode(fileBytes.slice(0, 200000));
+          : new TextDecoder('utf-8', { ignoreBOM: true }).decode(fileBytes.slice(0, 200000));
       $('chef-input-info').textContent =
         `${fileBytes?.length ?? new TextEncoder().encode(input.value).length} 字节 · 来自工具页`;
       $('chef-file').value = '';

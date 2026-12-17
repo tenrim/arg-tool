@@ -14,7 +14,16 @@ export function initRoundFour() {
       id,
       title,
       `<div id="r4-${id}" class="r4-root"><p>正在准备本地工具…</p></div>${status(id + '-status')}${button(id + '-retry', '重新加载')}`,
-      [source(name, repo, role)],
+      [
+        source(name, repo, role),
+        ...(id === 'fragments'
+          ? [
+              source('UPNG.js', 'photopea/UPNG.js', 'PNG 原始像素反滤波'),
+              source('pako', 'nodeca/pako', 'PNG 数据校验、解压与压缩'),
+              source('fflate', '101arrowz/fflate', '网格碎片 ZIP 打包'),
+            ]
+          : []),
+      ],
     );
     p.classList.add('r4-panel');
     $(id + '-retry').hidden = true;

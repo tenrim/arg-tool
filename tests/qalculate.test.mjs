@@ -13,6 +13,8 @@ import {
 import { snapshotVirtualFiles, changedVirtualFiles } from '../public/qalculate/files.js';
 import {
   calculatorInsertion,
+  checkedConversion,
+  conversionRequest,
   findUnit,
   memoryExpression,
   unitGroups,
@@ -65,6 +67,53 @@ test('分类换算保留全部真实单位，并使用实际输入语法而非�
   }
   assert.equal(findUnit(groups, 'celsius').name, 'oC');
   assert.equal(findUnit(groups, 'cm').name, 'cm_c');
+});
+test('全部单位相邻换算的量纲、六组原子单位双向数值及异常拒绝', async () => {
+  const engine = await create({ print() {}, printErr() {} });
+  engine.setOption('precision 20');
+  const groups = unitGroups(
+    engine.catalog(),
+    JSON.parse(await readFile('public/qalculate/unit-definitions.json')),
+  );
+  const convert = (from, to, category, amount = '2') => {
+    const { expressions } = conversionRequest(amount, from, to, category);
+    const values = expressions.map((expression) => engine.calculate(expression));
+    const checked = checkedConversion({ values }, category);
+    assert.equal(checked.values.length, 1);
+    assert.equal(checked.values[0], values[1]);
+    return checked.values[0].output;
+  };
+  let count = 0;
+  for (const { id, units } of groups) {
+    for (const [index, unit] of units.entries()) {
+      assert.equal(findUnit(groups, unit.name), unit);
+      convert(unit.expression, units[(index + 1) % units.length].expression, id);
+      count++;
+    }
+  }
+  assert.equal(count, 452);
+  for (const [name, si, expected] of [
+    ['bohr_unit', 'm', 5.2917721e-11],
+    ['bohr_Ha_p_planck', 'm_p_s', 2187691.262],
+    ['Ha_p_bohr', 'm_kg_p_sqs', 8.2387235e-8],
+    ['planck_p_bohr', 'kg_m_p_s', 1.99285192e-24],
+    ['planck_p_e_sqbohr', 'Wb_p_sqm', 235051.757],
+    ['Ha_p_e_bohr', 'V_p_m', 5.14220675e11],
+  ]) {
+    const u = findUnit(groups, name),
+      v = findUnit(groups, si);
+    assert.match(unitSymbol(u.expression), /a₀/);
+    for (const [a, b, factor] of [
+      [u, v, expected],
+      [v, u, 1 / expected],
+    ]) {
+      const result = convert(a.expression, b.expression, a.category, '1');
+      assert.ok(Math.abs(parseFloat(result.replaceAll('−', '-')) / factor - 1) < 1e-7, result);
+    }
+  }
+  assert.throws(() => convert('m', 's', 'Length'), /量纲/);
+  assert.throws(() => convert('a_0unit', 'm', 'Length'), /无法确认/);
+  assert.throws(() => convert('mph', '(min)*(km)^(-1)', 'Speed', '0'), /无法确认/);
 });
 test('计算键盘按真实选区插入函数、平方与正负号，内存保存可继续计算的值', () => {
   assert.deepEqual(calculatorInsertion('12+34', 3, 5, 'sqrt('), { text: '12+sqrt(34)', caret: 11 });

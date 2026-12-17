@@ -18,6 +18,13 @@ export function mountAudioWorkspace() {
     id: 'audio-spectrum',
     anchor: $('spectrum-download'),
     source: 'image',
+    onLeave: (reason) => {
+      if (reason === 'task-change') {
+        lastTask = undefined;
+        clearSpectrum();
+        $('audio-output').value = '';
+      }
+    },
   });
   const audioClipRecording = resultRecording({
     id: 'audio-clip',
@@ -372,8 +379,21 @@ export function mountAudioWorkspace() {
     setStatus('audio-status', '摩斯音频已生成');
   });
 
-  document.addEventListener('arg:nativetaskchange', (e) => {
-    if (e.detail.panel !== 'audio') return;
+  let lastTask;
+  document.addEventListener('arg:nativetaskchange', ({ detail }) => {
+    if (detail.panel !== 'audio') return;
+    if (detail.reason === 'leave') {
+      state.audioGeneration++;
+      if (state.worker || !state.audio) {
+        cancelAudioWork();
+        enableAudio(!!state.audio);
+        setStatus('audio-status', '');
+        if (!state.audio) $('audio-info').textContent = '';
+      }
+      return;
+    }
+    if (detail.id != null && detail.id === lastTask) return;
+    lastTask = detail.id;
     state.audioGeneration++;
     cancelAudioWork();
     audioResultRecording.clear();

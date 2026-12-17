@@ -85,19 +85,6 @@ export function mountImage(host, meta) {
     current = original = undefined;
   });
   let lastFile;
-  ui.panel.addEventListener('dragover', (e) => {
-    if (!e.target.closest('textarea,input')) e.preventDefault();
-  });
-  ui.panel.addEventListener('drop', (e) => {
-    if (
-      e.target.closest('textarea,input') ||
-      upload.box.contains(e.target) ||
-      second.box.contains(e.target)
-    )
-      return;
-    e.preventDefault();
-    upload.set(e.dataTransfer.files[0]);
-  });
   ui.panel.addEventListener('paste', (e) => {
     if (
       e.target.closest('textarea,input') ||

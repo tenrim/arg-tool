@@ -45,6 +45,13 @@ sources:
     language: "en"
     kind: "implementation"
     locator: "Rail Fence Cipher Encode / Rail Fence Cipher Decode：Key、Offset 参数"
+  - id: "scalars"
+    title: "栅栏换位的字符边界"
+    publisher: "迷雾工具箱"
+    url: "/cyberchef-operation-corrections.js"
+    language: "zh-CN"
+    kind: "implementation"
+    locator: "railFence"
   - id: "source"
     title: "CyberChef 11.5.0 固定源码 — RailFenceCipherEncode.mjs"
     publisher: "GCHQ CyberChef"
@@ -66,7 +73,9 @@ sources:
 因为字符种类与各自出现次数完全不变，仅靠栏数与偏移量决定排列方式，栅栏密码本身密钥空间极小，无法提供现代意义上的保密性，但在解谜游戏、CTF 与古典密码组合中极为常见。
 
 ## 核心原理与往返周期
-<!-- sources: lmu, rail-fence, source -->
+<!-- sources: lmu, rail-fence, source, scalars -->
+
+换位按 Unicode 码点计数。例如 A😀BC 有四个码点，采用两栏、零偏移时，第一栏放 A 和 B，第二栏放 😀 和 C，密文为 AB😀C。由多个码点组成的组合字符仍可能被分开。
 
 设栏数为 r（r ≥ 2）。字符从第 0 栏一路向下到达第 r−1 栏需要 r−1 步，再折返回到第 0 栏同样需要 r−1 步，因此整个往返运动构成一个固定周期：T = 2(r − 1)。例如 2 栏时周期为 2（0, 1, 0, 1…），3 栏时周期为 4（0, 1, 2, 1, 0, 1, 2, 1…），4 栏时周期为 6（0, 1, 2, 3, 2, 1…）。
 

@@ -29,13 +29,11 @@ try {
     await chooseNativeTask(page, 'native:forensics-steghide');
     const panel = page.locator('#panel-forensics-steghide');
     const f = fixtures.steghide;
-    await panel
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: f.filename,
-        mimeType: 'image/jpeg',
-        buffer: Buffer.from(f.data, 'base64'),
-      });
+    await panel.locator('input[type=file][aria-label="选择待分析文件"]').setInputFiles({
+      name: f.filename,
+      mimeType: 'image/jpeg',
+      buffer: Buffer.from(f.data, 'base64'),
+    });
     await panel.locator('input[type=password]').fill('test');
     const resultResponse = page.waitForResponse((r) => r.url().endsWith('/api/forensics/run'), {
       timeout: 90000,
@@ -64,13 +62,11 @@ try {
     assert.equal(failure.result?.status, 'error');
     await chooseNativeTask(page, 'native:forensics-pcrt');
     const png = page.locator('#panel-forensics-pcrt');
-    await png
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'broken.png',
-        mimeType: 'image/png',
-        buffer: Buffer.from(fixtures.pcrt.data, 'base64'),
-      });
+    await png.locator('input[type=file][aria-label="选择待分析文件"]').setInputFiles({
+      name: 'broken.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(fixtures.pcrt.data, 'base64'),
+    });
     const repaired = page.waitForResponse((r) => r.url().endsWith('/api/forensics/run'), {
       timeout: 90000,
     });
@@ -83,13 +79,11 @@ try {
   }
   await chooseNativeTask(page, 'native:forensics-zsteg');
   const z = page.locator('#panel-forensics-zsteg');
-  await z
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'zsteg.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(fixtures.zsteg.data, 'base64'),
-    });
+  await z.locator('input[type=file][aria-label="选择待分析文件"]').setInputFiles({
+    name: 'zsteg.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(fixtures.zsteg.data, 'base64'),
+  });
   await z.getByRole('combobox', { name: '处理方式', exact: true }).click();
   await page.getByRole('option', { name: '全部检测组合', exact: true }).click();
   const started = page.waitForRequest((r) => r.url().endsWith('/api/forensics/run'));

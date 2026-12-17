@@ -86,7 +86,7 @@ export function mountNativeWorkspaces({
       directionFields.set(control, { options, label, text: label?.textContent });
       control.replaceChildren(...options.filter((option) => values.has(option.value)));
       control.value = value;
-      if (label) label.textContent = '方向';
+      if (label) label.textContent = control.dataset.directionLabel || '方向';
     }
     let selected = direction || choices[0]?.id;
     const changed = () => {
@@ -226,18 +226,17 @@ export function mountNativeWorkspaces({
         ![...control.options].some((option) => option.value === String(value))
       )
         return false;
+      const read = () => (control.type === 'checkbox' ? control.checked : control.value);
+      const previous = read();
       if (control.type === 'checkbox') control.checked = Boolean(value);
       else control.value = String(value);
-      control.dispatchEvent(
-        new CustomEvent(event, { bubbles: true, detail: { uiSource: 'navigation' } }),
-      );
+      const detail = { uiSource: 'navigation', unchanged: previous === read() };
+      control.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
       // Original tools sometimes invalidate on input and configure on change.
       // Both must reach the original owner. Navigation initialization is not
       // continuous typing, so motion can distinguish these synthetic events.
       if (event === 'change')
-        control.dispatchEvent(
-          new CustomEvent('input', { bubbles: true, detail: { uiSource: 'navigation' } }),
-        );
+        control.dispatchEvent(new CustomEvent('input', { bubbles: true, detail }));
     }
     for (const selector of target.clicks || []) {
       const control = panel.querySelector(selector);

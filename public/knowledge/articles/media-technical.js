@@ -1576,15 +1576,24 @@ export const articles = [
         language: 'en',
         kind: 'implementation',
       },
+      {
+        id: 'generator',
+        title: '随机整数位长和素性检验',
+        publisher: '迷雾工具箱',
+        url: '/chef-tools/worker-crypto.js',
+        locator: 'randomBits、probablePrime、prime',
+        language: 'zh-CN',
+        kind: 'implementation',
+      },
     ],
     sections: [
       {
         title: '原理与规则',
         paragraphs: [
-          '指定 k 位时候选整数应处于 2^(k−1) 至 2^k−1。Miller–Rabin 检验通过模幂寻找合数证据；找到了证据就淘汰候选。',
-          '有限轮概率检验通过不能普遍等同数学证明。更多检验轮数降低错误通过概率，本站“密码学等级”改变检验强度，不保证某个固定生成结果。',
+          '二进制位长 k 取 2 至 4096，候选整数应处于 2^(k−1) 至 2^k−1。随机字节中超出位长的高位被清零，再把第 k 位和最低位设为 1。例如 12 位候选是 2048 至 4095 之间的奇数。',
+          '先试除小因数。仍不能确定时，Miller–Rabin 检验通过模幂寻找合数证据，找到证据就淘汰候选。常规检验使用 7 轮，加强检验使用 40 轮。更多轮次降低误判概率，有限轮检验一般不能替代数学证明。',
         ],
-        sourceIds: ['s1', 's2'],
+        sourceIds: ['s1', 's2', 'generator'],
         examples: [],
       },
       {

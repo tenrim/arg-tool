@@ -57,11 +57,17 @@ export function dateDifference(start, end, inclusive = false) {
     first = Math.min(a.ms, b.ms),
     count = n + (inclusive ? 1 : 0);
   // Calendar span: complete clamped months, followed by remaining civil days.
-  const lo = civil(dateText(first)),
-    hi = civil(dateText(Math.max(a.ms, b.ms)));
-  let months = (hi.y - lo.y) * 12 + hi.m - lo.m;
-  if (civil(shiftDate(dateText(first), { months }).date).ms > hi.ms) months--;
-  const anchor = civil(shiftDate(dateText(first), { months }).date).ms;
+  const lo = a.ms === first ? a : b;
+  const endExclusive = first + count * DAY;
+  const hi = new Date(endExclusive);
+  const monthIndex = lo.y * 12 + lo.m - 1;
+  const anchorAt = (offset) => {
+    const year = Math.floor((monthIndex + offset) / 12);
+    const month = ((monthIndex + offset) % 12) + 1;
+    return stamp(year, month, Math.min(lo.d, daysInMonth(year, month)));
+  };
+  let months = hi.getUTCFullYear() * 12 + hi.getUTCMonth() - monthIndex;
+  if (anchorAt(months) > endExclusive) months--;
   return {
     signedDays: signed,
     days: count,
@@ -70,7 +76,7 @@ export function dateDifference(start, end, inclusive = false) {
     weekdays: workdays(first, count),
     years: Math.floor(months / 12),
     months: months % 12,
-    calendarDays: (hi.ms - anchor) / DAY,
+    calendarDays: (endExclusive - anchorAt(months)) / DAY,
     inclusive,
   };
 }

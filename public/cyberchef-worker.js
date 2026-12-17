@@ -38,9 +38,17 @@ self.importScripts = (...urls) => {
   const scripts = urls.map((url) => new URL(url, resourceBase).href);
   try {
     const encodings = new URL('./vendor/cyberchef/modules/Encodings.js', resourceBase).href;
+    const pgp = new URL('./vendor/cyberchef/modules/PGP.js', resourceBase).href;
+    const crypto = new URL('./vendor/cyberchef/modules/Crypto.js', resourceBase).href;
+    if (!self.ChefWorkerCrypto && (scripts.includes(pgp) || scripts.includes(crypto)))
+      loadScripts(new URL('./chef-tools/worker-crypto.js', resourceBase).href);
+    let load = () => loadScripts(...scripts);
     if (self.CyberChefOperationCorrections && scripts.includes(encodings)) {
-      self.CyberChefOperationCorrections.importEncodings(() => loadScripts(...scripts));
-    } else loadScripts(...scripts);
+      const next = load;
+      load = () => self.CyberChefOperationCorrections.importEncodings(next);
+    }
+    if (scripts.includes(pgp)) self.ChefWorkerCrypto.importPGP(load);
+    else load();
   } catch {
     throw resourceFailure(scripts[0]);
   }

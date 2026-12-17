@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { wavEncode } from '../public/media.js';
-import { chooseNativeTask } from './browser-navigation.mjs';
+import { chooseNativeTask, coldStart } from './browser-navigation.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -38,6 +38,7 @@ try {
   });
   const page = await context.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  await coldStart(page);
   await page.goto('https://arg.test/#audio?task=native:audio-spectrum');
   const samples = Float32Array.from({ length: 16000 }, (_, i) => (i < 8000 ? 0.2 : 0.7));
   await page.locator('#audio-input').setInputFiles({

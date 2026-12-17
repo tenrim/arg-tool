@@ -89,20 +89,27 @@ export function textCandidates(report) {
   );
 }
 
-export function reportMessage(report, count) {
-  const prefix = count
-    ? `得到 ${count} 个不同的文本／结构化候选，请结合题意判断。`
-    : '本轮没有得到可展示的文本候选；这不表示文本没有编码。';
-  const status =
-    report.status === 'limited'
+export function reportMessage(report, count, stopped = false) {
+  const prefix = stopped
+    ? `已停止，保留 ${count} 个候选。`
+    : count
+      ? `得到 ${count} 个不同的文本／结构化候选，请结合题意判断。`
+      : '本轮没有得到可展示的文本候选；这不表示文本没有编码。';
+  const limited =
+    report.limits?.length || (!stopped && report.status === 'limited')
       ? '达到本轮时间、深度或数量上限，结果并非穷尽。'
-      : report.status === 'partial'
-        ? '部分尝试失败，已保留成功结果。'
-        : report.status === 'failed'
-          ? '分析失败，请查看详情。'
-          : '';
+      : '';
+  const failure =
+    report.status === 'failed'
+      ? '分析失败，请查看详情。'
+      : report.errors?.some(
+            (error) =>
+              error.adapter || !['LIMIT_EXCEEDED', 'TIMEOUT', 'CANCELLED'].includes(error.code),
+          ) || report.status === 'partial'
+        ? '部分尝试失败，请查看详情。'
+        : '';
   const binary = report.nodes.filter((n) => n.id !== 0 && n.artifact.type === 'bytes').length;
-  return [prefix, status, binary ? `${binary} 个非文本中间结果未作为文字显示。` : '']
+  return [prefix, limited, failure, binary ? `${binary} 个非文本中间结果未作为文字显示。` : '']
     .filter(Boolean)
     .join(' ');
 }

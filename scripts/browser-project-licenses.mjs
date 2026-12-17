@@ -133,6 +133,44 @@ try {
       },
       { id: canonical, panel: contract.panel },
     );
+    // These workspaces declare the projects for the selected implementation.
+    // Check both visible modes and the union of their declared sources.
+    const modes = {
+      'text-steganography': [
+        '隐写格式',
+        ['StegCloak', ['https://github.com/KuroLabs/stegcloak']],
+        [
+          '郭飞文本隐水印',
+          [
+            'https://github.com/guofei9987/hidden_watermark',
+            'https://github.com/guofei9987/CryptTool',
+          ],
+        ],
+      ],
+      'spectral-images': [
+        '转换方式',
+        [
+          'SpectroTrace：图片 → 声谱图声音',
+          ['https://github.com/j-about/SpectroTrace', 'https://github.com/indutny/fft.js'],
+        ],
+        [
+          'Spectrum：声音 → 图片',
+          contract.urls.filter((url) => url !== 'https://github.com/j-about/SpectroTrace'),
+        ],
+      ],
+    }[contract.panel];
+    if (modes) {
+      const [label, ...variants] = modes;
+      const panel = '#panel-' + contract.panel;
+      const selector = page.locator(panel).getByLabel(label, { exact: true });
+      for (const [mode, urls] of variants) {
+        await selector.click();
+        await page.getByRole('option', { name: mode, exact: true }).click();
+        await sourceFooter(panel, urls, id + ' / ' + mode);
+      }
+      assert.deepEqual(new Set(variants.flatMap(([, urls]) => urls)), new Set(contract.urls));
+      return;
+    }
     const activeUrls =
       id === 'native:byte-codecs'
         ? ['https://github.com/Equim-chan/base91']
@@ -254,11 +292,12 @@ try {
       project.url,
     );
     assert.equal(await card.locator('pre').count(), project.notices.length);
-    for (const [index, path] of project.notices.entries())
-      assert.equal(
-        await card.locator('pre').nth(index).textContent(),
-        await readFile(resolve('public', path), 'utf8'),
-      );
+    let largeNotice = false;
+    for (const [index, path] of project.notices.entries()) {
+      const original = await readFile(resolve('public', path), 'utf8');
+      assert.equal(await card.locator('pre').nth(index).textContent(), original);
+      if (original.length > 1024 * 1024) largeNotice = true;
+    }
     if (project.sourceArchive) {
       const [download] = await Promise.all([
         page.waitForEvent('download'),
@@ -271,6 +310,13 @@ try {
       );
     }
     await card.locator('summary').click();
+    // Each notice is checked in full. Start a fresh document after large ones so
+    // the suite does not accumulate many copies of the shared 17 MB SDK notice.
+    if (largeNotice) {
+      await page.reload();
+      await page.waitForSelector('html[data-startup-state=ready]');
+      await page.locator('.about-credits > summary').click();
+    }
   }
   assert.equal(
     EXPANSION_TASKS.length,
@@ -282,6 +328,11 @@ try {
     assert.ok(Object.hasOwn(TASK_PROJECT_SOURCES, id), 'Missing source ownership for ' + id);
     assert.equal(TASK_PROJECT_SOURCES[id].panel, task.panel, id + ' uses its real panel');
   }
+  // Include the optional analysis workspace in the source inventory.
+  await page.evaluate(async () => {
+    const { analysisAccess } = await import('./capabilities/analysis-access.js');
+    analysisAccess.submit('拨开迷雾');
+  });
   for (const [id, contract] of Object.entries(TASK_PROJECT_SOURCES))
     await taskSources(id, contract);
   for (const [operation, contract] of Object.entries(OPERATION_PROJECT_SOURCES))

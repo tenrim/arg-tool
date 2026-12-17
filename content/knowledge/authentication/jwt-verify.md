@@ -43,7 +43,14 @@ sources:
     url: /vendor/cyberchef/modules/Crypto.js
     language: en
     kind: implementation
-    locator: JWT Verify 调用 jsonwebtoken.verify；本地固定 Worker 中密钥类型处理报错
+    locator: JWT Verify 的输入和密钥参数
+  - id: adapter
+    title: JWT 验签与时间声明检查
+    publisher: 迷雾工具箱
+    url: /chef-tools/worker-crypto.js
+    language: zh-CN
+    kind: implementation
+    locator: verify、jwtKey、checkDates
 ---
 
 ## 介绍
@@ -95,9 +102,9 @@ eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJub3RlIjoiTUlTVCIsImlhdCI6MTcwMDAwMDAwMCw
 :::
 
 ## 签名结果的适用范围
-<!-- sources: jwt, bcp, engine -->
+<!-- sources: jwt, bcp, engine, adapter -->
 
-固定浏览器 Worker 对上述合成样例在密钥类型判断处报 TypeError，不能把这一报错读成“认证码不匹配”等具体结论。本章样例使用独立密码库复核认证码，然后分别应用声明比较。离线工具也不具备应用的业务授权和账号状态，服务端仍需执行自身的校验。
+浏览器中的 Web Crypto 接口按原始头部和载荷两段验证 HS、RS 或 ES 系列签名。无签名令牌不能通过验签。签名成立后，还会按当前时间检查载荷中的 nbf 与 exp。离线工具无法判断应用的业务授权和账号状态，服务端仍需核对预期的签发者、接收者及自身的访问条件。
 
 ## 常见误区
 

@@ -49,7 +49,7 @@ npm run test:plan -- --files public/round1/braille.js
 
 新增代码必须有明确的行为所有者和适当的验证方式；未知路径不能静默当作通过，也不能兜底运行全套。新增有必要的持久回归时登记到对应映射和完整目录，不为低风险改动增加复刻实现的测试。
 
-需要真实外部服务的浏览器检查登记在 `test-map.mjs` 的 `integrationBrowserSuites`，与离线 `browserSuites` 分开。当前 `forensics-live` 需要已经配置的隔离镜像与合成夹具，按 `FORENSICS.md` 显式执行；普通离线全量入口不自动连接服务器，完整功能审计则须单独记录真实集成验证结果。
+需要真实服务的浏览器检查登记在 `test-map.mjs` 的 `integrationBrowserSuites`，与离线 `browserSuites` 分开。`forensics-live` 和 `image-survey` 需要配置好的图像分析测试环境和合成夹具，见 `FORENSICS.md`。`coderunner-live` 需要隔离的代码运行服务，见 `CODE_RUNNER.md`。普通离线全量入口不自动调用这些服务，完整功能审计须单独记录真实集成结果。
 
 修改固定来源或生成器时只核对受影响来源的完整性及对应产物；联网导入、维护编译须按对应维护文档执行，测试不得擅自更新固定来源。职责与运行时桥接规则见 [MODULE_BOUNDARIES.md](MODULE_BOUNDARIES.md)，只在相关依赖变化时查阅对应部分。
 

@@ -13,7 +13,7 @@ import { REFERENCE_TOOLS, REFERENCE_LANGUAGE_NOTES, referenceToolSources } from 
 import { mountReferenceBrowser } from './browser.js';
 import { tarotDeck } from './tarot-art.js';
 import { appendDiscoveryActions } from '../discovery/bridge.js';
-import { SKY_TYPES } from '../discovery/reference-core.js';
+import { SKY_TYPES } from '../discovery/sky-types.js';
 import { adoptWorldSelection } from '../capabilities/reference-workspaces.js';
 import { mountTaskLifecycle } from '../capabilities/task-lifecycle.js';
 const select = (id, options) =>
@@ -159,8 +159,9 @@ function controls(id) {
 }
 const el = uiElement;
 import { resultRecording } from '../result-recording.js';
-export function initReference() {
+export async function initReference(nextSlice) {
   for (const tool of REFERENCE_TOOLS) {
+    await nextSlice();
     const { id, title } = tool;
     const integratedSources = referenceToolSources(tool);
     const panel = mount(

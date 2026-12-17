@@ -57,3 +57,7 @@ Copyright (C) 2026 musicraft and contributors.
 ## Android 与 Windows 客户端
 
 Android WebView 容器、Android 网桥及 Windows Electron 容器的原创代码适用本页的 GPL-3.0-or-later 授权。构建说明分别见 [Android](android-test/README.md) 和 [Windows](desktop/README.md)。客户端使用同一网页工具与固定依赖清单。Electron、Chromium、Node.js、node-forge 及网页第三方组件保留各自许可和来源，见 [第三方说明](THIRD_PARTY.md)。Android 正式发行签名由维护者单独保管，自行构建可使用自己的密钥。
+
+## V2.5 同步（2026-12-17）
+
+固定依赖包增加文档处理组件，包含 PDF.js、pdf-lib、Papa Parse、fontkit、字符映射和标准字体。具体版本、来源和许可见 [第三方说明](THIRD_PARTY.md) 与依赖包中的 `public/vendor/document-tools/SOURCES.json`。两个客户端的下载地址见 [README](README.md)。

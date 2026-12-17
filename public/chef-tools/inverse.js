@@ -8,11 +8,32 @@ export const INVERSES = Object.freeze(
     ]),
   ),
 );
-export function inverseArgs(source, target, args, schemas, defaults) {
-  const result = defaults(target);
+// GCHQ/CyberChef 11b86fec, operations/GOSTEncrypt.mjs:100 and
+// GOSTKeyWrap.mjs:90: input and output describe opposite sides of the operation.
+function oppositeFormat(name) {
+  const match = /^(input|output)( type| format| units)?$/i.exec(name);
+  return (
+    match &&
+    (match[1].toLowerCase() === 'input' ? 'output' : 'input') + (match[2] || '').toLowerCase()
+  );
+}
+export function inverseArgs(
+  source,
+  target,
+  args,
+  schemas,
+  defaults,
+  { draft = defaults(target), formatsOnly = false, keepFormats = false } = {},
+) {
+  const result = structuredClone(draft);
   const previous = schemas(source);
   schemas(target).forEach((arg, i) => {
-    const n = previous.findIndex((a) => a.name === arg.name && a.type === arg.type);
+    const opposite = oppositeFormat(arg.name);
+    if (opposite ? keepFormats : formatsOnly) return;
+    const n = previous.findIndex(
+      (a) =>
+        a.type === arg.type && (opposite ? a.name.toLowerCase() === opposite : a.name === arg.name),
+    );
     if (n < 0) return;
     const value = args[n];
     if (
@@ -29,6 +50,7 @@ export function inverseArgs(source, target, args, schemas, defaults) {
         (arg.integer && !Number.isInteger(value)))
     )
       return;
+    if (arg.type === 'toggleString' && !arg.toggleValues.includes(value?.option)) return;
     result[i] = structuredClone(value);
   });
   return result;

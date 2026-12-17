@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createDevServer, closeDevServer } from './server.mjs';
+import { THEMES } from '../public/preferences.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const server = createDevServer({
   env: {},
@@ -24,6 +25,234 @@ const errors = [],
 async function ready(page) {
   await page.waitForFunction(() => document.documentElement.dataset.startupState === 'ready');
 }
+async function checkThemes(page) {
+  const choose = (theme) => page.locator('#setting-theme-' + theme).click();
+  const mode = (value) => page.locator('#setting-colorMode-' + value).click();
+  const select = (key, value) => page.locator('#setting-style-' + key).selectOption(value);
+  const root = page.locator('html');
+  assert.equal(await root.getAttribute('data-ui-theme'), 'chronicle');
+  assert.equal(await root.getAttribute('data-ui-mode'), 'dark');
+  const palettes = new Set();
+  for (const value of ['dark', 'light']) {
+    await mode(value);
+    for (const theme of Object.keys(THEMES)) {
+      await choose(theme);
+      assert.equal(
+        await page.locator('#setting-theme-' + theme).getAttribute('aria-label'),
+        THEMES[theme],
+      );
+      const [bg, accent] = await page.evaluate(
+        ({ theme, value }) => {
+          const html = document.documentElement;
+          const css = getComputedStyle(html);
+          const preview = getComputedStyle(
+            document.querySelector('#setting-theme-' + theme + ' .theme-preview'),
+          );
+          const read = (key) => css.getPropertyValue('--' + key).trim();
+          if (
+            css.colorScheme !== value ||
+            html.dataset.uiTheme !== theme ||
+            document.querySelector('meta[name=theme-color]').content !== read('bg') ||
+            preview.getPropertyValue('--accent').trim() !== read('accent')
+          )
+            throw Error(theme + ' palette mismatch');
+          const card = getComputedStyle(document.querySelector('.settings-appearance'));
+          const sample = getComputedStyle(
+            document.querySelector('#setting-theme-' + theme + ' .theme-sample'),
+          );
+          const trigger = getComputedStyle(
+            document.querySelector('.settings-style-fields .ui-select-trigger'),
+          );
+          const body = getComputedStyle(document.body);
+          const check = (condition, field) => {
+            if (!condition) throw Error([theme, value, field].join(' '));
+          };
+          for (const key of [
+            'backgroundColor',
+            'borderTopColor',
+            'borderLeftColor',
+            'boxShadow',
+            'backdropFilter',
+          ])
+            check(card[key] === sample[key], 'preview ' + key);
+          check(
+            (getComputedStyle(document.body, '::before').display === 'none') === (theme === 'tide'),
+            'scanlines',
+          );
+          check(
+            trigger.fontFamily.includes(
+              ['tide', 'iris'].includes(theme) ? 'Inter' : 'JetBrains Mono',
+            ),
+            'control font',
+          );
+          check(
+            card.borderRadius ===
+              { square: '0px', soft: '8px', round: '16px' }[html.dataset.uiCorners],
+            'card radius',
+          );
+          check(
+            trigger.borderRadius ===
+              { square: '0px', soft: '6px', round: '14px' }[html.dataset.uiCorners],
+            'control radius',
+          );
+          check((card.boxShadow === 'none') === ['chronicle', 'cobalt'].includes(theme), 'depth');
+          if (theme === 'tide' || theme === 'iris')
+            check(body.backgroundImage.split('radial-gradient').length === 3, 'dual glow');
+          if (theme === 'tide') check(card.backdropFilter === 'blur(16px)', 'glass');
+          if (theme === 'pine')
+            check(
+              card.borderLeftWidth === '3px' && body.backgroundSize === '13px 13px',
+              'bookmark and paper',
+            );
+          if (theme === 'iris')
+            check(read('edge') === '1.5px' && read('primary-fill') === 'transparent', 'neon');
+          if (theme === 'rose')
+            check(
+              card.borderTopWidth === '2px' && card.fontFamily.includes('Noto Serif'),
+              'editorial',
+            );
+          if (theme === 'cobalt') {
+            check(
+              card.backgroundImage.split('linear-gradient').length === 9 &&
+                card.fontFamily.includes('JetBrains Mono'),
+              'drawing corners',
+            );
+            check(
+              body.backgroundSize === '80px 80px, 80px 80px, 20px 20px, 20px 20px',
+              'blueprint grid',
+            );
+          }
+          function lum(key) {
+            const rgb = read(key)
+              .slice(1)
+              .match(/../g)
+              .map((pair) => parseInt(pair, 16) / 255)
+              .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+            return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] + 0.05;
+          }
+          if (lum('bg') > lum('ink') !== (value === 'light')) throw Error('wrong surface polarity');
+          for (const surface of ['bg', 'bg-deep', 'surface', 'surface-raised']) {
+            for (const foreground of ['ink', 'muted', 'accent', 'cyan']) {
+              const ratio = lum(foreground) / lum(surface);
+              if (Math.max(ratio, 1 / ratio) < 4.5)
+                throw Error([theme, value, surface, foreground].join(' '));
+            }
+          }
+          return [read('bg'), read('accent')];
+        },
+        { theme, value },
+      );
+      palettes.add(bg + accent);
+    }
+  }
+  assert.equal(palettes.size, 2 * Object.keys(THEMES).length);
+  await choose('tide');
+  const scanlines = page.locator('#setting-scanlines');
+  await scanlines.click();
+  assert.equal(await root.getAttribute('data-ui-scanlines'), 'true');
+  await choose('chronicle');
+  await scanlines.click();
+  await choose('tide');
+  assert.equal(await scanlines.getAttribute('aria-checked'), 'true');
+  await scanlines.click();
+  await choose('chronicle');
+  assert.equal(await scanlines.getAttribute('aria-checked'), 'false');
+  await scanlines.click();
+  await choose('chronicle');
+  for (const [key, value] of Object.entries({
+    font: 'sans',
+    corners: 'round',
+    depth: 'raised',
+    borders: 'clear',
+    backdrop: 'grid',
+    buttons: 'outline',
+  }))
+    await select(key, value);
+  await choose('tide');
+  await select('corners', 'square');
+  await choose('chronicle');
+  await page.reload();
+  await ready(page);
+  const card = page.locator('.settings-appearance');
+  const style = await card.evaluate((n) => {
+    const css = getComputedStyle(n);
+    return [
+      css.borderRadius,
+      css.fontFamily,
+      css.boxShadow,
+      getComputedStyle(document.body).backgroundImage,
+      css.getPropertyValue('--primary-fill').trim(),
+    ];
+  });
+  assert.equal(style[0], '16px');
+  assert.match(style[1], /Inter/);
+  assert.notEqual(style[2], 'none');
+  assert.match(style[3], /linear-gradient/);
+  assert.equal(style[4], 'transparent');
+  const sample = page.locator('#setting-theme-chronicle .theme-preview');
+  assert.equal(await sample.getAttribute('data-ui-backdrop'), 'grid');
+  assert.equal(await sample.getAttribute('data-ui-font'), 'sans');
+  await go(page, 'encoding/base?task=topic%3Abase-family', 'encoding');
+  const panel = page.locator('#panel-encoding');
+  await panel.locator('.ct-input').first().waitFor();
+  for (const selector of [
+    '.ui-conversion-run button',
+    '.ui-select-trigger',
+    '[data-ui=field-label]',
+  ]) {
+    const font = await panel
+      .locator(selector)
+      .first()
+      .evaluate((n) => getComputedStyle(n).fontFamily);
+    assert.match(font, /Inter/);
+    assert.match(font, /Noto Sans SC/);
+  }
+  assert.match(
+    await panel
+      .locator('.ct-input')
+      .first()
+      .evaluate((n) => getComputedStyle(n).fontFamily),
+    /JetBrains Mono/,
+  );
+  assert.equal(
+    await panel
+      .locator('.ui-conversion-run button')
+      .first()
+      .evaluate((n) => getComputedStyle(n).borderRadius),
+    '999px',
+  );
+  await go(page, 'settings', 'settings');
+  assert.equal(await root.getAttribute('data-ui-mode'), 'light');
+  await page.locator('#setting-reset-style').click();
+  assert.equal(await card.evaluate((n) => getComputedStyle(n).borderRadius), '0px');
+  await choose('tide');
+  assert.equal(await page.locator('#setting-style-corners').inputValue(), 'square');
+  await page.locator('#setting-reset-style').click();
+  assert.equal(await page.locator('#setting-style-corners').inputValue(), 'round');
+  await mode('system');
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(
+      (value) => document.documentElement.dataset.uiMode === value,
+      colorScheme,
+    );
+  }
+  await page.setViewportSize({ width: 320, height: 600 });
+  assert(
+    await card.evaluate(
+      (n) =>
+        n.scrollWidth <= n.clientWidth + 1 &&
+        document.documentElement.scrollWidth <= innerWidth + 1,
+    ),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await mode('dark');
+  await choose('chronicle');
+  await page.emulateMedia({ colorScheme: 'no-preference' });
+  checks.push(
+    'theme palettes, contrast, custom styles, persistence, per-theme reset, system mode and narrow screens',
+  );
+}
 async function go(page, route, panel) {
   await page.evaluate((route) => (location.hash = route), route);
   await page.waitForFunction((id) => {
@@ -45,6 +274,7 @@ try {
     await page.goto(base + '/#settings');
     await ready(page);
     await page.locator('#settings-storage dl').waitFor();
+    await checkThemes(page);
     for (const title of ['调整收藏顺序', '查看快捷键', '重置与清理'])
       assert.equal(
         await page.locator('#panel-settings summary').filter({ hasText: title }).count(),

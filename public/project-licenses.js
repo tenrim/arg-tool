@@ -7,6 +7,20 @@ export const PROJECT_LICENSES = [
   ...CODE_RUNNER_LICENSES,
   ...FORENSICS_LICENSES,
   {
+    name: 'Mozilla PDF.js',
+    url: 'https://github.com/mozilla/pdf.js',
+    license: 'Apache-2.0',
+    role: '本机读取 PDF 信息、文字、图像和附件，渲染页面。',
+    notices: ['vendor/document-tools/LICENSE-pdfjs.txt'],
+  },
+  {
+    name: 'pdf-lib',
+    url: 'https://github.com/Hopding/pdf-lib',
+    license: 'MIT',
+    role: '读取未加密 PDF 的页面框、资源字典与原始图像流。',
+    notices: ['vendor/document-tools/LICENSE-pdf-lib.txt'],
+  },
+  {
     name: 'seqparse',
     url: 'https://github.com/Lattice-Automation/seqparse',
     license: 'MIT；随包依赖许可分别保留',
@@ -1310,5 +1324,9 @@ export const PROJECT_LICENSES = [
   },
 ];
 export const projectKey = (url) => new URL(url).href.replace(/\/$/, '').toLowerCase();
-export const projectLicense = (url) =>
-  PROJECT_LICENSES.find((p) => projectKey(p.url) === projectKey(url));
+const projectsByUrl = new Map();
+for (const project of PROJECT_LICENSES) {
+  const key = projectKey(project.url);
+  if (!projectsByUrl.has(key)) projectsByUrl.set(key, project);
+}
+export const projectLicense = (url) => projectsByUrl.get(projectKey(url));

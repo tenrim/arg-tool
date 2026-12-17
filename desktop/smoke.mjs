@@ -83,7 +83,9 @@ try {
   assert.match(windowTitle, /(?:^| · )迷雾工具箱$/u);
   assert.doesNotMatch(windowTitle, /测试版/u);
   if (mode !== 'dev') {
-    assert.equal(await app.evaluate(({ app }) => app.getVersion()), APP_VERSION.slice(1));
+    const version = APP_VERSION.slice(1);
+    const expectedVersion = version.split('.').length === 2 ? version + '.0' : version;
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), expectedVersion);
   }
   if (mode !== 'dev') await page.screenshot({ path: join(dirname(profile), 'desktop-home.png') });
   passed('首启、导航、离线版标识和渲染进程隔离');

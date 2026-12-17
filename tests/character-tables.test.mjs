@@ -87,6 +87,22 @@ test('CLDR raw sets and pinned input hashes remain intact', async () => {
   }
 });
 
+test('字符表只提供已有资料的分组，含全部数值字符入口', () => {
+  let count = 0;
+  for (const lang of LANGUAGES) {
+    const available = model.views(lang).map(([id]) => id);
+    assert.ok(available.includes(lang.defaultView));
+    for (const [id] of viewsFor(lang)) {
+      count++;
+      assert.equal(
+        available.includes(id),
+        model.search(lang.id, id, '').length > 0,
+        lang.id + '/' + id,
+      );
+    }
+  }
+  assert.equal(count, 153);
+});
 test('complete numeric property includes Unihan and preserves exact signed fractions and large integers', async () => {
   const source = await readFile(
       new URL('../upstream/character-tables/DerivedNumericValues.txt', import.meta.url),

@@ -79,7 +79,12 @@ try {
   await type('sudoku', 4, 4);
   await input('1204\n0410\n2043\n4321');
   await solve();
-  assert.equal(await value('paper-output'), '1 2 3 4\n3 4 1 2\n2 1 4 3\n4 3 2 1');
+  const solved = '1 2 3 4\n3 4 1 2\n2 1 4 3\n4 3 2 1';
+  assert.equal(await value('paper-output'), solved);
+  await chooseNativeTask(page, 'native:ascii');
+  await chooseNativeTask(page, 'native:paper');
+  assert.equal(await value('paper-output'), solved);
+  assert.ok(await page.locator('#paper-result-notebook').isEnabled());
   assert.equal(await cell(0, 2).textContent(), '3');
   await click('paper-original');
   assert.equal(await cell(0, 2).textContent(), '');

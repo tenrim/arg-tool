@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { coldStart } from './browser-navigation.mjs';
 import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -67,6 +68,14 @@ async function production(width, motion) {
   active = page;
   page.setDefaultTimeout(20000);
   page.on('pageerror', (error) => errors.push(error.message));
+  await coldStart(page);
+  await page.addInitScript(() => {
+    if (self === top)
+      localStorage.setItem(
+        'arg.ui.preferences.v1',
+        JSON.stringify({ showAdvancedParameters: true }),
+      );
+  });
   await page.goto('https://arg.test' + prefix + '#home');
   await page.waitForFunction(() => document.documentElement.dataset.startupState === 'ready');
   await page.locator('#panel-home [data-capability]').first().waitFor();
@@ -170,6 +179,7 @@ async function byteFamilies({ page, go }) {
     );
   }
   await select.selectOption('To Base85');
+  await task.locator('.ct-advanced:not([open]) > summary').click();
   await task.locator('[data-arg="1"] input').check();
   await select.selectOption('To Base64');
   assert.equal(

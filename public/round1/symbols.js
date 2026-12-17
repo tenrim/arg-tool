@@ -249,7 +249,7 @@ export function initSymbols() {
     } else {
       const k = (i - 18) % 4;
       dot = i >= 22;
-      path = ['M8 8L25 25L42 8', 'M42 8L25 25L42 42', 'M8 42L25 25L42 42', 'M8 8L25 25L8 42'][k];
+      path = ['M8 8L25 25L42 8', 'M8 8L25 25L8 42', 'M42 8L25 25L42 42', 'M8 42L25 25L42 42'][k];
     }
     const letter = String.fromCharCode(65 + i),
       b = uiElement('button');
@@ -257,7 +257,7 @@ export function initSymbols() {
     b.setAttribute('aria-label', '猪圈图形 ' + letter);
     uiRender(
       b,
-      `<svg viewBox="0 0 50 50" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="3" fill="none"/>${dot ? `<circle cx="${i >= 18 ? [25, 36, 25, 14][(i - 18) % 4] : 25}" cy="${i >= 18 ? [14, 25, 36, 25][(i - 18) % 4] : 25}" r="3" fill="currentColor"/>` : ''}</svg><small>${letter}</small>`,
+      `<svg viewBox="0 0 50 50" aria-hidden="true"><path d="${path}" stroke="currentColor" stroke-width="3" fill="none"/>${dot ? `<circle cx="${i >= 18 ? [25, 14, 36, 25][(i - 18) % 4] : 25}" cy="${i >= 18 ? [14, 25, 25, 36][(i - 18) % 4] : 25}" r="3" fill="currentColor"/>` : ''}</svg><small>${letter}</small>`,
     );
     b.onclick = () => append(letter);
     $('pigpen-keys').append(b);

@@ -126,17 +126,13 @@ export function fileInput(ui, label, accept = '', onChange = () => {}, previewWh
   }
   input.onchange = () => set(input.files[0]);
   const box = Box({
+    attrs: { 'data-file-drop-zone': '' },
     children: [
       FilePicker({ input, triggerLabel: label, showFilename: false }),
       info,
       original.node,
     ],
   });
-  box.ondragover = (e) => e.preventDefault();
-  box.ondrop = (e) => {
-    e.preventDefault();
-    if (e.dataTransfer.files.length) set(e.dataTransfer.files[0]);
-  };
   box.onpaste = (e) => {
     const item = [...(e.clipboardData?.items || [])].find((i) => i.kind === 'file');
     if (item) {
@@ -214,7 +210,9 @@ export function workspace(host, meta) {
     id: meta.id + '-record',
     panel,
     anchor: layout.resultCard,
-    onLeave: () => invalidate(),
+    onLeave: (reason) => {
+      if (reason === 'task-change' || busy) invalidate();
+    },
   });
   function state(value) {
     busy = value;

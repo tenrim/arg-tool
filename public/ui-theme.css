@@ -26,25 +26,167 @@
   font-weight: 100 900;
   font-display: swap;
 }
+/* Settings previews share these tokens with the live workspace. */
 :root {
-  color-scheme: dark;
+  --error: #ff7983;
+  --heading: #fff;
+}
+:root[data-ui-mode='light'] {
+  color-scheme: light;
+  --scanline-opacity: 0.16;
+  --error: #b22234;
+  --heading: var(--ink);
+}
+:root,
+:where(.theme-preview) {
   --bg: #0a0e17;
   --bg-deep: #070b12;
   --surface: #111625;
   --surface-raised: #1a2236;
   --ink: #e2e8f0;
   --muted: #9ca3af;
-  --line: rgba(255, 255, 255, 0.1);
-  --section-line: rgba(255, 255, 255, 0.1);
   --accent: #f0a500;
   --accent-strong: #d48806;
-  --accent-bg: rgba(240, 165, 0, 0.08);
   --cyan: #00d4ff;
-  --cyan-bg: rgba(0, 212, 255, 0.08);
-  --error: #e63946;
-  --serif: 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
-  --mono: 'JetBrains Mono', 'Noto Serif SC', 'SFMono-Regular', Consolas, monospace;
-  --radius: 0px;
+}
+:root[data-ui-mode='light'],
+:root[data-ui-mode='light'] :where(.theme-preview) {
+  --bg: #f5f2eb;
+  --bg-deep: #fffefa;
+  --surface: #fbf9f4;
+  --surface-raised: #eee8db;
+  --ink: #282620;
+  --muted: #655f53;
+  --accent: #905300;
+  --accent-strong: #754100;
+  --cyan: #006878;
+}
+[data-ui-theme='tide'] {
+  --bg: #07171f;
+  --bg-deep: #041118;
+  --surface: #0e2635;
+  --surface-raised: #15394b;
+  --ink: #e2f6fd;
+  --muted: #abcdda;
+  --accent: #52dded;
+  --accent-strong: #2bbecf;
+  --cyan: #91bfff;
+}
+:root[data-ui-mode='light'][data-ui-theme='tide'],
+:root[data-ui-mode='light'] [data-ui-theme='tide'] {
+  --bg: #e5f5fa;
+  --bg-deep: #fcffff;
+  --surface: #f6fcff;
+  --surface-raised: #d6edf1;
+  --ink: #102e40;
+  --muted: #405e70;
+  --accent: #00657c;
+  --accent-strong: #005470;
+  --cyan: #174da3;
+}
+[data-ui-theme='pine'] {
+  --bg: #0c1914;
+  --bg-deep: #08120f;
+  --surface: #16271f;
+  --surface-raised: #24382e;
+  --ink: #eae3d2;
+  --muted: #bcb9a2;
+  --accent: #d9b468;
+  --accent-strong: #c99648;
+  --cyan: #8ed3ae;
+}
+:root[data-ui-mode='light'][data-ui-theme='pine'],
+:root[data-ui-mode='light'] [data-ui-theme='pine'] {
+  --bg: #efeade;
+  --bg-deep: #fffdf5;
+  --surface: #faf6eb;
+  --surface-raised: #e5ddca;
+  --ink: #302c20;
+  --muted: #5c5647;
+  --accent: #1c6648;
+  --accent-strong: #164e38;
+  --cyan: #794a16;
+}
+[data-ui-theme='iris'] {
+  --bg: #100b20;
+  --bg-deep: #090718;
+  --surface: #1d1532;
+  --surface-raised: #302346;
+  --ink: #f2edff;
+  --muted: #c2b6da;
+  --accent: #c084fc;
+  --accent-strong: #ab74f4;
+  --cyan: #2dd4bf;
+}
+:root[data-ui-mode='light'][data-ui-theme='iris'],
+:root[data-ui-mode='light'] [data-ui-theme='iris'] {
+  --bg: #f2edff;
+  --bg-deep: #fefcff;
+  --surface: #faf8ff;
+  --surface-raised: #e8dffa;
+  --ink: #281b42;
+  --muted: #5b4c75;
+  --accent: #712ab5;
+  --accent-strong: #5e209a;
+  --cyan: #006056;
+}
+[data-ui-theme='rose'] {
+  --bg: #180c12;
+  --bg-deep: #10060a;
+  --surface: #29141e;
+  --surface-raised: #3c1e29;
+  --ink: #fcebf0;
+  --muted: #d6afbb;
+  --accent: #fb7185;
+  --accent-strong: #ec607a;
+  --cyan: #f3c68f;
+}
+:root[data-ui-mode='light'][data-ui-theme='rose'],
+:root[data-ui-mode='light'] [data-ui-theme='rose'] {
+  --bg: #fcf4f3;
+  --bg-deep: #fffefd;
+  --surface: #fffafa;
+  --surface-raised: #f7e3e2;
+  --ink: #36161f;
+  --muted: #77515a;
+  --accent: #be123c;
+  --accent-strong: #9f0c34;
+  --cyan: #805318;
+}
+[data-ui-theme='cobalt'] {
+  --bg: #091d42;
+  --bg-deep: #061534;
+  --surface: #0e294f;
+  --surface-raised: #133560;
+  --ink: #f0f7ff;
+  --muted: #a8c7e8;
+  --accent: #67c5ff;
+  --accent-strong: #41aff4;
+  --cyan: #ffe066;
+}
+:root[data-ui-mode='light'][data-ui-theme='cobalt'],
+:root[data-ui-mode='light'] [data-ui-theme='cobalt'] {
+  --bg: #eaf2fd;
+  --bg-deep: #ffffff;
+  --surface: #f8fbff;
+  --surface-raised: #dce9fc;
+  --ink: #0c284e;
+  --muted: #415b78;
+  --accent: #1354b8;
+  --accent-strong: #0d429a;
+  --cyan: #744f00;
+}
+:root {
+  color-scheme: dark;
+  --section-line: var(--line);
+  --outline: color-mix(in srgb, var(--muted) 50%, transparent);
+  --panel: var(--surface);
+  --border: var(--line);
+  --text: var(--ink);
+  --amber: var(--accent);
+  --amber-strong: var(--accent-strong);
+  --book-font: 'Noto Serif SC', 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
+  --sans-font: 'Inter', 'Noto Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --workspace-gap: 16px;
   --control-height: 44px;
   /* Refactoring UI §1.5 / §3.2: name the existing sizing steps, not a new theme. */
@@ -59,8 +201,169 @@
   --ui-text-reading: 16px;
   --ui-text-section: 18px;
   --ui-text-value: 32px;
-  --body: var(--serif);
   --sidebar-width: 222px;
   --site-width: 1280px;
   --site-header-height: 64px;
+}
+
+/* A preview is a miniature workspace. Reset inherited style choices at its boundary. */
+:where(:root, .theme-preview) {
+  --accent-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+  --cyan-bg: color-mix(in srgb, var(--cyan) 8%, transparent);
+  --mono: 'JetBrains Mono', 'Noto Serif SC', 'SFMono-Regular', Consolas, monospace;
+  --serif: var(--book-font);
+  --body: var(--serif);
+  --control-font: var(--mono);
+  --radius: 0px;
+  --ui-control-radius: 0px;
+  --button-radius: var(--ui-control-radius);
+  --edge: 1px;
+  --line: color-mix(in srgb, var(--ink) 18%, transparent);
+  --card-fill: var(--surface);
+  --card-frame: none;
+  --card-top: var(--edge) solid var(--line);
+  --card-left: var(--edge) solid var(--line);
+  --card-filter: none;
+  --card-shadow: none;
+  --aura: 28%;
+  --primary-fill: var(--accent-strong);
+  --primary-text: var(--bg);
+  --primary-stroke: var(--accent-strong);
+  --primary-shadow: 0 3px 14px color-mix(in srgb, var(--accent) 22%, transparent);
+  --page-pattern: none;
+  --pattern-size: auto;
+  --pattern-repeat: repeat;
+  --grid-ink: color-mix(in srgb, var(--accent) 22%, transparent);
+  --grid-fine: color-mix(in srgb, var(--accent) 8%, transparent);
+  --glow-a: var(--accent);
+  --glow-b: var(--cyan);
+  --glow-power: 26%;
+  --glow-secondary: 17%;
+}
+:root[data-ui-mode='light'],
+:root[data-ui-mode='light'] .theme-preview {
+  --glow-power: 16%;
+  --glow-secondary: 12%;
+}
+:root[data-ui-theme]:not([data-ui-theme='chronicle']):not([data-ui-mode='light']) {
+  --scanline-opacity: 0.21;
+}
+[data-ui-font='sans'] {
+  --serif: var(--sans-font);
+  --control-font: var(--sans-font);
+  --mono: 'JetBrains Mono', 'Noto Sans SC', 'Microsoft YaHei', Consolas, monospace;
+}
+[data-ui-font='mono'] {
+  --mono: 'JetBrains Mono', 'Noto Sans SC', 'Microsoft YaHei', Consolas, monospace;
+  --serif: var(--mono);
+}
+[data-ui-corners='soft'] {
+  --radius: 8px;
+  --ui-control-radius: 6px;
+}
+[data-ui-corners='round'] {
+  --radius: 16px;
+  --ui-control-radius: 14px;
+  --button-radius: 999px;
+}
+[data-ui-borders='subtle'] {
+  --line: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+[data-ui-borders='clear'] {
+  --edge: 1.5px;
+  --line: color-mix(in srgb, var(--accent) 58%, var(--ink) 9%);
+}
+[data-ui-depth='low'] {
+  --card-shadow: inset 0 1px rgb(255 255 255 / 9%), 0 3px 8px rgb(0 0 0 / 45%);
+}
+[data-ui-depth='raised'] {
+  --card-shadow:
+    inset 0 1px rgb(255 255 255 / 22%), 0 5px 10px -2px rgb(0 0 0 / 55%),
+    0 18px 34px -10px rgb(0 0 0 / 55%),
+    0 0 24px -6px color-mix(in srgb, var(--accent) var(--aura), transparent);
+}
+:root[data-ui-mode='light'][data-ui-depth='low'],
+:root[data-ui-mode='light'] [data-ui-depth='low'] {
+  --card-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+:root[data-ui-mode='light'][data-ui-depth='raised'],
+:root[data-ui-mode='light'] [data-ui-depth='raised'] {
+  --card-shadow:
+    inset 0 1px rgb(255 255 255 / 92%), 0 3px 6px color-mix(in srgb, var(--ink) 8%, transparent),
+    0 14px 26px -6px color-mix(in srgb, var(--ink) 17%, transparent),
+    0 0 18px -8px color-mix(in srgb, var(--accent) var(--aura), transparent);
+}
+[data-ui-buttons='outline'] {
+  --primary-fill: transparent;
+  --primary-text: var(--accent);
+  --primary-stroke: var(--accent);
+  --primary-shadow:
+    inset 0 0 10px var(--accent-bg), 0 0 12px color-mix(in srgb, var(--accent) 19%, transparent);
+}
+[data-ui-buttons='tint'] {
+  --primary-fill: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --primary-text: var(--accent);
+  --primary-stroke: var(--accent);
+  --primary-shadow: none;
+}
+[data-ui-backdrop='grid'] {
+  --page-pattern:
+    linear-gradient(var(--grid-ink) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-ink) 1px, transparent 1px),
+    linear-gradient(var(--grid-fine) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-fine) 1px, transparent 1px);
+  --pattern-size: 80px 80px, 80px 80px, 20px 20px, 20px 20px;
+}
+[data-ui-backdrop='dots'] {
+  --page-pattern: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--muted) 26%, transparent) 1px,
+    transparent 1.2px
+  );
+  --pattern-size: 13px 13px;
+}
+[data-ui-backdrop='glow'] {
+  --page-pattern:
+    radial-gradient(
+      ellipse 65% 78% at 85% 0%,
+      color-mix(in srgb, var(--glow-a) var(--glow-power), transparent),
+      transparent 90%
+    ),
+    radial-gradient(
+      ellipse 56% 66% at 15% 48%,
+      color-mix(in srgb, var(--glow-b) var(--glow-secondary), transparent),
+      transparent 95%
+    );
+  --pattern-size: 100% 110vh;
+  --pattern-repeat: no-repeat;
+}
+/* Limit translucent fills to panels, keeping inputs and popovers opaque. */
+[data-ui-theme='tide'] {
+  --glow-a: #00ccdc;
+  --glow-b: #3989fc;
+  --card-fill: color-mix(in srgb, var(--surface) 68%, transparent);
+  --card-filter: blur(16px);
+}
+[data-ui-theme='iris'] {
+  --aura: 48%;
+  --card-fill: color-mix(in srgb, var(--surface) 81%, transparent);
+}
+[data-ui-theme='pine'] {
+  --card-left: 3px solid var(--accent);
+}
+[data-ui-theme='rose'] {
+  --card-top: 2px solid var(--accent);
+}
+[data-ui-theme='cobalt'] {
+  --tick: linear-gradient(var(--cyan) 0 0);
+  --tick-size: 13px;
+  --card-frame:
+    var(--tick) top left / var(--tick-size) 2px no-repeat,
+    var(--tick) top left / 2px var(--tick-size) no-repeat,
+    var(--tick) bottom left / var(--tick-size) 2px no-repeat,
+    var(--tick) bottom left / 2px var(--tick-size) no-repeat,
+    var(--tick) top right / var(--tick-size) 2px no-repeat,
+    var(--tick) top right / 2px var(--tick-size) no-repeat,
+    var(--tick) bottom right / var(--tick-size) 2px no-repeat,
+    var(--tick) bottom right / 2px var(--tick-size) no-repeat;
 }

@@ -19,11 +19,12 @@ export const TOOL_KEYWORDS = {
     'ASCII 文字转数字 数字转文字 字符码 字节 进制转换 转义 HTML实体 A1Z26 字母转数字 数字转字母',
 };
 export const OPERATION_KEYWORDS = {
+  'CSV to JSON': 'CSV 表格分析 CSV 筛选 CSV 去重',
   Unzip: 'ZIP',
   Magic: '未知编码 不知道是什么编码 自动解码 识别编码',
   'Hex Density chart': '六边形分箱 密度图 hexagonal binning 旧译十六进制密度图',
   'HTML To Text': 'HTML源码文本 保留标签 输出类型 旧名HTML转文本',
-  'P-list Viewer': 'XML plist 属性列表格式查看 不解析二进制plist',
+  'P-list Viewer': 'XML plist 属性列表格式查看 二进制plist bplist00',
   'To Charcode': 'ASCII转换 ASCII编码 文字转数字 文字转ASCII 字符码 码点 码位 Unicode',
   'From Charcode': 'ASCII转换 ASCII解码 数字转文字 ASCII转文字 字符码 码点 码位 Unicode',
   'From Base': '数字进制转换 进制转换 转十进制',

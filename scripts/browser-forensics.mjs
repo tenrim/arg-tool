@@ -20,10 +20,19 @@ try {
     await chooseNativeTask(page, 'native:' + task.id);
     const panel = page.locator('#panel-' + task.id);
     await panel.waitFor({ state: 'visible' });
+    const input = panel.locator('input[type=file][aria-label="选择待分析文件"]');
+    assert.equal(await input.count(), 1, task.engine);
+    if (task.engine === 'pdfinfo')
+      assert.equal(await panel.locator('#pdfinfo-location').inputValue(), 'local');
     assert.ok(
       await panel
         .getByRole('button', {
-          name: task.engine === 'image-survey' ? '上传并分析图片' : '上传并处理',
+          name:
+            task.engine === 'pdfinfo'
+              ? '读取 PDF 信息'
+              : task.engine === 'image-survey'
+                ? '上传并分析图片'
+                : '上传并处理',
           exact: true,
         })
         .isVisible(),
@@ -53,7 +62,7 @@ try {
   }
   await chooseNativeTask(page, 'native:forensics-strings');
   const panel = page.locator('#panel-forensics-strings');
-  await panel.locator('input[type=file]').setInputFiles({
+  await panel.locator('input[type=file][aria-label="选择待分析文件"]').setInputFiles({
     name: 'proof.bin',
     mimeType: 'application/octet-stream',
     buffer: Buffer.from('proof'),

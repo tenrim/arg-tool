@@ -47,7 +47,16 @@ async function waitingScreen({ width = 1280, reduced = false, storedReduce = fal
   page.on('pageerror', (e) => errors.push(e.message));
   let release;
   const gate = new Promise((r) => (release = r));
-  await page.route('**/app.js', async (route) => {
+  const heavyRequests = [];
+  page.on('request', (request) => {
+    if (
+      /\/(?:opencc-js\/full|round2\/(?:geo|tonal-full)|cldr\/names|cubing\/puzzles\/index)\.js$/.test(
+        new URL(request.url()).pathname,
+      )
+    )
+      heavyRequests.push(request.url());
+  });
+  await page.route('**/{app.js,components.css}', async (route) => {
     await gate;
     await route.continue();
   });
@@ -55,6 +64,16 @@ async function waitingScreen({ width = 1280, reduced = false, storedReduce = fal
   await page.waitForSelector('#app-startup[data-animate=true]');
   assert.equal(await page.locator('#startup-message').innerText(), '正在准备工具…');
   assert.equal(await page.locator('#main').count(), 0, 'app is still blocked');
+  assert(
+    await page.locator('#app-startup').evaluate((node) => {
+      const style = getComputedStyle(node);
+      return (
+        style.position === 'fixed' && style.contain === 'strict' && style.isolation === 'isolate'
+      );
+    }),
+    'the standalone loader paints even with workspace CSS blocked',
+  );
+  await page.waitForFunction(() => performance.getEntriesByName('first-contentful-paint').length);
   const state = await page.evaluate(() => ({
     animations: document
       .querySelector('#app-startup .startup-symbol')
@@ -92,6 +111,7 @@ async function waitingScreen({ width = 1280, reduced = false, storedReduce = fal
   release();
   await ready(page);
   await page.waitForSelector('#panel-home:not([hidden])');
+  assert.deepEqual(heavyRequests, [], 'unrelated engines stay off the home route');
   assert.equal(await page.locator('[data-startup-inert]').count(), 0);
   assert.equal(await page.locator('.layout').evaluate((n) => n.inert), false);
   const continuity = await page.evaluate(() => window.startupMotionProbe);
@@ -224,7 +244,44 @@ async function waitingScreen({ width = 1280, reduced = false, storedReduce = fal
   }
   await context.close();
 }
-try {
+async function measureColdHome() {
+  const samples = [];
+  for (let i = 0; i < 5; i++) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    try {
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        const tasks = [];
+        const observer = new PerformanceObserver((list) => tasks.push(...list.getEntries()));
+        observer.observe({ type: 'longtask', buffered: true });
+        window.startupSample = () => {
+          const ready = performance.getEntriesByName('arg:startup-ready')[0].startTime;
+          const durations = tasks
+            .concat(observer.takeRecords())
+            .filter((task) => task.startTime < ready)
+            .map((task) => task.duration);
+          observer.disconnect();
+          return {
+            ready: Math.round(ready),
+            firstPaint: performance.getEntriesByName('first-contentful-paint')[0]?.startTime,
+            longest: Math.max(0, ...durations),
+            longTasks: durations,
+          };
+        };
+      });
+      await page.goto(origin + '/index.html#home', { waitUntil: 'commit' });
+      await ready(page);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+      samples.push(await page.evaluate(() => window.startupSample()));
+    } finally {
+      await context.close();
+    }
+  }
+  console.log(JSON.stringify(samples));
+}
+async function runChecks() {
   await waitingScreen();
   await waitingScreen({ width: 375 });
   await waitingScreen({ reduced: true });
@@ -245,6 +302,17 @@ try {
   await ready(page);
   await page.waitForSelector('#panel-classical-nihilist:not([hidden])');
   checks.push('failed application import shows error; retry preserves deep link and recovers');
+  await page.route('**/ui/components.css', (route) => route.abort('failed'));
+  await page.reload({ waitUntil: 'commit' });
+  await page.waitForSelector('#app-startup[data-state=error]');
+  // Mounting may still be finishing after a stylesheet failed.
+  await page.evaluate(async () => (await import('/app.js')).startupReady);
+  assert.match(await page.locator('#startup-message').innerText(), /未能加载/);
+  await page.unroute('**/ui/components.css');
+  await page.locator('#startup-retry').click();
+  await ready(page);
+  await page.waitForSelector('#panel-classical-nihilist:not([hidden])');
+  checks.push('workspace stylesheet failure retains error and retry restores the route');
   await context.close();
   const nojs = await browser.newContext({ javaScriptEnabled: false }),
     staticPage = await nojs.newPage();
@@ -256,6 +324,10 @@ try {
   assert.deepEqual(errors, []);
   await writeFile(output + '/checks.json', JSON.stringify({ checks, errors }, null, 2));
   console.log(JSON.stringify({ checks, errors }, null, 2));
+}
+try {
+  if (process.argv.includes('--measure')) await measureColdHome();
+  else await runChecks();
 } finally {
   await browser.close();
   await closeDevServer(server);

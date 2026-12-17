@@ -4,6 +4,11 @@ export const CHARACTER_TABLE_TOOL = Object.freeze({
   title: '语言文字字符表',
   group: 'characters-reference',
   aliases: [
+    '字体预览',
+    '字形查看',
+    '自定义字体',
+    'WOFF2',
+    'TTF',
     '日文',
     '日语',
     '平假名',
@@ -129,9 +134,14 @@ export const COMMON_VIEWS = Object.freeze([
   ['numbers', '本组数值字符'],
   ['all', '全部收录字符'],
 ]);
-export const viewsFor = (language) =>
-  language.source === 'numeric'
-    ? language.views
-    : language.source === 'ucd'
-      ? COMMON_VIEWS.slice(3)
-      : [...(language.views || []), ...COMMON_VIEWS];
+export function viewsFor(language, data) {
+  const views =
+    language.source === 'numeric'
+      ? language.views
+      : language.source === 'ucd'
+        ? COMMON_VIEWS.slice(3)
+        : [...(language.views || []), ...COMMON_VIEWS];
+  return data?.languages[language.id]?.numbers?.length === 0
+    ? views.filter(([id]) => id !== 'numbers')
+    : views;
+}

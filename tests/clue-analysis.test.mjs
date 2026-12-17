@@ -239,7 +239,12 @@ test('candidate presentation preserves complete text and real shortest paths wit
   assert.equal(candidates[1].path.length, 2);
   assert.match(reportMessage(report, 2), /部分尝试失败/);
   assert.match(reportMessage(report, 2), /1 个非文本/);
-  assert.match(reportMessage({ ...report, status: 'limited' }, 0), /并非穷尽/);
+  const mixed = reportMessage(
+    { ...report, status: 'limited', limits: ['depth'], errors: [{ code: 'ENGINE_FAILURE' }] },
+    0,
+  );
+  assert.match(mixed, /并非穷尽/);
+  assert.match(mixed, /部分尝试失败/);
   assert.match(
     reportMessage({ ...report, status: 'completed', nodes: [] }, 0),
     /不表示文本没有编码/,
@@ -413,6 +418,13 @@ test('branch failure is recorded while other valid candidates continue', async (
   const report = await createAnalysisSession({ adapters: [bad, good] }).analyze(text('input'));
   assert.equal(report.status, 'partial');
   assert.equal(report.errors[0].code, 'EXECUTION_FAILED');
+  const mixed = await createAnalysisSession({
+    adapters: [bad, good],
+    limits: { depth: 1 },
+  }).analyze(text('input'));
+  assert.ok(mixed.limits.includes('depth') && mixed.errors.length);
+  assert.match(reportMessage(mixed, 1), /并非穷尽/);
+  assert.match(reportMessage(mixed, 1), /部分尝试失败/);
   assert.deepEqual(report.nodes.at(-1).artifact, { type: 'json', value: { found: true } });
 });
 

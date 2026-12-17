@@ -8,6 +8,7 @@ export const browserSuites = [
   'notebook-storage',
   'notebook-links',
   'graphic-contracts',
+  'save-races',
   'notebook-management',
   'graphics',
   'notebook',
@@ -89,21 +90,47 @@ browserSuites.push('clue-analysis', 'clue-stream', 'worker-reuse');
 browserSuites.push('analysis-unlock');
 browserSuites.push('fun-tools');
 browserSuites.push('fun-tools-advanced');
-browserSuites.push('forensics', 'image-survey-local');
-browserSuites.push('stegoveritas', 'image-survey', 'image-survey-tools', 'page-preparation');
+browserSuites.push('forensics', 'image-survey-local', 'image-survey-tools');
+browserSuites.push('stegoveritas');
 browserSuites.push('coderunner-server', 'novice-workflow', 'homepage', 'disclosure-motion');
+browserSuites.push(
+  'file-drop',
+  'material-tools',
+  'page-preparation',
+  'chef-compatibility',
+  'retained-results',
+);
 // Explicit integration checks require the isolated server image and synthetic fixtures.
 // Keep them discoverable without silently invoking remote services in an offline suite.
-export const integrationBrowserSuites = ['forensics-live', 'coderunner-live'];
+export const integrationBrowserSuites = ['forensics-live', 'coderunner-live', 'image-survey'];
 export const browserFile = (name) =>
   name === 'capabilities'
     ? 'tests/browser-capabilities.mjs'
     : name === 'expansion-morse'
       ? 'tests/expansion-morse-browser.mjs'
       : `scripts/browser-${name}.mjs`;
+// These browser scenarios span several owners. Add them without replacing
+// the original narrow tests for any of the participating controllers.
+export const sharedBrowserRules = [
+  [
+    /^public\/(?:settings-page|tool-preferences|parameter-presets|cyberchef|result-recording|hunt-media|file-workbench\/(?:page|catalog)|media-workspace\/audio|chef-tools\/(?:task-view|result-view)|basics\/(?:session|foundation)|expansion\/session|fun-tools\/text-engine|round4\/grid-cutter|video\/(?:index|commands))\.js$/,
+    'retained-results',
+  ],
+  [/^public\/file-workbench\/(?:folder|page|worker)\.js$/, 'material-tools'],
+  [/^public\/(?:file-workbench\/page|chef-tools\/task-view|app)\.js$/, 'file-drop'],
+  [/^public\/(?:idle-worker|cyberchef-client|video\/runtime)\.js$/, 'page-preparation'],
+];
 // First matching rule owns a file. Narrow rules precede folder defaults.
 // Unit test import dependencies are added automatically, including re-exports.
 export const rules = [
+  [/^public\/ui\/file-drop\.js$/, ['file-drop', 'ui-components', 'ui-layout']],
+  [/^public\/material-tools\//, ['material-tools'], ['material-tools']],
+  [/^public\/(?:page-preparation|prepared-worker)\.js$/, ['page-preparation', 'worker-reuse']],
+  [
+    /^scripts\/browser-image-survey\.mjs$/,
+    ['image-survey-local', 'image-survey-tools'],
+    ['image-survey'],
+  ],
   [
     /^public\/forensics\/(?:local-image-[\w-]+|hideinfo|image-result(?:s|-card)?)\.js$|^scripts\/browser-image-survey-local\.mjs$|^tests\/image-survey\.test\.mjs$/,
     ['image-survey-local', 'image-survey-tools'],
@@ -111,19 +138,12 @@ export const rules = [
   ],
   [
     /^public\/forensics\/page\.js$/,
-    ['forensics', 'image-survey-local', 'image-survey-tools'],
+    ['forensics', 'image-survey-local', 'image-survey-tools', 'material-tools', 'file-drop'],
     ['forensics', 'image-survey'],
   ],
   [/^public\/barcode-reader\.js$/, ['hunt-media-smoke', 'image-survey-local'], []],
   [/^desktop\//, [], ['desktop-assets', 'desktop-services']],
   [/^android-test\//, [], ['android-clients']],
-  [/^public\/runtime-profile\.js$/, ['deployment', 'function-plot'], ['desktop-assets']],
-  [
-    /^public\/(?:page-preparation|prepared-worker)\.js$|^scripts\/browser-page-preparation\.mjs$/,
-    ['page-preparation', 'worker-reuse'],
-    [],
-  ],
-  [/^scripts\/browser-image-survey\.mjs$/, ['image-survey'], ['image-survey']],
   [/^scripts\/browser-image-survey-tools\.mjs$/, ['image-survey-tools'], ['image-survey']],
   [/^scripts\/source-check-scope\.mjs$/, [], ['source-distribution']],
   [/^public\/branding\/|^public\/site-manifest\.json$/, ['deployment'], []],
@@ -136,6 +156,7 @@ export const rules = [
   [/^scripts\/test-forensics-cancel\.mjs$/, [], ['forensics']],
   [/^scripts\/verify-source\.mjs$/, ['deployment'], ['source-distribution']],
   [/^public\/deployment\.js$/, ['deployment'], ['source-distribution']],
+  [/^public\/runtime-profile\.js$/, ['deployment', 'function-plot', 'workspace', 'handoff-feedback'], ['desktop-assets']],
   [/^public\/idle-worker\.js$|^scripts\/browser-worker-reuse\.mjs$/, ['worker-reuse'], []],
   [
     /^public\/capabilities\/analysis-(?:access|unlock)\.js$|^scripts\/browser-analysis-unlock\.mjs$|^tests\/analysis-access\.test\.mjs$/,
@@ -152,7 +173,15 @@ export const rules = [
     ['clue-analysis'],
     ['clue-analysis'],
   ],
-  [/^public\/chef-tools\/parameter-model\.js$/, ['clue-analysis', 'chef-tools'], ['clue-analysis']],
+  [
+    /^public\/chef-tools\/parameter-model\.js$/,
+    ['clue-analysis', 'chef-tools', 'chef-compatibility'],
+    ['clue-analysis'],
+  ],
+  [
+    /^public\/chef-tools\/(?:schema|worker-crypto)\.js$/,
+    ['chef-tools', 'chef-experience', 'chef-categories', 'chef-compatibility'],
+  ],
   [/^scripts\/browser-query-hanzi\.mjs$/, ['query-hanzi'], []],
   [
     /^public\/round1\/(?:hanzi-full|hanzi-resources)\.js$/,
@@ -248,7 +277,10 @@ export const rules = [
     ['preferences'],
   ],
   [/^scripts\/browser-ui-consistency\.mjs$/, ['ui-consistency']],
-  [/^public\/startup(?:-guard)?\.js$|^scripts\/browser-startup\.mjs$/, ['startup']],
+  [
+    /^public\/(?:startup(?:-guard)?\.js|startup\.css|ui\/styles\/startup-screen\.css)$|^scripts\/browser-startup\.mjs$/,
+    ['startup'],
+  ],
   [
     /^public\/capabilities\/preference-targets\.js$|^tests\/preference-targets\.test\.mjs$/,
     ['workbench-repairs'],
@@ -422,7 +454,13 @@ export const rules = [
   [/^tests\/expansion-morse-(?:browser|fixtures)\.mjs$/, ['expansion-morse'], ['expansion-morse']],
   [
     /^public\/(?:notebook|graphics)\/(?:management|manager-ui|interchange|model|store|page|engines)\.js$/,
-    ['notebook-management', 'notebook-links', 'graphic-contracts', 'notebook-storage'],
+    [
+      'notebook-management',
+      'notebook-links',
+      'graphic-contracts',
+      'notebook-storage',
+      'save-races',
+    ],
     ['notebook-management', 'notebook', 'graphics'],
   ],
   [/^public\/graphics\//, ['graphics'], ['graphics']],
@@ -503,7 +541,7 @@ export const rules = [
   [/^public\/round3\/board-model\.js$/, [], ['round-three']],
   [
     /^public\/(?:cyberchef-client|cyberchef-worker|cyberchef-operation-corrections)\.js$/,
-    ['chef-tools', 'chef-experience', 'chef-corrections', 'privacy'],
+    ['chef-tools', 'chef-experience', 'chef-corrections', 'chef-compatibility', 'privacy'],
   ],
   [/^public\/chef-tools\/task-view\.js$/, ['family-workspaces', 'chef-tools', 'chef-categories']],
   [
@@ -552,6 +590,7 @@ export const rules = [
   [/^public\/(?:round-(?:one|two|three)|navigation|chef-tools)\.css$/, ['ui-layout']],
 ];
 export const vendorOwners = [
+  [/^document-tools\//, ['material-tools', 'file-drop'], ['material-tools']],
   [/^character-tables\//, ['character-tables'], ['character-tables']],
   [/^hanzi-full\/|^completion-20261020\//, ['upstream-completion'], ['upstream-completion']],
   [/^animation\//, ['animation'], ['animation']],

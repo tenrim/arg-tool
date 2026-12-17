@@ -52,6 +52,19 @@ try {
     ]);
     const host = Box({ className: 'graphic-engine', attrs: { style: 'width:900px;height:650px' } });
     document.body.append(host);
+    // Observe real window registrations through both editor lifetimes. A normal
+    // pagehide listener must survive closing one or both whiteboards.
+    const listeners = new Set();
+    const add = window.addEventListener,
+      remove = window.removeEventListener;
+    const recordAdd = (window.addEventListener = function (...args) {
+      if (args[0] === 'pagehide') listeners.add(args[1]);
+      return Reflect.apply(add, this, args);
+    });
+    const recordRemove = (window.removeEventListener = function (...args) {
+      if (args[0] === 'pagehide') listeners.delete(args[1]);
+      return Reflect.apply(remove, this, args);
+    });
     const engine = await createGraphicEngine('whiteboard', host, scene, {
       library: await store.workspaceGet('whiteboard-library'),
       saveLibrary: (items) => store.workspaceSet('whiteboard-library', items),
@@ -93,11 +106,34 @@ try {
     } catch {
       selectedRejected = true;
     }
+    const secondHost = Box({ className: 'graphic-engine' });
+    document.body.append(secondHost);
+    const second = await createGraphicEngine('whiteboard', secondHost, scene);
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const counts = [listeners.size];
+    let calls = 0;
+    const other = () => calls++;
+    window.addEventListener('pagehide', other, false);
+    window.removeEventListener('unload', other, false);
     engine.destroy();
+    counts.push(listeners.size);
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    second.destroy();
+    counts.push(listeners.size);
+    const restored =
+      window.addEventListener === recordAdd && window.removeEventListener === recordRemove;
+    window.removeEventListener('pagehide', other, false);
+    counts.push(listeners.size);
+    window.addEventListener = add;
+    window.removeEventListener = remove;
+    secondHost.remove();
     host.remove();
     await store.close();
-    return { after, svg, alpha, selectedRejected };
+    return { after, svg, alpha, selectedRejected, counts, calls, restored };
   });
+  assert.deepEqual(result.counts, [2, 2, 1, 0], 'one pagehide callback per editor until destroy');
+  assert.equal(result.calls, 1, 'an unrelated listener still receives pagehide');
+  assert.equal(result.restored, true, 'the last whiteboard restores both window methods');
   assert.equal(result.after.elements[0].roughness, 2);
   assert.equal(result.after.elements[0].fillStyle, 'hachure');
   assert.equal(result.after.elements[1].fontFamily, 1);

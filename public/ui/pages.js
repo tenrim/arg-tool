@@ -37,7 +37,7 @@ export function ImagePage() {
     `
         <div class="page-heading" data-index="02"><div><p class="eyebrow">// 02. 图片观察与线索提取</p><h1>图片分析</h1></div><span class="page-tag">图像调整 · 隐写 · 文字与信息</span></div>
         <div class="surface">
-          <label class="upload-zone" for="image-input"><span class="upload-symbol" aria-hidden="true">▧</span><strong>选择或拖入图片</strong><span>PNG、JPEG、GIF、WebP · 最多 32 MB / 8 百万像素</span><input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+          <label class="upload-zone" for="image-input"><span class="upload-symbol" aria-hidden="true">▧</span><strong>选择或拖入图片</strong><span>PNG、JPEG、GIF、WebP、SVG · 最多 32 MB / 8 百万像素</span><input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,.svg"></label>
           <p id="image-info" class="file-info">尚未选择图片</p>
           <div class="image-engine-tabs" role="tablist" aria-label="图片分析功能">
             <button id="image-tab-basic" data-image-engine="basic" role="tab" aria-controls="basic-controls" aria-selected="true">图像调整</button>

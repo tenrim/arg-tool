@@ -4370,7 +4370,16 @@ export const markdownArticles = freeze([
         "url": "/vendor/cyberchef/modules/Crypto.js",
         "language": "en",
         "kind": "implementation",
-        "locator": "JWT Sign 使用 jsonwebtoken；浏览器 Worker 中存在密钥类型运行错误"
+        "locator": "JWT Sign 的输入及算法参数"
+      },
+      {
+        "id": "adapter",
+        "title": "JWT 签名与密钥导入",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/worker-crypto.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "sign、jwtKey"
       }
     ],
     "sections": [
@@ -4407,7 +4416,7 @@ export const markdownArticles = freeze([
       {
         "title": "可独立复算的签名样例",
         "paragraphs": [
-          "这些例子只使用公开测试材料，按 RFC 签名输入复算。固定载荷中的 iat 已经写明，避免库自动补充当前时间使结果变化。章末另有当前入口的运行说明。"
+          "这些例子只使用公开测试材料，按 RFC 签名输入复算。固定载荷中的 iat 已经写明，避免库自动补充当前时间使结果变化。后两例按给定字节计算，重新序列化 JSON 或补入头部字段都会改变结果。"
         ],
         "sourceIds": [
           "jws",
@@ -4438,12 +4447,13 @@ export const markdownArticles = freeze([
         "title": "核对签名和密钥用途",
         "paragraphs": [
           "签发后可以用与算法匹配的验证密钥检查三段结构。使用共享秘密时，验证方需有同一秘密。使用公私钥时，验证使用公钥，私有材料只由签发方持有。",
-          "在固定浏览器 Worker 中，用本章合成 HS256 输入以及独立生成的 RSA、ECDSA 测试私钥调用，均在密钥类型判断处报 TypeError，无可用签名输出。上述签名实例按标准使用独立算法计算。看到这个错误时，应先区分运行环境问题和证书、密钥内容问题。"
+          "浏览器中的 Web Crypto 接口负责 HS、RS 和 ES 系列的签名运算。工具将 JSON 对象重新序列化，头部默认包含 typ 为 JWT 的字段。载荷缺少 iat 时，签署时间以 Unix 秒数补入。算法为 none 时第三段为空，生成的是无签名令牌，不能用它确认数据来源。"
         ],
         "sourceIds": [
           "jws",
           "bcp",
-          "engine"
+          "engine",
+          "adapter"
         ]
       }
     ],
@@ -4514,7 +4524,16 @@ export const markdownArticles = freeze([
         "url": "/vendor/cyberchef/modules/Crypto.js",
         "language": "en",
         "kind": "implementation",
-        "locator": "JWT Verify 调用 jsonwebtoken.verify；本地固定 Worker 中密钥类型处理报错"
+        "locator": "JWT Verify 的输入和密钥参数"
+      },
+      {
+        "id": "adapter",
+        "title": "JWT 验签与时间声明检查",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/worker-crypto.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "verify、jwtKey、checkDates"
       }
     ],
     "sections": [
@@ -4584,12 +4603,13 @@ export const markdownArticles = freeze([
       {
         "title": "签名结果的适用范围",
         "paragraphs": [
-          "固定浏览器 Worker 对上述合成样例在密钥类型判断处报 TypeError，不能把这一报错读成“认证码不匹配”等具体结论。本章样例使用独立密码库复核认证码，然后分别应用声明比较。离线工具也不具备应用的业务授权和账号状态，服务端仍需执行自身的校验。"
+          "浏览器中的 Web Crypto 接口按原始头部和载荷两段验证 HS、RS 或 ES 系列签名。无签名令牌不能通过验签。签名成立后，还会按当前时间检查载荷中的 nbf 与 exp。离线工具无法判断应用的业务授权和账号状态，服务端仍需核对预期的签发者、接收者及自身的访问条件。"
         ],
         "sourceIds": [
           "jwt",
           "bcp",
-          "engine"
+          "engine",
+          "adapter"
         ]
       }
     ],
@@ -10144,7 +10164,7 @@ export const markdownArticles = freeze([
         "examples": [
           {
             "label": "十六进制负数",
-            "input": "原进制 16，目标进制 10，输入 ff -100",
+            "input": "原进制 16，目标进制 10，分别输入 ff 和 -100",
             "output": "255\n−256",
             "explanation": "ff 值为 15×16＋15；十六进制 100 代表 16²，符号保留为负。"
           }
@@ -10180,7 +10200,7 @@ export const markdownArticles = freeze([
         "examples": [
           {
             "label": "64 进制的四个单字符",
-            "input": "基数 64 到 10，A a + /",
+            "input": "基数 64 到 10，分四次输入 A、a、+、/",
             "output": "10、36、62、63",
             "explanation": "A 与 a 在所用数字集中分开编号。+ 与 / 在基数 64 可表示数字。"
           }
@@ -10189,7 +10209,7 @@ export const markdownArticles = freeze([
       {
         "title": "长整数与原串格式",
         "paragraphs": [
-          "整数换算用 BigInt，不需要先近似成浮点。以空白分开的多个整数分别转换。数值转换不会保留输入前导零，也不会把转换后的整数自动切成字节流。"
+          "整数换算用 BigInt，不需要先近似成浮点。原进制和目标进制都可取 2 至 64，每次只转换一个整数，不能用空白分隔多个整数。数值转换不会保留输入前导零，也不会把转换后的整数自动切成字节流。"
         ],
         "sourceIds": [
           "big",
@@ -15366,6 +15386,15 @@ export const markdownArticles = freeze([
         "locator": "Rail Fence Cipher Encode / Rail Fence Cipher Decode：Key、Offset 参数"
       },
       {
+        "id": "scalars",
+        "title": "栅栏换位的字符边界",
+        "publisher": "迷雾工具箱",
+        "url": "/cyberchef-operation-corrections.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "railFence"
+      },
+      {
         "id": "source",
         "title": "CyberChef 11.5.0 固定源码 — RailFenceCipherEncode.mjs",
         "publisher": "GCHQ CyberChef",
@@ -15394,6 +15423,7 @@ export const markdownArticles = freeze([
       {
         "title": "核心原理与往返周期",
         "paragraphs": [
+          "换位按 Unicode 码点计数。例如 A😀BC 有四个码点，采用两栏、零偏移时，第一栏放 A 和 B，第二栏放 😀 和 C，密文为 AB😀C。由多个码点组成的组合字符仍可能被分开。",
           "设栏数为 r（r ≥ 2）。字符从第 0 栏一路向下到达第 r−1 栏需要 r−1 步，再折返回到第 0 栏同样需要 r−1 步，因此整个往返运动构成一个固定周期：T = 2(r − 1)。例如 2 栏时周期为 2（0, 1, 0, 1…），3 栏时周期为 4（0, 1, 2, 1, 0, 1, 2, 1…），4 栏时周期为 6（0, 1, 2, 3, 2, 1…）。",
           "当引入起始偏移量 o（Offset ≥ 0）时，第 i 个字符（i 从 0 起算）在周期中的相位为 p = (i + o) mod T，它所落入的行号（0 表示最顶栏，r−1 表示最底栏）可直接由公式算出：row = (r − 1) − |T/2 − p|。当 o = 0 时，第一个字符落在最顶栏第 0 行并向下行进；当 o > 0 时，相当于先空过轨迹开头的 o 个槽位，再从该位置开始写入明文。",
           "同一周期内，最顶栏与最底栏各只经过 1 次，而中间每一栏在“向下”和“向上”两段都会各经过 1 次，因此中间各栏容纳的字符数大约是顶栏和底栏的两倍。这一分布特征也是手工画轨迹与反向还原的关键。"
@@ -15401,7 +15431,8 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "lmu",
           "rail-fence",
-          "source"
+          "source",
+          "scalars"
         ],
         "examples": [
           {
@@ -16740,12 +16771,21 @@ export const markdownArticles = freeze([
       },
       {
         "id": "cryptomuseum",
-        "title": "Vigenère cipher",
-        "publisher": "Crypto Museum（密码设备与历史研究）",
-        "url": "https://www.cryptomuseum.com/crypto/vigenere.htm",
-        "language": "en",
+        "title": "Chiffriermaschinen und Entzifferungsgeräte",
+        "publisher": "Michael Pröse，Crypto Museum 馆藏",
+        "url": "https://www.cryptomuseum.com/people/proese/files/Proese2004.pdf#page=25",
+        "language": "de",
         "kind": "author-spec",
-        "locator": "Bellaso 1553 起源、Blaise de Vigenère 命名沿革与多表替换结构"
+        "locator": "第 21 页，关键词和由 26 个字母表组成的方阵"
+      },
+      {
+        "id": "timeline",
+        "title": "CME’s Cryptography Timeline",
+        "publisher": "加州大学戴维斯分校计算机科学课程资料",
+        "url": "https://nob.cs.ucdavis.edu/classes/ecs155-2005-04/handouts/CME%27s%20Cryptography%20Timeline.pdf#page=4",
+        "language": "en",
+        "kind": "official-doc",
+        "locator": "1553 年条目，Bellaso 的循环密钥与命名沿革"
       },
       {
         "id": "mtu-base",
@@ -16785,9 +16825,9 @@ export const markdownArticles = freeze([
       },
       {
         "id": "source",
-        "title": "CyberChef 11.5.0 固定源码 — VigenereEncode.mjs",
+        "title": "CyberChef 11.5.0 固定源码 — VigenèreEncode.mjs",
         "publisher": "GCHQ CyberChef",
-        "url": "https://github.com/gchq/CyberChef/blob/8cd426dd4f40f1423912d5fad91b578a86a65112/src/core/operations/VigenereEncode.mjs",
+        "url": "https://github.com/gchq/CyberChef/blob/8cd426dd4f40f1423912d5fad91b578a86a65112/src/core/operations/Vigen%C3%A8reEncode.mjs",
         "language": "en",
         "kind": "implementation",
         "locator": "run()：纯字母密钥校验、大小写保持与非字母跳过逻辑",
@@ -16805,7 +16845,8 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "pku",
-          "cryptomuseum"
+          "cryptomuseum",
+          "timeline"
         ]
       },
       {
@@ -18561,10 +18602,19 @@ export const markdownArticles = freeze([
         "id": "icao",
         "title": "ICAO Annex 10 — Aeronautical Telecommunications, Volume II",
         "publisher": "国际民用航空组织",
-        "url": "https://www.icao.int/Meetings/anconf12/Document%20Archive/AN10_V2_cons%5B1%5D.pdf",
+        "url": "https://store.icao.int/en/annex-10-aeronautical-telecommunications-volume-ii-communication-procedures-including-those-with-pans-status",
         "language": "en",
         "kind": "standard",
-        "locator": "图 5-1，无线电拼读字母表与第 5.2.1.4 节数字"
+        "locator": "ICAO 标准出版页，全文需购买。第 5.2.1.3 节拼读字母与第 5.2.1.4 节数字"
+      },
+      {
+        "id": "faa",
+        "title": "Radio and Interphone Communications",
+        "publisher": "美国联邦航空管理局",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/atc_html/chap2_section_4.html#2-4-16",
+        "language": "en",
+        "kind": "official-doc",
+        "locator": "2-4-16，表 2-4-1，ICAO 无线电拼读字母与数字发音"
       },
       {
         "id": "history",
@@ -18593,7 +18643,8 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "icao",
-          "history"
+          "history",
+          "faa"
         ]
       },
       {
@@ -18603,6 +18654,7 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "icao",
+          "faa",
           "conversion"
         ],
         "examples": [
@@ -18639,6 +18691,7 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "icao",
           "history",
+          "faa",
           "conversion"
         ],
         "examples": [
@@ -20780,7 +20833,8 @@ export const markdownArticles = freeze([
       {
         "title": "对整段会议检查可用性",
         "paragraphs": [
-          "会议占据从开始时刻起、到结束时刻之前的连续区间。可用性需要覆盖占用的时间段，结束可刚好落在可用区间的右边界。若限定星期一至星期五，也要按每位参与者当地的星期判断。"
+          "会议占据从开始时刻起、到结束时刻之前的连续区间。可用性需要覆盖占用的时间段，结束可刚好落在可用区间的右边界。若限定星期一至星期五，也要按每位参与者当地的星期判断。",
+          "结束钟点早于开始钟点表示跨午夜。例如上海的可用时段为 22:00 至次日 02:00，从 23:00 开始的三小时会议恰好在 02:00 结束。再延长一分钟就超出时段。若整场会议限于周一至周五，周五深夜延续到周六的部分也会超出限制。"
         ],
         "sourceIds": [
           "planner"
@@ -22616,6 +22670,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "To Base92 与 From Base92"
+      },
+      {
+        "id": "bytes",
+        "title": "Base92 输入字节的处理",
+        "publisher": "迷雾工具箱",
+        "url": "/cyberchef-operation-corrections.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "byteInput、encodeBase92"
       }
     ],
     "sections": [
@@ -22632,12 +22695,14 @@ export const markdownArticles = freeze([
       {
         "title": "十三位到两个数位",
         "paragraphs": [
+          "分组的对象是字节。文字先按 UTF-8 转为字节，例如“中”对应十六进制 E4 B8 AD，共 24 位。文件和前一步已产生的字节直接参与分组。",
           "依次取连续 13 位作为一个整数。除以 91 得到商与余数，先输出表示商的字符，再输出表示余数的字符。数据宽度为 13 位，组合中有多出来的数值区间，正常编码不会产生那些值。"
         ],
         "sourceIds": [
           "author",
           "alphabet",
-          "pinned"
+          "pinned",
+          "bytes"
         ],
         "examples": [
           {
@@ -27017,7 +27082,7 @@ export const markdownArticles = freeze([
       {
         "title": "定宽参数组",
         "paragraphs": [
-          "位宽决定寄存器和输出大小，多项式选择除法规则。初值、输入反射、输出反射和末异或定义完整配置。相同位宽的两个 CRC 名称可能代表不同配置，计算前要核对名称背后的参数。"
+          "位宽是正整数，决定寄存器和输出大小，多项式选择除法规则。初值、输入反射、输出反射和末异或定义完整配置。相同位宽的两个 CRC 名称可能代表不同配置，计算前要核对名称背后的参数。"
         ],
         "sourceIds": [
           "rev",
@@ -38673,14 +38738,16 @@ export const markdownArticles = freeze([
     "relatedIds": [
       "op:P-list%20Viewer"
     ],
-    "title": "XML 属性列表",
+    "title": "属性列表",
     "topicGroup": "formats",
     "summary": "Apple 的 XML 属性列表用字典、数组和带类型的标记保存配置。查看表示可突出键与值，但仍须区分原文、衍生排版及二进制表示。",
     "aliases": [
       "P-list Viewer",
       "plist",
       "Apple 属性列表",
-      "XML plist"
+      "XML plist",
+      "二进制 plist",
+      "bplist00"
     ],
     "sources": [
       {
@@ -38708,7 +38775,16 @@ export const markdownArticles = freeze([
         "url": "/vendor/cyberchef/ChefWorker.js",
         "language": "en",
         "kind": "implementation",
-        "locator": "P-list Viewer，根元素识别、逐行替换和显示缩进"
+        "locator": "P-list Viewer，XML 标记与显示缩进"
+      },
+      {
+        "id": "parser",
+        "title": "XML 和二进制属性列表解析",
+        "publisher": "迷雾工具箱",
+        "url": "/clue-analysis/binary-plist.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "preparePlistXML、parseBinaryPlist"
       }
     ],
     "sections": [
@@ -38782,12 +38858,14 @@ export const markdownArticles = freeze([
       {
         "title": "XML 与二进制表示",
         "paragraphs": [
-          "属性列表文件可以是 XML，也可使用二进制表示。用标签识别与分行替换形成的查看文本，需要已是 XML 且具有可识别的根和行边界。遇到二进制 plist 时，应根据其实际格式解析，保留原始字节以便核对。"
+          "属性列表文件可以是 XML，也可使用二进制表示。UTF-8 编码的 XML 按元素结构读取，标签间换行不改变键和值的对应关系。字符串内部的空格属于内容，实体按 XML 规则还原。",
+          "以 bplist00 开头的二进制属性列表使用对象表和偏移表组织数据。查看器在本机检查表的位置，再由 Python 的 plistlib 解析，输入上限为 64 KB。显示结果用类型和编号区分不同对象，重复引用指向已有编号，字节数据以十六进制表示。"
         ],
         "sourceIds": [
           "apple",
           "quick",
-          "fixed"
+          "fixed",
+          "parser"
         ]
       }
     ],
@@ -53079,6 +53157,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "PGP Encrypt and Sign / PGP Decrypt and Verify，双角色所需密钥"
+      },
+      {
+        "id": "roles",
+        "title": "OpenPGP 解密与验签的密钥选择",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/worker-crypto.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "importPGP"
       }
     ],
     "sections": [
@@ -53105,12 +53192,14 @@ export const markdownArticles = freeze([
       {
         "title": "两种密钥角色",
         "paragraphs": [
-          "签名者私钥用于签名。接收者公钥用于封装会话密钥。解密时以接收者私钥恢复会话密钥，再用原签名者公钥检查签名。这四份材料可以来自两个不同人，不必由同一人同时扮演发送者和接收者。"
+          "签名者私钥用于签名。接收者公钥用于封装会话密钥。解密时以接收者私钥恢复会话密钥，再用原签名者公钥检查签名。这四份材料可以来自两个不同人，不必由同一人同时扮演发送者和接收者。",
+          "发送者也可以把消息加密给自己。即使签名者和接收者使用同一套密钥，解密仍需私钥，验签仍按公钥核对。两项操作按用途分别选取密钥。"
         ],
         "sourceIds": [
           "std",
           "keybase",
-          "engine"
+          "engine",
+          "roles"
         ]
       },
       {
@@ -65580,10 +65669,19 @@ export const markdownArticles = freeze([
         "id": "icao",
         "title": "ICAO Annex 10 — Aeronautical Telecommunications, Volume II",
         "publisher": "国际民用航空组织",
-        "url": "https://www.icao.int/Meetings/anconf12/Document%20Archive/AN10_V2_cons%5B1%5D.pdf",
+        "url": "https://store.icao.int/en/annex-10-aeronautical-telecommunications-volume-ii-communication-procedures-including-those-with-pans-status",
         "language": "en",
         "kind": "standard",
-        "locator": "图 5-1，无线电拼读字母表与第 5.2.1.4 节数字"
+        "locator": "ICAO 标准出版页，全文需购买。第 5.2.1.3 节拼读字母与第 5.2.1.4 节数字"
+      },
+      {
+        "id": "faa",
+        "title": "Radio and Interphone Communications",
+        "publisher": "美国联邦航空管理局",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/atc_html/chap2_section_4.html#2-4-16",
+        "language": "en",
+        "kind": "official-doc",
+        "locator": "2-4-16，表 2-4-1，ICAO 无线电拼读字母与数字发音"
       },
       {
         "id": "history",
@@ -65612,7 +65710,8 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "icao",
-          "history"
+          "history",
+          "faa"
         ]
       },
       {
@@ -65622,6 +65721,7 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "icao",
+          "faa",
           "worker"
         ],
         "examples": [
@@ -65641,6 +65741,7 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "icao",
           "history",
+          "faa",
           "worker"
         ],
         "examples": [
@@ -65659,6 +65760,7 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "icao",
+          "faa",
           "worker"
         ],
         "examples": [

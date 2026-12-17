@@ -206,12 +206,12 @@ export const articles = [
     sources: [
       {
         id: 'components',
-        title: '现代常用字部件及部件名称规范发布说明',
+        title: '现代常用字部件及部件名称规范',
         publisher: '中华人民共和国教育部',
-        url: 'https://www.moe.gov.cn/jyb_xwfb/gzdt_gzdt/moe_1485/tnull_45766.html',
+        url: 'https://hudong.moe.gov.cn/jyb_xwfb/moe_2082/siju/yywzxxgls/ztzl_yywzgfbz/201001/t20100115_75696.html',
         language: 'zh-CN',
         kind: 'standard',
-        locator: '',
+        locator: 'GF 0014—2009',
       },
       {
         id: 'implementation',
@@ -264,7 +264,7 @@ export const articles = [
         id: 'pinyin',
         title: '汉语拼音方案的通用键盘表示规范',
         publisher: '中华人民共和国教育部',
-        url: 'https://www.moe.gov.cn/jyb_sjzl/ziliao/A19/201001/t20100115_75673.html',
+        url: 'https://hudong.moe.gov.cn/jyb_xwfb/moe_2082/siju/yywzxxgls/ztzl_yywzgfbz/201001/t20100115_75673.html',
         language: 'zh-CN',
         kind: 'standard',
         locator: 'GF 3006—2001',
@@ -627,7 +627,7 @@ export const articles = [
         id: 'pinyin',
         title: '汉语拼音方案的通用键盘表示规范',
         publisher: '中华人民共和国教育部',
-        url: 'https://www.moe.gov.cn/jyb_sjzl/ziliao/A19/201001/t20100115_75673.html',
+        url: 'https://hudong.moe.gov.cn/jyb_xwfb/moe_2082/siju/yywzxxgls/ztzl_yywzgfbz/201001/t20100115_75673.html',
         language: 'zh-CN',
         kind: 'standard',
         locator: 'GF 3006—2001',

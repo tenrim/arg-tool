@@ -59,8 +59,8 @@ try {
       await page.locator('#notebook-actions-dialog').waitFor({ state: 'visible' });
     };
     await page.goto(`https://arg.test${prefix}/#notebook`);
-    const removeNote = page.getByRole('button', { name: '删除笔记', exact: true });
-    await removeNote.waitFor({ state: 'visible' });
+    const removeNote = page.locator('#notebook-delete-note');
+    await removeNote.waitFor({ state: 'attached' });
     assert(await removeNote.isDisabled());
     await page.locator('#notebook-new').click();
     await page.locator('#notebook-title').fill('灯塔线索');

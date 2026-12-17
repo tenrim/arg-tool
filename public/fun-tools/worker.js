@@ -38,12 +38,25 @@ self.onmessage = async ({ data }) => {
       const { prepareTransfer } = await import('./screen-model.js');
       result = await prepareTransfer(data.bytes, data.name, data.capacity);
     } else if (data.kind === 'text') {
-      if (data.task === 'text-steganography' && data.options.engine === 'stegcloak')
-        importScripts('../vendor/fun-tools/stegcloak.min.js');
       if (data.task === 'buddha-codec' && !self.CryptoJS)
         importScripts('../vendor/fun-tools/crypto-js.js');
       const { textTransform } = await import('./text-engine.js');
-      result = textTransform(data.task, data.text, data.options);
+      if (data.task === 'text-steganography' && data.options.engine === 'stegcloak') {
+        // StegCloak's bundled LZUTF8 creates its own UTF-8 decoder. Treat a
+        // leading FEFF as payload in this single-use worker only.
+        const Decoder = self.TextDecoder;
+        try {
+          self.TextDecoder = class extends Decoder {
+            constructor(label, options) {
+              super(label, { ...options, ignoreBOM: true });
+            }
+          };
+          importScripts('../vendor/fun-tools/stegcloak.min.js');
+          result = textTransform(data.task, data.text, data.options);
+        } finally {
+          self.TextDecoder = Decoder;
+        }
+      } else result = textTransform(data.task, data.text, data.options);
     } else if (data.kind === 'views') {
       const { spectrogram } = await import('../media.js');
       result = [null, data.range].map((range) =>

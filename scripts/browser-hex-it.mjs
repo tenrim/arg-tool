@@ -433,7 +433,10 @@ try {
       );
       await download(Buffer.from('MIST'));
       await load(sample);
-      await page.evaluate(() => (window.__hexRejectWorker = true));
+      await page.evaluate(async () => {
+        (await import('./prepared-worker.js')).clearPreparedWorker();
+        window.__hexRejectWorker = true;
+      });
       await page.locator('#hex-search-value').fill('ARG');
       await page.locator('#hex-search-next').click();
       await page.waitForSelector('#hex-search-status.error');

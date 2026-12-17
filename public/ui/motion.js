@@ -416,11 +416,16 @@ export function motionBatch({ mounts, unmounts, states, content, componentOf }) 
     fields = new Set(),
     checks = new Set();
   const prepare = (root) => {
-    if (!root.isConnected || root.closest('[hidden]')) return;
+    if (
+      !root.isConnected ||
+      root.closest('[hidden], dialog:not([open]), [data-startup-inert]:not([data-startup-visible])')
+    )
+      return;
     const actions = root.matches?.('[data-ui=button],[data-ui=icon-button],a.rail-tool')
       ? [root]
       : root.querySelectorAll?.('[data-ui=button],[data-ui=icon-button],a.rail-tool') || [];
     for (const action of actions) {
+      if (action.closest('[hidden], dialog:not([open])')) continue;
       const owner = hoverOwner(action);
       if (owner) owners.add(owner);
     }
@@ -437,7 +442,10 @@ export function motionBatch({ mounts, unmounts, states, content, componentOf }) 
     ...mounts,
     ...[...states]
       .filter(
-        ([node, keys]) => (keys.has('hidden') && !node.hidden) || (keys.has('open') && node.open),
+        ([node, keys]) =>
+          (keys.has('hidden') && !node.hidden) ||
+          (keys.has('open') && node.open) ||
+          (keys.has('data-startup-visible') && node.hasAttribute('data-startup-visible')),
       )
       .map(([node]) => node),
   ]);

@@ -219,6 +219,26 @@ try {
   await task('pigpen');
   await page.locator('#pigpen-keys button').first().click();
   assert.equal((await val('symbols-output')).toUpperCase(), 'A1A');
+  const wedges = [
+    ['M8 8L25 25L42 8', 25, 14],
+    ['M8 8L25 25L8 42', 14, 25],
+    ['M42 8L25 25L42 42', 36, 25],
+    ['M8 42L25 25L42 42', 25, 36],
+  ];
+  for (const dotted of [false, true]) {
+    for (const [path, x, y] of wedges) {
+      const key = page
+        .locator('#pigpen-keys button')
+        .filter({ has: page.locator('path[d="' + path + '"]') })
+        .filter(
+          dotted
+            ? { has: page.locator('circle[cx="' + x + '"][cy="' + y + '"]') }
+            : { hasNot: page.locator('circle') },
+        );
+      await key.click();
+    }
+  }
+  assert.equal((await val('symbols-output')).toUpperCase(), 'A1ASTUVWXYZ');
   await task('semaphore');
   assert.deepEqual(await page.locator('#semaphore-keyboard button small').allTextContents(), [
     ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
@@ -239,10 +259,10 @@ try {
   await page.locator('[data-semaphore-letter="A"]').focus();
   await page.keyboard.press('Space');
   assert.equal(await page.locator('#semaphore-add').isVisible(), false);
-  assert.equal((await val('symbols-output')).length, 5);
+  assert.equal((await val('symbols-output')).length, 13);
   await page.locator('#semaphore-entry-mode').selectOption('directions');
   await click('semaphore-add');
-  assert.equal((await val('symbols-output')).length, 6);
+  assert.equal((await val('symbols-output')).length, 14);
   await go(page, 'qrrepair');
   const matrix = JSON.parse(await readFile('tests/fixtures/round-one-qr.json', 'utf8'));
   const text = (m) => m.map((r) => r.join('')).join('\n');

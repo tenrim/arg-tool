@@ -92,7 +92,7 @@ const constants = {
   ℏ_unit: 'ℏ',
   c_unit: 'c',
   m_eunit: 'mₑ',
-  a_0unit: 'a₀',
+  bohr_unit: 'a₀',
   k_Bunit: 'kB',
   e_unit: 'e',
   standard_gravity_unit: 'gₙ',

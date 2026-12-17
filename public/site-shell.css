@@ -24,7 +24,7 @@ body.site-ui {
   top: 0;
   z-index: 200;
   width: 100%;
-  background: rgba(10, 14, 23, 0.94);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
 }
@@ -44,7 +44,7 @@ body.site-ui {
   align-items: center;
   flex-shrink: 0;
   gap: 12px;
-  color: #fff;
+  color: var(--heading);
   text-decoration: none;
 }
 
@@ -93,11 +93,11 @@ body.site-ui {
 .site-ui .heading-separator {
   display: inline-block;
   margin: 0 10px;
-  color: #526077;
+  color: var(--muted);
 }
 .site-ui .chronicle-heading h1 {
   margin: 0;
-  color: #fff;
+  color: var(--heading);
   font: 700 36px/1.4 var(--serif);
   letter-spacing: 0.025em;
 }
@@ -205,7 +205,7 @@ body.site-ui {
 .site-ui .upload-zone {
   min-height: 112px;
   padding: 20px;
-  border: 1px dashed rgba(240, 165, 0, 0.3);
+  border: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: 4px;
   background: var(--bg);
 }
@@ -241,7 +241,7 @@ body.site-ui {
 .site-ui .image-engine-tabs [aria-selected='true'],
 .site-ui .hunt-tabs .selected {
   color: var(--accent);
-  border-color: rgba(240, 165, 0, 0.3);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
   background: var(--accent-bg);
 }
 .site-ui .canvas-area {
@@ -266,7 +266,7 @@ body.site-ui {
 body.site-ui #arg-native-surface .arg-quick-tools .is-active,
 body.site-ui #arg-native-surface .arg-number-pad button:hover {
   color: var(--accent);
-  border-color: rgba(240, 165, 0, 0.4);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   background: var(--accent-bg);
 }
 .site-ui .tool-provenance {
@@ -567,7 +567,7 @@ body.site-ui #arg-native-surface #buttons .labelL {
   font: 14px/1.6 var(--mono);
 }
 body.site-ui #arg-native-surface #buttons input:checked + label {
-  border: 1px solid rgba(240, 165, 0, 0.45) !important;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent) !important;
   background: var(--accent-bg) !important;
   color: var(--accent) !important;
   box-shadow: none !important;

@@ -44,7 +44,12 @@ export function Textarea(options = {}) {
     const fit = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!node.isConnected || !node.clientWidth) return;
+        if (
+          !node.isConnected ||
+          node.closest('[hidden], [data-startup-inert]:not([data-startup-visible])') ||
+          !node.clientWidth
+        )
+          return;
         const style = getComputedStyle(node),
           line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.75;
         const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
@@ -52,9 +57,9 @@ export function Textarea(options = {}) {
         node.style.height = `${Math.min(maxRows * line + padding + 2, Math.max(minRows * line + padding + 2, node.scrollHeight + 2))}px`;
       });
     };
-    const resize = new ResizeObserver(() => {
-      if (node.clientWidth !== lastWidth) {
-        lastWidth = node.clientWidth;
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width !== lastWidth) {
+        lastWidth = entry.contentRect.width;
         fit();
       }
     });

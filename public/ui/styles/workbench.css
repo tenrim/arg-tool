@@ -133,7 +133,6 @@
 .site-ui.workbench-app
   :is(
     .app-icon-button,
-    .rail-tool,
     .rail-directory-button,
     .rail-badge,
     .tool-directory,
@@ -150,6 +149,9 @@
     .code-settings
   ) {
   border-radius: var(--radius);
+}
+.site-ui.workbench-app .rail-tool {
+  border-radius: var(--ui-control-radius);
 }
 .site-ui.workbench-app .rail-tool[aria-current='page'] {
   border-color: transparent;
@@ -467,7 +469,7 @@
 }
 .site-ui.workbench-app .image-survey-heading > [data-ui='badge'][data-state='error'] {
   border: 1px solid var(--error);
-  background: rgba(230, 57, 70, 0.12);
+  background: color-mix(in srgb, var(--error) 12%, transparent);
   color: var(--error);
   padding: 2px 8px;
 }

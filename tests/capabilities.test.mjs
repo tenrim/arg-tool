@@ -27,6 +27,27 @@ const catalogue = JSON.parse(
   await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url), 'utf8'),
 );
 const registry = createRegistry(catalogue);
+test('blank incompatible tools cannot erase another input; an adopting owner can clear it', async () => {
+  const { createInputSession } = await import('../public/capabilities/input-session.js');
+  const chef = registry.byOperation.get('To Base64');
+  const native = resolveCapability(registry, 'native:ascii').entry;
+  for (const source of [
+    { kind: 'text', source: 'hex', text: '41' },
+    { kind: 'text', source: 'base64', text: 'QQ==' },
+    { kind: 'file', source: 'file', file: new File(['A'], 'a.bin') },
+    { kind: 'bytes', source: 'result', bytes: Uint8Array.of(65) },
+  ]) {
+    const session = createInputSession();
+    assert.ok(session.capture(chef, { getInput: () => source }));
+    assert.equal(session.adopt(native, { adoptInput: () => false }), false);
+    assert.equal(session.capture(native, { getInput: () => '' }), false);
+    assert.deepEqual(session.peek(chef), source);
+    session.capture(chef, { getInput: () => 'A' });
+    assert.ok(session.adopt(native, { adoptInput: () => true }));
+    assert.ok(session.capture(native, { getInput: () => '' }));
+    assert.equal(session.peek(chef).text, '');
+  }
+});
 const entry = (id) => registry.byId.get(id);
 const resolved = (id) => resolveCapability(registry, id).entry;
 const classified = classifyCatalogue(catalogue);

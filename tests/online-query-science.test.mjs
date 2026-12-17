@@ -37,7 +37,7 @@ const compound = (id, extra = {}) => ({
 });
 test('science adapters expose fixed official hosts, explicit modes and bounded white-list inputs', () => {
   assert.equal(SCIENCE_PROVIDERS.length, 2);
-  assert.deepEqual(provider('cod').allowedHosts, ['www.crystallography.net']);
+  assert.deepEqual(provider('cod').allowedHosts, ['qiserver.ugr.es']);
   assert.deepEqual(provider('pubchem').allowedHosts, ['pubchem.ncbi.nlm.nih.gov']);
   for (const id of ['cod', 'pubchem'])
     assert.throws(() => provider(id).validate({ query: 'test', url: 'https://attacker.invalid' }), {
@@ -84,6 +84,7 @@ test('COD query count bounds the real JSON search, complete fields and exact CIF
     value = await p.execute(input, ctx),
     url = new URL(ctx.calls[1].url);
   assert.equal(url.searchParams.get('format'), 'json');
+  assert.equal(url.origin + url.pathname, 'https://qiserver.ugr.es/cod/result');
   assert.equal(url.searchParams.get('el1'), 'Si');
   assert.equal(url.searchParams.get('nel1'), 'Na');
   assert.equal(url.searchParams.get('spacegroup'), 'P 31 2 1');
@@ -93,6 +94,9 @@ test('COD query count bounds the real JSON search, complete fields and exact CIF
   assert.equal(value.records.length, 25);
   assert.equal(value.next.start, 25);
   assert.deepEqual(value.records[0].fields, rows[0]);
+  assert.equal(value.records[0].sourceURL, 'https://www.crystallography.net/cod/1000000.html');
+  assert.equal(value.records[0].retrievalURL, 'https://qiserver.ugr.es/cod/1000000.html');
+  assert.equal(value.retrievalURL, url.href);
   assert.deepEqual(value.records[0].actions[1].parameters, { mode: 'cif', id: '1000000' });
   assert.equal(value.attribution.licenseURL, 'https://creativecommons.org/publicdomain/zero/1.0/');
   assert.deepEqual(value.rawResponse, rows);
@@ -162,7 +166,9 @@ test('COD original CIF is fetched only after explicit mode and retained byte-for
       'data_1000000\n# Full original references\n_cell_length_a 4.321(4)\nloop_\n_atom_site_label\nSi1\n',
     ctx = context(() => response(raw)),
     value = await p.execute(p.validate({ mode: 'cif', id: '1000000' }), ctx);
-  assert.equal(ctx.calls[0].url, 'https://www.crystallography.net/cod/1000000.cif');
+  assert.equal(ctx.calls[0].url, 'https://qiserver.ugr.es/cod/1000000.cif');
+  assert.equal(value.records[0].sourceURL, 'https://www.crystallography.net/cod/1000000.cif');
+  assert.equal(value.records[0].retrievalURL, ctx.calls[0].url);
   assert.equal(value.records[0].fields.cif, raw);
   assert.equal(value.records[0].fields.format, 'CIF');
   assert.equal(value.total, 1);

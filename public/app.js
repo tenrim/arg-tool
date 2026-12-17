@@ -2,6 +2,7 @@ import { mountAudioWorkspace } from './media-workspace/audio.js';
 import { mountFileWorkspace } from './media-workspace/file.js';
 import {
   mountInitialLayout,
+  mountPageFileDrop,
   resizableDock,
   Box,
   Link,
@@ -25,7 +26,7 @@ import { initTuring } from './turing/ui.js';
 import { initBasics } from './basics/ui.js';
 import {
   mountGraphicSources,
-  mountProjectSources,
+  projectSourceSteps,
   setProjectSources,
   setNotebookSourceView,
 } from './project-sources.js';
@@ -79,34 +80,60 @@ import { mountOnlineQuery } from './online-query/index.js';
 import { appendToolHelpContent } from './tool-help.js';
 import { mountAnalysisUnlock } from './capabilities/analysis-unlock.js';
 
+// Keep each controller's original order and result. Crossing the budget starts a
+// new browser task even when animation frames are paused in a background tab.
+let sliceStart = performance.now();
+async function nextSlice() {
+  if (performance.now() - sliceStart >= 9) {
+    if (globalThis.scheduler?.yield) await scheduler.yield();
+    else await new Promise((resolve) => setTimeout(resolve, 0));
+    sliceStart = performance.now();
+  }
+}
+async function mountStep(mount, ...args) {
+  await nextSlice();
+  return mount(...args);
+}
 initPreferences();
 configureMediaPlayback(registerPlayback);
 initPlaybackPreferences();
 initToolPreferences();
+await nextSlice();
 mountInitialLayout();
-
+const catalogueReady = loadRegistry().then(
+  (registry) => {
+    configurePreferenceTargets(createPreferenceTargets(registry));
+    return true;
+  },
+  () => false,
+);
 const $ = (id) => document.getElementById(id);
+function startupMessage(text) {
+  const startup = $('app-startup');
+  if (startup && startup.dataset.state !== 'error') $('startup-message').textContent = text;
+}
+startupMessage('正在准备工具界面…');
 mountAnalysisUnlock($('main'), { navigate: panel });
 const state = { panel: 'crypto' };
 let hexEditor, knowledge;
-const huntUI = initHuntTools();
-initPaper();
-initRoundOne();
-const audioTools = mountAudioWorkspace();
-initRoundFour();
-initScience();
-initReference();
-mountAtlas($('main'));
-mountTimezones($('main'));
-mountCharacterTables($('main'));
-mountOnlineQuery($('main'));
-mountQalculate($('main'));
-mountFunctionPlot($('main'));
-mountUnits($('main'));
-mountPractical($('main'));
-mountFileWorkbench($('main'));
-const receiveFileImage = mountFunTools($('main'));
-mountForensics($('main'), {
+const huntUI = await mountStep(initHuntTools);
+await mountStep(initPaper);
+await initRoundOne(mountStep);
+const audioTools = await mountStep(mountAudioWorkspace);
+await mountStep(initRoundFour);
+await initScience(nextSlice);
+await initReference(nextSlice);
+await mountStep(mountAtlas, $('main'));
+await mountStep(mountTimezones, $('main'));
+await mountStep(mountCharacterTables, $('main'));
+await mountStep(mountOnlineQuery, $('main'));
+await mountStep(mountQalculate, $('main'));
+await mountStep(mountFunctionPlot, $('main'));
+await mountStep(mountUnits, $('main'));
+await mountStep(mountPractical, $('main'));
+await mountStep(mountFileWorkbench, $('main'));
+const receiveFileImage = await mountStep(mountFunTools, $('main'));
+await mountStep(mountForensics, $('main'), {
   receiveFileImage,
   async openTool(id, direction, fromSurvey) {
     const {
@@ -124,13 +151,13 @@ mountForensics($('main'), {
   },
   loadImage: (file, active) => imageTools.load(file, { isCurrent: active }),
 });
-initGo();
-initTuring();
-const itReference = mountITReference($('main'), {
+await mountStep(initGo);
+await mountStep(initTuring);
+const itReference = await mountStep(mountITReference, $('main'), {
   navigate: panel,
   onKindChange: (kind) => panel('it-reference?task=native:it-' + kind),
 });
-knowledge = mountKnowledge($('main'), {
+knowledge = await mountStep(mountKnowledge, $('main'), {
   navigate: panel,
   onArticleChange: (id) => panel('knowledge?task=learn:' + id),
 });
@@ -139,13 +166,17 @@ setProjectSources(itReference.panel, [
   'https://github.com/jshttp/mime-db',
   'https://github.com/publicsuffix/list',
 ]);
-const chef = initCyberChef();
-initBasics();
-initCodeRunner();
-const expansion = mountExpansion($('main'), {
-  getAudio: audioTools.snapshot,
-  loadAudioFile: audioTools.load,
-});
+const chef = await mountStep(initCyberChef);
+await mountStep(initBasics);
+await mountStep(initCodeRunner);
+const expansion = await mountExpansion(
+  $('main'),
+  {
+    getAudio: audioTools.snapshot,
+    loadAudioFile: audioTools.load,
+  },
+  mountStep,
+);
 appendToolHelpContent(
   'morse',
   Box({
@@ -164,11 +195,18 @@ appendToolHelpContent(
     ],
   }),
 );
-const chefTools = mountChefTools({ openRecipe: (...args) => chef.openRecipe(...args) });
-const navigation = mountShell(document.querySelector('.site-header'), $('sidebar'), {
-  navigate: openWorkspace,
+const chefTools = await mountStep(mountChefTools, {
+  openRecipe: (...args) => chef.openRecipe(...args),
 });
-mountSitePages($('main'), { navigate: panel, notebook: () => notebook });
+const navigation = await mountStep(
+  mountShell,
+  document.querySelector('.site-header'),
+  $('sidebar'),
+  {
+    navigate: openWorkspace,
+  },
+);
+await mountStep(mountSitePages, $('main'), { navigate: panel, notebook: () => notebook });
 let routingRevision = 0,
   capabilityWorkspace,
   nativeWorkspaces,
@@ -216,14 +254,14 @@ const currentSource = () => {
       : '',
   };
 };
-const notebook = mountNotebook($('main'), {
+const notebook = await mountStep(mountNotebook, $('main'), {
   navigate: openWorkspace,
   current: currentSource,
   openGraphic: (...args) => graphics.open(...args),
   createGraphic: (...args) => graphics.create(...args),
   sendNoteToGraphic: (...args) => graphics.fromNote(...args),
 });
-graphics = mountGraphics(notebook.graphicsHost, {
+graphics = await mountStep(mountGraphics, notebook.graphicsHost, {
   navigate: panel,
   notebook,
   current: currentSource,
@@ -371,9 +409,11 @@ async function panel(route) {
   currentCapability = null;
   preparePage(name, entry, group);
   if (name === 'cyberchef') chef.load();
-  for (const section of document.querySelectorAll('.panel'))
-    section.hidden =
+  for (const section of document.querySelectorAll('.panel')) {
+    const hide =
       section.id !== 'panel-' + name && !(notebookDock.opened && section === notebook.panel);
+    if (section.hidden !== hide) section.hidden = hide;
+  }
   const target =
     name === 'browse'
       ? name + (group ? '/' + group : '') + (subgroup ? '/' + subgroup : '')
@@ -468,28 +508,28 @@ async function panel(route) {
     }
   }
 }
-window.addEventListener('hashchange', () => panel(location.hash.slice(1)));
+
 document.querySelector('.skip').addEventListener('click', (event) => {
   event.preventDefault();
   $('main').focus();
   $('main').scrollIntoView();
 });
 
-const imageTools = initImageTools();
-initHuntMedia(huntUI, imageTools.getImage, audioTools.snapshot, {
+const imageTools = await mountStep(initImageTools);
+await mountStep(initHuntMedia, huntUI, imageTools.getImage, audioTools.snapshot, {
   beginBarcode: imageTools.beginExternalTextResult,
 });
-const roundTwo = initRoundTwo({
+const roundTwo = await mountStep(initRoundTwo, {
   getImage: imageTools.getImage,
   getAudio: audioTools.snapshot,
   getFile: () => fileTools.snapshot(),
 });
-const fileTools = mountFileWorkspace({
+const fileTools = await mountStep(mountFileWorkspace, {
   navigate: panel,
   routeState: () => ({ revision: routingRevision, panel: state.panel }),
 });
 hexEditor = fileTools.editor;
-nativeWorkspaces = mountNativeWorkspaces({
+nativeWorkspaces = await mountStep(mountNativeWorkspaces, {
   imageTools,
   roundTwo,
   hexEditor,
@@ -506,12 +546,13 @@ chefTools.connect({
   material: nativeWorkspaces,
 });
 
-mountProjectSources($('main'));
+const sourceSteps = projectSourceSteps($('main'));
+while (!sourceSteps.next().done) await nextSlice();
 for (const section of document.querySelectorAll('.panel'))
   decorateHeading(section.querySelector('.page-heading'), section.id.slice(6));
-mountWorkspaceGuides($('main'));
-referenceWorkspaces = mountReferenceWorkspaces($('main'), { navigate: panel });
-capabilityWorkspace = mountCapabilityWorkspace($('main'), {
+await mountStep(mountWorkspaceGuides, $('main'));
+referenceWorkspaces = await mountStep(mountReferenceWorkspaces, $('main'), { navigate: panel });
+capabilityWorkspace = await mountStep(mountCapabilityWorkspace, $('main'), {
   navigate: panel,
   openDirectory: navigation.openDirectory,
   onCategoryChange: navigation.setActive,
@@ -572,16 +613,47 @@ document.addEventListener('arg:capability-native-direction', (e) => {
 document.addEventListener('arg:capability-direction', (e) => {
   if (currentCapability?.id === e.detail.capabilityId) syncTaskSelection({ op: e.detail.op });
 });
-mountFooter($('main'), { navigate: panel });
-mountFeedback({ getTask: () => currentCapability });
+await mountStep(mountFooter, $('main'), { navigate: panel });
+await mountStep(mountFeedback, { getTask: () => currentCapability });
 const launch = new URL(location.href);
 if (launch.searchParams.has('editor')) {
   launch.search = '';
   launch.hash = 'cyberchef';
   history.replaceState(null, '', launch);
 }
-export const startupReady = loadRegistry().then((registry) => {
-  configurePreferenceTargets(createPreferenceTargets(registry));
+window.addEventListener('hashchange', () => panel(location.hash.slice(1)));
+function homeFileTarget(files) {
+  if (files.length > 1) return ['native:file-batch', 'input[type=file]:not([webkitdirectory])'];
+  const file = files[0];
+  if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf')
+    return ['native:forensics-pdfinfo', 'input[type=file]'];
+  if (['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'].includes(file.type))
+    return ['native:image', '#image-input'];
+  if (file.type.startsWith('audio/')) return ['topic:audio-metadata', '#audio-input'];
+  if (file.type.startsWith('video/')) return ['native:video-frames', '#video-file'];
+  return ['native:file', '#file-input'];
+}
+mountPageFileDrop({
+  activePanel: () => $('panel-' + state.panel),
+  async openFromHome(files) {
+    const [id, input] = homeFileTarget(files);
+    const registry = await loadRegistry();
+    if (state.panel !== 'home') return;
+    const resolved = resolveCapability(registry, id);
+    if (!resolved.entry) throw Error('未找到打开文件的工具。');
+    const visit = routingRevision + 1;
+    await panel(capabilityRoute(resolved.entry, resolved.op, resolved.direction));
+    if (routingRevision !== visit) return;
+    const root = $('panel-' + state.panel);
+    const destination = root.querySelector(input);
+    if (!destination) throw Error('文件入口未就绪，请重新拖入。');
+    return destination;
+  },
+});
+startupMessage('正在载入工具目录…');
+export const startupReady = catalogueReady.then(async (prepared) => {
+  if (!prepared) configurePreferenceTargets(createPreferenceTargets(await loadRegistry()));
+  await nextSlice();
   return panel(location.hash.slice(1) || initialRoute());
 });
 subscribeRegistry((registry) => {

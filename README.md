@@ -1,6 +1,6 @@
 # 迷雾工具箱
 
-面向 ARG 与 Puzzlehunt 玩家的中文解谜工作台。当前同步版本为 **V2.3.5**，原创程序代码按 GPL-3.0-or-later 开源，第三方引擎、资料与素材保留各自许可证。
+面向 ARG 与 Puzzlehunt 玩家的中文解谜工作台。当前同步版本为 **V2.5**，原创程序代码按 GPL-3.0-or-later 开源，第三方引擎、资料与素材保留各自许可证。
 
 ## 安卓版与 Windows 电脑版
 
@@ -8,10 +8,12 @@
 
 | 平台 | 安装包 | 开源代码与构建 |
 | --- | --- | --- |
-| Android 9 及以上，需新版 Android System WebView | [下载 V2.3.5 Android 修订 3](https://github.com/tenrim/arg-tool/releases/download/v2.3.5-android-r3/Mist-Toolbox-2.3.5-android-r3.apk) | [Android 源码与构建说明](android-test/README.md) |
-| Windows x64 | [下载 V2.3.5 Windows 修订 2](https://github.com/tenrim/arg-tool/releases/download/v2.3.5-windows-r2/Mist-Toolbox-2.3.5-windows-r2-win-x64-setup.exe) | [Electron 源码与构建说明](desktop/README.md) |
+| Android 9 及以上，需新版 Android System WebView | [下载 V2.5 Android 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.5-android-r1/Mist-Toolbox-2.5-android-r1.apk) | [Android 源码与构建说明](android-test/README.md) |
+| Windows x64 | [下载 V2.5 Windows 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.5-windows-r1/Mist-Toolbox-2.5-windows-r1-win-x64-setup.exe) | [Electron 源码与构建说明](desktop/README.md) |
 
-Windows 安装程序提供安装向导，支持选择安装范围和目录。安装程序未使用 Authenticode 签名。Android APK 使用项目原有发行证书，已有正式版可以覆盖安装。下载页提供 SHA-256 校验文件及该发行对应的源码。两个客户端的原创代码遵循 [GPL-3.0-or-later 授权说明](OPEN_SOURCE.md)，第三方组件保留各自许可。 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.3.5-android-r3) · [Windows 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.3.5-windows-r2)
+Windows 安装程序提供安装向导，支持选择安装范围和目录。安装程序未使用 Authenticode 签名。Android APK 使用项目原有发行证书，已有正式版可以覆盖安装。下载页提供 SHA-256 校验文件及该发行对应的源码。两个客户端的原创代码遵循 [GPL-3.0-or-later 授权说明](OPEN_SOURCE.md)，第三方组件保留各自许可。 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.5-android-r1) · [Windows 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.5-windows-r1)
+
+本版新增六套可定制主题、拖入文件、PDF 提取和逐页比较、文件夹去重与批量改名、图片与视频联系表。详见[更新日志](CHANGELOG.md)。
 
 ## 本地部署
 
@@ -22,7 +24,7 @@ npm run setup
 npm start
 ```
 
-`setup` 自动下载约 643 MB 的固定依赖包，校验整包及全部文件后生成 `dist/`。首次安装需要访问 GitHub；完成后普通本地工具、启动和构建不需要联网。根目录不需要安装 npm 运行依赖。Python 仅用于源码版依赖准备及检查。
+`setup` 自动下载约 646 MB 的固定依赖包，校验整包及全部文件后生成 `dist/`。首次安装需要访问 GitHub；完成后普通本地工具、启动和构建不需要联网。根目录不需要安装 npm 运行依赖。Python 仅用于源码版依赖准备及检查。
 
 打开终端显示的本机 HTTP 地址。不要双击 HTML 文件。`npm run build` 可重新生成静态目录，支持放在站点根目录或子目录；代码及 WASM 必须通过 HTTP/HTTPS 使用。
 
@@ -67,7 +69,7 @@ OEIS 等在线查询仅在主动提交时请求指定来源，使用边界见对
 
 开发入口见 [开发指导](docs/DEVELOPMENT_GUIDE.md)。格式与浏览器工具是可选开发依赖，网页主构建仍离线。固定第三方文件不能直接修改；维护导入及对应源码随依赖包完整提供。
 
-服务器 `main` 使用 Gitee；此独立源码工作区的 `codex/open-source` 推送到 GitHub `main`。常规同步使用已提交快照和明确的发行适配，不合并服务器分支历史，不带入 SMTP、SSH 身份、Android 测试产物、玩家文件或本机研究输出。原创代码授权范围见 [OPEN_SOURCE.md](OPEN_SOURCE.md) 与 [LICENSE](LICENSE)。
+服务器 `main` 使用 Gitee；此独立源码工作区的 `codex/open-source` 推送到 GitHub `main`。按产品版本筛选源码并固定发行快照，不合并服务器分支历史，不带入 SMTP、SSH 身份、Android 测试产物、玩家文件或本机研究输出。原创代码授权范围见 [OPEN_SOURCE.md](OPEN_SOURCE.md) 与 [LICENSE](LICENSE)。
 
 ## 赞助
 

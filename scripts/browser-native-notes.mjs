@@ -384,7 +384,8 @@ try {
       await task('video-frames');
       await page.locator('#video-file').setInputFiles(resolve('tests/fixtures/hunt-video.mp4'));
       await page.locator('#video-range').selectOption('clip');
-      await page.locator('#video-duration').fill('2');
+      // hunt-video.mp4 is one second long.
+      await page.locator('#video-duration').fill('1');
       await page.locator('#video-run').click();
       const frames = await capture('video-result');
       assert.equal(
@@ -394,7 +395,7 @@ try {
       );
       assert.ok(frames.files.length > 0);
       assert.deepEqual(frames.files[0].head, [137, 80, 78, 71, 13, 10, 26, 10]);
-      await page.locator('#video-duration').fill('1');
+      await page.locator('#video-duration').fill('0.5');
       await stale();
     }
     await task('paper');

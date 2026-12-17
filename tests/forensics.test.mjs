@@ -7,9 +7,47 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { runCode } from '../services/code-runner/process.mjs';
 import { createCodeRunnerService } from '../services/code-runner/index.mjs';
-import { FORENSICS_TASKS } from '../public/forensics/catalog.js';
+import {
+  FORENSICS_TASKS,
+  FORENSICS_HELP,
+  pdfInfoAction,
+  pdfInfoHelp,
+} from '../public/forensics/catalog.js';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+
+test('PDF 操作说明随本地读取、提取和服务器上传同步变更', () => {
+  const pdf = FORENSICS_TASKS.find((task) => task.engine === 'pdfinfo');
+  assert.deepEqual(FORENSICS_HELP[pdf.id], pdfInfoHelp('local', 'default'));
+  for (const [location, mode, action, size, privacy] of [
+    ['local', 'default', '读取 PDF 信息', '64 MB', '文件和密码留在本机'],
+    ['local', 'extract', '提取文字、图片和附件', '64 MB', '文件和密码留在本机'],
+    ['server', 'default', '上传并用 Poppler 读取', '20 MB', 'PDF 和填写的密码会发送到本站服务器'],
+  ]) {
+    const { steps, tip } = pdfInfoHelp(location, mode);
+    assert.equal(pdfInfoAction(location, mode), action);
+    assert.ok(steps[0].includes(size));
+    assert.ok(steps[1].includes('“' + action + '”'));
+    assert.ok(tip.includes(privacy));
+  }
+});
+
+test('local image worker returns a diagnostic when a platform promise rejects with null', async (t) => {
+  const messages = [];
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'createImageBitmap');
+  const worker = Object.getOwnPropertyDescriptor(globalThis, 'self');
+  t.after(() => {
+    if (worker) Object.defineProperty(globalThis, 'self', worker);
+    else delete globalThis.self;
+    if (descriptor) Object.defineProperty(globalThis, 'createImageBitmap', descriptor);
+    else delete globalThis.createImageBitmap;
+  });
+  globalThis.self = { postMessage: (value) => messages.push(value) };
+  globalThis.createImageBitmap = () => Promise.reject(null);
+  await import('../public/forensics/local-image-worker.js');
+  await self.onmessage({ data: { engine: 'barcode', file: new Blob() } });
+  assert.deepEqual(messages, [{ error: 'null' }]);
+});
 const job = () => ({
   engine: 'strings',
   filename: 'proof.bin',

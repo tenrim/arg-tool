@@ -49,7 +49,13 @@ try {
       await panel.waitFor({ state: 'visible' });
       await panel.locator('#' + id + '-run').click();
       await panel.locator('#' + id + '-copy:enabled').waitFor();
-      assert(await panel.locator('#' + id + '-result [data-ui=data-list]').isVisible(), id);
+      const result = panel.locator('#' + id + '-result');
+      const lists = result.locator('[data-ui=data-list]');
+      assert.equal(await lists.count(), 2, id);
+      assert(await lists.first().isVisible(), id);
+      await result.getByText('查看完整计算数值', { exact: true }).click();
+      await lists.last().waitFor({ state: 'visible' });
+      assert.ok((await lists.last().innerText()).trim(), id);
       const formula = panel.locator('#' + id + '-formula');
       assert.equal(await formula.textContent(), EVERYDAY_DETAILS[id].formula);
       const links = panel.locator('[data-ui=reference-list] a[data-reference-id]');

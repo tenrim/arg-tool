@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { defaults, schemas } from '../../public/chef-tools/schema.js';
+import { defaults, schemas, optionGroup } from '../../public/chef-tools/schema.js';
 import { createRegistry, searchEntries } from '../../public/capabilities/registry.js';
 import { capabilityRoute } from '../../public/capabilities/routes.js';
 import { operationName } from '../../public/cyberchef-i18n.js';
@@ -8,6 +8,17 @@ import { ApiError, exactObject, textInput, LIMITS } from './protocol.mjs';
 import { SUPPORTED, originalCatalogue, catalogueBytes, exclusionReason } from './scope.mjs';
 import { validateArguments } from './arguments.mjs';
 export { SUPPORTED } from './scope.mjs';
+
+// Expose and validate the same choices. Keep every ingredient slot in place.
+function botParameter(schema) {
+  if (!Array.isArray(schema.value) || !schema.value.some(optionGroup)) return schema;
+  const value = schema.value.filter((item) => !optionGroup(item));
+  const result = { ...schema, value };
+  if (schema.defaultIndex !== undefined)
+    result.defaultIndex = Math.max(0, value.indexOf(schema.value[schema.defaultIndex]));
+  return result;
+}
+
 export async function createCatalogue(siteUrl) {
   const raw = catalogueBytes,
     catalogue = originalCatalogue,
@@ -38,7 +49,7 @@ export async function createCatalogue(siteUrl) {
       executable: SUPPORTED.includes(name),
       description: definition.description,
       descriptionFormat: 'html',
-      parameters: schemas(definition),
+      parameters: schemas(definition).map(botParameter),
       defaults: defaults(definition),
       inputType: definition.inputType,
       outputType: definition.outputType,

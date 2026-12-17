@@ -17,9 +17,31 @@ export const ESCAPES = {
 // before calling the unchanged engine; never normalize literal input text.
 export function foundationInput(text, options) {
   if (options.family === 'radix') return text.trim();
+  if (
+    options.direction === 'decode' &&
+    (options.family === 'ascii' || options.family === 'characters')
+  ) {
+    const tokens = text.trim().split(/\s+/);
+    // Validated tokens are separate numbers. CyberChef 11b86fec
+    // src/core/operations/FromCharcode.mjs:69 splits long single tokens;
+    // src/core/lib/Binary.mjs:67 reads fixed-width octets.
+    if (options.family === 'ascii' || (options.format ?? 'codepoint') === 'codepoint')
+      return tokens.map((token) => parseInt(token, Number(options.base ?? 10))).join(' ');
+    if (options.format === 'binary')
+      return tokens.map((token) => parseInt(token, 2).toString(2).padStart(8, '0')).join(' ');
+  }
   if (options.direction === 'decode' && ['ascii', 'characters', 'letters'].includes(options.family))
     return text.trim().replace(/\s+/g, ' ');
   return text;
+}
+export function foundationOutput({ dish, bytes }, recipe, input) {
+  if (dish?.type === 1 && typeof dish.value === 'string') return dish.value;
+  // FromCharcode.mjs:76–80 calls Utils.mjs:476–489. The pinned engine
+  // returns one byte per scalar if all fit, otherwise UTF-8 for the entire
+  // string. The validated decimal input determines which encoding was used.
+  if (recipe[0].op === 'From Charcode' && input.split(' ').every((code) => Number(code) <= 255))
+    return Array.from(bytes, (byte) => String.fromCharCode(byte)).join('');
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 }
 export function foundationRecipe(catalogue, text, options) {
   if (new TextEncoder().encode(text).length > 65536) throw Error('输入最多 64 KB。');
@@ -71,7 +93,10 @@ export function foundationRecipe(catalogue, text, options) {
     else if ([...text].some((c) => c.codePointAt(0) >= 0xd800 && c.codePointAt(0) <= 0xdfff))
       throw Error('输入含有孤立代理码元，无法表示有效 Unicode 码点。');
     return [
-      step(decode ? 'From Charcode' : 'To Charcode', { Delimiter: 'Space', Base: Number(base) }),
+      step(decode ? 'From Charcode' : 'To Charcode', {
+        Delimiter: 'Space',
+        Base: decode ? 10 : Number(base),
+      }),
     ];
   }
   if (family === 'characters') {

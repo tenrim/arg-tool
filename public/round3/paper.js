@@ -48,7 +48,10 @@ export function initPaper() {
   const recording = resultRecording({
     id: 'paper-result',
     anchor: $('paper-copy-result').parentElement,
-    onLeave: () => invalidate(),
+    onLeave: (reason) => {
+      fileRevision++;
+      if (reason === 'task-change' || !$('paper-stop').disabled) invalidate();
+    },
   });
   let drafts = {},
     history = {},
@@ -294,6 +297,7 @@ export function initPaper() {
     $('paper-value').value = board.cells[selected[0]][selected[1]] ?? '';
   }
   $('paper-type').onchange = () => {
+    if ($('paper-type').value === board.type) return;
     persist();
     invalidate('');
     board = drafts[$('paper-type').value] || blankBoard($('paper-type').value);

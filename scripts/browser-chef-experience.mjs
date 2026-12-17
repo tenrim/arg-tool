@@ -68,9 +68,10 @@ try {
     await run(p);
     const magic = p.locator('[data-chef-result=magic]');
     await magic.waitFor();
+    await magic.getByText('查看判断依据', { exact: true }).first().click();
     assert.match(await magic.innerText(), /香农熵/);
     assert.equal(await page.evaluate(() => window.chefWorkers.length), 1);
-    assert.ok(await magic.getByRole('button', { name: '采用此候选配方' }).count());
+    assert.ok(await magic.getByRole('button', { name: '在处理链中打开此配方' }).count());
     const raw = JSON.parse(await magic.getByLabel('原始 JSON 数据').inputValue());
     assert.ok(raw.some((v) => v.data === 'Hello world'));
     // Pick by actual candidate text; no fixed ordering assumption.
@@ -84,7 +85,7 @@ try {
         break;
       }
     assert.ok(selected);
-    await selected.getByRole('button', { name: '采用此候选配方' }).click();
+    await selected.getByRole('button', { name: '在处理链中打开此配方' }).click();
     await page.locator('#panel-cyberchef').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#chef-input').inputValue(), 'SGVsbG8gd29ybGQ=');
     await page.locator('#chef-run').click();

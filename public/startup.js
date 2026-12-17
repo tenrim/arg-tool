@@ -6,8 +6,32 @@ const retry = document.getElementById('startup-retry');
 retry.href = location.href;
 
 try {
-  // The small preferences module applies the real stored motion setting while
-  // the heavy app graph loads; no duplicate storage parser or preference keys.
+  // Present the loader before introducing workspace CSS, web fonts or the app graph.
+  if (!document.hidden)
+    await new Promise((resolve) => {
+      const finish = () => {
+        cancelAnimationFrame(frame);
+        document.removeEventListener('visibilitychange', visibility);
+        resolve();
+      };
+      const visibility = () => {
+        if (document.hidden) finish();
+      };
+      document.addEventListener('visibilitychange', visibility);
+      const frame = requestAnimationFrame(() => setTimeout(finish, 0));
+    });
+  const template = document.getElementById('workspace-styles');
+  const styles = Promise.all(
+    [...template.content.querySelectorAll('link[rel=stylesheet]')].map(
+      (link) =>
+        new Promise((resolve, reject) => {
+          link.addEventListener('load', resolve, { once: true });
+          link.addEventListener('error', () => reject(Error('界面样式载入失败')), { once: true });
+        }),
+    ),
+  );
+  document.head.append(template.content);
+  template.remove();
   const application = import('./app.js');
   const initialHash = location.hash;
   const [path, query] = initialHash.slice(1).split('?');
@@ -72,13 +96,10 @@ try {
       );
     })().catch(() => {});
   }
-  const preferences = import('./preferences.js').then((module) => {
-    module.initPreferences();
-    startup.dataset.animate = 'true';
-  });
-  const [app] = await Promise.all([application, preferences]);
-  await app.startupReady;
+  await Promise.all([application.then((app) => app.startupReady), styles]);
   const { prepareInitialPresence, animatePresence } = await import('./ui/index.js');
+  const layout = document.querySelector('.layout[data-startup-inert]');
+  if (layout) layout.dataset.startupVisible = 'true';
   await prepareInitialPresence();
   // A ready document must have its selected real workspace, not just an empty
   // shell or a settled import. Do not wait for unrelated tools or remote services.
@@ -86,6 +107,7 @@ try {
     node.inert = false;
     delete node.dataset.startupInert;
   }
+  if (layout) delete layout.dataset.startupVisible;
   startup.remove();
   const panel = document.querySelector('.panel:not([hidden])');
   if (panel) animatePresence(panel);

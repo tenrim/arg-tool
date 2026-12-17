@@ -265,6 +265,18 @@ export function queryBirds(data, params = {}) {
           (!params.rank || index.get(row, 'Taxon_rank') === params.rank) &&
           matches(row.search, parts),
       );
+  if (!params.recordId && parts.length) {
+    const query = parts.join(' ');
+    const rank = new Map();
+    for (const row of rows) {
+      const name = tokens(index.get(row, 'Scientific_name'));
+      rank.set(
+        row,
+        name.join(' ') === query ? 0 : parts.every((part) => name.includes(part)) ? 1 : 2,
+      );
+    }
+    rows.sort((a, b) => rank.get(a) - rank.get(b));
+  }
   return paginate(rows, params, (row) => birdItem(data, row), {
     facets: index.facets,
     note: `AviList ${data.meta.version} Extended：完整 ${data.meta.recordCount.toLocaleString('zh-CN')} 条分类记录；全部 26 列保留。${data.meta.chineseSupplement ? `IOC 15.2 按完整学名精确补充 ${data.meta.chineseSupplement.matchedSpecies.toLocaleString('zh-CN')} 个种的中文名；未匹配种及目、科、属、亚种保留原名。` : '当前快照未提供中文鸟名，请使用学名或英文名。'}分布说明仍为原文，中文地名仅按 CLDR 的完整英文地名匹配辅助检索，不代表已翻译分布或完成地域鉴定。`,

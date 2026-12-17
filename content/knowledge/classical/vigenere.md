@@ -18,12 +18,19 @@ sources:
     kind: "official-doc"
     locator: "第 2–6 页：维吉尼亚密码定义、加密表与周期分析"
   - id: "cryptomuseum"
-    title: "Vigenère cipher"
-    publisher: "Crypto Museum（密码设备与历史研究）"
-    url: "https://www.cryptomuseum.com/crypto/vigenere.htm"
-    language: "en"
+    title: "Chiffriermaschinen und Entzifferungsgeräte"
+    publisher: "Michael Pröse，Crypto Museum 馆藏"
+    url: "https://www.cryptomuseum.com/people/proese/files/Proese2004.pdf#page=25"
+    language: "de"
     kind: "author-spec"
-    locator: "Bellaso 1553 起源、Blaise de Vigenère 命名沿革与多表替换结构"
+    locator: "第 21 页，关键词和由 26 个字母表组成的方阵"
+  - id: "timeline"
+    title: "CME’s Cryptography Timeline"
+    publisher: "加州大学戴维斯分校计算机科学课程资料"
+    url: "https://nob.cs.ucdavis.edu/classes/ecs155-2005-04/handouts/CME%27s%20Cryptography%20Timeline.pdf#page=4"
+    language: "en"
+    kind: "official-doc"
+    locator: "1553 年条目，Bellaso 的循环密钥与命名沿革"
   - id: "mtu-base"
     title: "The Vigenère Cipher"
     publisher: "密歇根理工大学计算机科学系（C.-K. Shene，NSF 密码可视化教程）"
@@ -53,9 +60,9 @@ sources:
     kind: "implementation"
     locator: "Vigenère Encode / Vigenère Decode：Key 参数定义"
   - id: "source"
-    title: "CyberChef 11.5.0 固定源码 — VigenereEncode.mjs"
+    title: "CyberChef 11.5.0 固定源码 — VigenèreEncode.mjs"
     publisher: "GCHQ CyberChef"
-    url: "https://github.com/gchq/CyberChef/blob/8cd426dd4f40f1423912d5fad91b578a86a65112/src/core/operations/VigenereEncode.mjs"
+    url: "https://github.com/gchq/CyberChef/blob/8cd426dd4f40f1423912d5fad91b578a86a65112/src/core/operations/Vigen%C3%A8reEncode.mjs"
     language: "en"
     kind: "implementation"
     locator: "run()：纯字母密钥校验、大小写保持与非字母跳过逻辑"
@@ -64,7 +71,7 @@ sources:
 ---
 
 ## 介绍
-<!-- sources: pku, cryptomuseum -->
+<!-- sources: pku, cryptomuseum, timeline -->
 
 维吉尼亚密码（Vigenère Cipher）是古典密码学中最具代表性的多表替换密码。它使用一个重复循环的字母关键词，为明文不同位置上的字母分别施加不同的凯撒移位。同一个明文字母在不同位置往往会变成不同的密文字母，因此能打散单一字母频率特征。
 

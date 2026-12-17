@@ -299,13 +299,13 @@ export const CAPABILITY_TOPICS = Object.freeze([
   ]),
   chef('sql-formatting', 'SQL 排版', 'formats', ['SQL Beautify', 'SQL Minify']),
   chef('html-text', 'HTML 文字提取', 'formats', ['HTML To Text', 'Strip HTML tags']),
-  chef('table-data', '表格与文本数据转换', 'formats', [
-    'CSV to JSON',
-    'JSON to CSV',
-    'JSON to YAML',
-    'YAML to JSON',
-    'To Table',
-  ]),
+  chef(
+    'table-data',
+    '表格与文本数据转换',
+    'formats',
+    ['CSV to JSON', 'JSON to CSV', 'JSON to YAML', 'YAML to JSON', 'To Table'],
+    ['CSV 表格分析', 'CSV 筛选', 'CSV 去重'],
+  ),
   chef('structured-binary', '结构化数据编解码', 'formats', [
     'To MessagePack',
     'From MessagePack',

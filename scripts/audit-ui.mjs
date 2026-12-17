@@ -9,7 +9,7 @@ import {
   catalogueViolations,
   uiOwnership,
 } from './ui-policy.mjs';
-import { uiStyleSource } from './ui-style-source.mjs';
+import { uiStyleSource, startupStylePath, startupStyleSource } from './ui-style-source.mjs';
 
 assert.equal(
   await readFile('public/ui/components.css', 'utf8'),
@@ -17,6 +17,11 @@ assert.equal(
   '公共样式产物过期，请运行 npm run build:ui；不能直接修改产物。',
 );
 
+assert.equal(
+  await readFile(startupStylePath, 'utf8'),
+  await startupStyleSource(),
+  '启动样式产物过期，请运行 npm run build:ui。',
+);
 const violations = [];
 let modules = 0;
 let stylesheets = 0;

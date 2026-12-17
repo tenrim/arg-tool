@@ -149,6 +149,12 @@ export function setProjectSources(panel, urls, { roles = {} } = {}) {
   panel.append(footer);
 }
 export function mountProjectSources(main) {
+  const steps = projectSourceSteps(main);
+  while (!steps.next().done) {
+    /* Synchronous callers require the assembled inventory. */
+  }
+}
+export function* projectSourceSteps(main) {
   sourceBindings.get(main)?.();
   const siteFooter = main.querySelector('.main-footer');
   if (siteFooter && !siteFooter.querySelector('[data-ui-runtime-sources]')) {
@@ -184,6 +190,7 @@ export function mountProjectSources(main) {
   // the native image workspace's original StegOnline/AperiSolve/etc. sources.
   for (const panel of main.querySelectorAll('.panel'))
     if (!sourceBaselines.has(panel)) {
+      yield;
       const urls = [],
         roles = {};
       for (const link of panel.querySelectorAll(':scope>.tool-provenance a')) {
@@ -206,6 +213,7 @@ export function mountProjectSources(main) {
     for (const url of spec.urls) panels.get(spec.panel).add(url);
   }
   for (const [id, urls] of panels) {
+    yield;
     const panel = main.querySelector('#panel-' + id);
     if (!panel) continue;
     const baseline = sourceBaselines.get(panel);
@@ -276,6 +284,7 @@ export function mountProjectSources(main) {
   const roles = new Map(),
     annotatedRows = new Set();
   for (const link of main.querySelectorAll('.tool-provenance a')) {
+    yield;
     if (link.hasAttribute('data-project-notice')) continue;
     const row = link.closest('li,p') || link.parentElement,
       project = projectLicense(link.href);
@@ -300,6 +309,7 @@ export function mountProjectSources(main) {
   const grid = main.querySelector('#panel-about .resource-grid');
   grid.replaceChildren();
   for (const project of PROJECT_LICENSES) {
+    yield;
     const card = element('article', undefined, 'resource-card');
     card.dataset.project = project.url;
     card.append(

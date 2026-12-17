@@ -38,12 +38,16 @@ const fixed = /^(?:upstream\/|public\/(?:vendor|fonts|licenses)\/)/;
 const history = /^docs\/(?:archive|history|releases|knowledge-review|completion-20261017)\//;
 const generated = new Set([
   'public/ui/components.css',
+  'public/startup.css',
   'public/knowledge/catalogue.js',
+  'public/knowledge/articles/markdown-overrides.js',
   'public/qalculate/unit-definitions.json',
   'docs/EVENT_CONTRACTS.md',
   'DEPENDENCY_AUDIT.json',
 ]);
 const roots = new Set([
+  'content',
+  'desktop',
   'public',
   'scripts',
   'services',
@@ -139,6 +143,29 @@ for (const path of paths) {
 // Frontend contracts have their own audit. Include server modules here so
 // service-to-service coupling and missing runtime imports cannot escape it.
 const services = await sourceFiles('services');
+// Exact consumers of shared product definitions and the two HTTP service factories.
+// All other imports across service boundaries still require review.
+const serviceContracts = new Map([
+  [
+    'services/bot-tools/catalogue.mjs',
+    [
+      'public/capabilities/registry.js',
+      'public/capabilities/routes.js',
+      'public/chef-tools/schema.js',
+      'public/cyberchef-i18n.js',
+    ],
+  ],
+  ['services/code-runner/index.mjs', ['public/coderunner/server-catalog.js']],
+  ['services/forensics/index.mjs', ['public/forensics/catalog.js']],
+  [
+    'services/forensics/image-survey.mjs',
+    ['public/forensics/catalog.js', 'public/forensics/image-plan.js'],
+  ],
+  [
+    'services/sandbox/start.mjs',
+    ['services/code-runner/index.mjs', 'services/forensics/index.mjs'],
+  ],
+]);
 const graph = await moduleGraph([...(await sourceFiles('public')), ...services]);
 const serviceImports = {};
 for (const file of services) {
@@ -150,7 +177,10 @@ for (const file of services) {
     } catch {
       failures.push(`${file}: 缺失依赖 ${target}`);
     }
-    if (!target.startsWith(file.split('/').slice(0, 2).join('/') + '/'))
+    if (
+      !target.startsWith(file.split('/').slice(0, 2).join('/') + '/') &&
+      !serviceContracts.get(file)?.includes(target)
+    )
       failures.push(`${file}: 服务跨界依赖 ${target}`);
   }
 }

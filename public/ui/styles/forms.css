@@ -12,7 +12,7 @@
   background-size:
     100% 2px,
     3px 100%;
-  opacity: 1;
+  opacity: var(--scanline-opacity, 1);
   z-index: 250;
   pointer-events: none;
 }
@@ -38,8 +38,8 @@
   font: 500 calc(13px * var(--ui-font-scale, 1))/1.8 var(--body);
   cursor: pointer;
   min-height: var(--ui-control-height);
-  border: 1px solid var(--line);
-  border-radius: var(--ui-control-radius);
+  border: var(--edge) solid var(--line);
+  border-radius: var(--button-radius);
   padding: 9px 12px;
   background: transparent;
   color: var(--ink);
@@ -62,9 +62,11 @@
 }
 .site-ui.workbench-app :is([data-ui='button'], [data-ui='icon-button']).primary-button,
 .site-ui.workbench-app :is([data-ui='button'], [data-ui='icon-button'])[data-variant='primary'] {
-  background: var(--accent-strong);
-  color: var(--bg);
-  border-color: var(--accent-strong);
+  background: var(--primary-fill);
+  color: var(--primary-text);
+  border: var(--edge) solid var(--primary-stroke);
+  box-shadow: var(--primary-shadow);
+  border-radius: var(--button-radius);
   font-weight: 600;
   background-image: none;
 }
@@ -79,6 +81,7 @@
     :focus-visible
   ) {
   background: var(--accent);
+  color: var(--bg);
   border-color: var(--accent);
 }
 .site-ui.workbench-app :is([data-ui='button'], [data-ui='icon-button']).secondary-button,
@@ -106,7 +109,7 @@
     .secondary-button,
     .quiet-button
   ) {
-  border-radius: var(--ui-control-radius);
+  border-radius: var(--button-radius);
   font-family: var(--body);
   font-size: calc(13px * var(--ui-font-scale, 1));
   min-height: var(--ui-control-height);
@@ -124,9 +127,10 @@
   ):not(:where([data-ui='search-field'] input)) {
   background: var(--bg-deep);
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: var(--edge) solid var(--line);
   border-radius: var(--ui-control-radius);
-  font: calc(var(--ui-control-text-size, 14px) * var(--ui-font-scale, 1))/1.75 var(--mono);
+  font: calc(var(--ui-control-text-size, 14px) * var(--ui-font-scale, 1))/1.75
+    var(--field-font, var(--control-font));
   padding: var(--ui-input-padding, 9px 11px);
   max-width: 100%;
   min-width: 0;
@@ -164,11 +168,11 @@
   }
 }
 :where([data-ui='textarea'])[readonly] {
-  color: #93d6e3;
+  color: color-mix(in srgb, var(--cyan) 35%, var(--ink));
 }
 :where([data-ui='textarea'])::placeholder,
 :where([data-ui='input'])::placeholder {
-  color: #778297;
+  color: var(--muted);
   opacity: 1;
 }
 .site-ui.workbench-app
@@ -261,7 +265,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  border: 1px solid var(--line);
+  border: var(--edge) solid var(--line);
   border-radius: var(--ui-control-radius);
   padding: 0 12px;
   background: var(--bg-deep);
@@ -450,12 +454,23 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .site-ui.workbench-app [data-ui='card'] {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   min-width: 0;
-  box-shadow: none;
   padding: var(--ui-card-padding);
+}
+.site-ui.workbench-app :is([data-ui='card'], .home-shortcut, .theme-sample) {
+  background: var(--card-frame), var(--card-fill);
+  border: var(--edge) solid var(--line);
+  border-top: var(--card-top);
+  border-left: var(--card-left);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+/* Avoid a new containing block on bare input/output columns inside a conversion. */
+.site-ui.workbench-app
+  :is([data-ui='card'], .home-shortcut, .theme-sample):not(
+    :where(.ui-conversion-panes > *, .home-starter)
+  ) {
+  backdrop-filter: var(--card-filter);
 }
 .site-ui :where([data-ui='disclosure']).surface {
   background: var(--surface);
@@ -533,6 +548,19 @@
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.site-ui.workbench-app .ui-file-drop-notice:not([hidden]) {
+  position: fixed;
+  z-index: 300;
+  inset-inline: 1rem;
+  bottom: 1.5rem;
+  width: fit-content;
+  max-width: calc(100% - 2rem);
+  margin: 0 auto;
+  padding: 0.55rem 1rem;
+  background: var(--surface);
+  border: 1px solid currentColor;
+  pointer-events: none;
 }
 .site-ui.workbench-app [data-ui='file-picker']:has(> [data-ui='button']) {
   display: flex;

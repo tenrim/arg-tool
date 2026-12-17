@@ -6,6 +6,9 @@
   <meta name="description" content="迷雾工具箱：ARG 与 Puzzlehunt 解谜工具，密码编码、中英文查词、纸笔解题、图片隐写、SSTV 与音视频分析。">
   <meta name="theme-color" content="#0a0e17">
   <title>迷雾工具箱</title>
+  <link rel="stylesheet" href="./startup.css" fetchpriority="high">
+  <link rel="stylesheet" href="./ui-theme.css" fetchpriority="high">
+  <link rel="preload" as="script" href="./startup-guard.js" fetchpriority="high">
   <link rel="icon" type="image/x-icon" sizes="16x16 32x32 48x48 64x64 128x128 256x256" href="./branding/20261028-toolbox/favicon.ico">
   <link rel="icon" type="image/svg+xml" sizes="any" href="./branding/20261028-toolbox/logo.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./branding/20261028-toolbox/apple-touch-icon.png">
@@ -17,50 +20,50 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://www.tool.mistarg.cn/branding/20261028-toolbox/share-1200x630.png">
-  <link rel="preload" href="./fonts/noto-serif-sc-ui.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="./fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="./fonts/noto-sans-sc-ui.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="preload" href="./fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./site-shell.css">
-  <link rel="stylesheet" href="./round-one.css">
-  <link rel="stylesheet" href="./round-two.css">
-  <link rel="stylesheet" href="./round-three.css">
-  <link rel="stylesheet" href="./round4/style.css">
-  <link rel="stylesheet" href="./chef-tools.css">
-  <link rel="stylesheet" href="./coderunner/style.css">
-  <link rel="stylesheet" href="./desktop-layout.css">
-  <link rel="stylesheet" href="./workspace.css">
-  <link rel="modulepreload" href="./app.js">
-  <link rel="modulepreload" href="./vendor/ui-runtime/runtime.js">
-<link rel="stylesheet" href="./science/style.css">
-<link rel="stylesheet" href="./reference/style.css">
-<link rel="stylesheet" href="./discovery/style.css">
-<link rel="stylesheet" href="./turing/style.css">
-<link rel="stylesheet" href="./basics/style.css">
-<link rel="stylesheet" href="./hex/editor.css">
-<link rel="stylesheet" href="./it-reference/page.css">
-<link rel="stylesheet" href="./knowledge/page.css">
-<link rel="stylesheet" href="./notebook/page.css">
-<link rel="stylesheet" href="./graphics/page.css">
-<link rel="stylesheet" href="./expansion.css">
-<link rel="stylesheet" href="./vendor/completion/simple-keyboard/build/css/index.css">
-<link rel="stylesheet" href="./completion/style.css">
-<link rel="stylesheet" href="./animation/style.css">
-<link rel="stylesheet" href="./practical/style.css">
-  <link rel="stylesheet" href="./ui/components.css">
+  <template id="workspace-styles">
+    <link rel="preload" href="./fonts/noto-serif-sc-ui.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./fonts/noto-sans-sc-ui.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./fonts/inter-variable.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="./styles.css">
+    <link rel="stylesheet" href="./site-shell.css">
+    <link rel="stylesheet" href="./round-one.css">
+    <link rel="stylesheet" href="./round-two.css">
+    <link rel="stylesheet" href="./round-three.css">
+    <link rel="stylesheet" href="./round4/style.css">
+    <link rel="stylesheet" href="./chef-tools.css">
+    <link rel="stylesheet" href="./coderunner/style.css">
+    <link rel="stylesheet" href="./desktop-layout.css">
+    <link rel="stylesheet" href="./workspace.css">
+    <link rel="stylesheet" href="./science/style.css">
+    <link rel="stylesheet" href="./reference/style.css">
+    <link rel="stylesheet" href="./discovery/style.css">
+    <link rel="stylesheet" href="./turing/style.css">
+    <link rel="stylesheet" href="./basics/style.css">
+    <link rel="stylesheet" href="./hex/editor.css">
+    <link rel="stylesheet" href="./it-reference/page.css">
+    <link rel="stylesheet" href="./knowledge/page.css">
+    <link rel="stylesheet" href="./notebook/page.css">
+    <link rel="stylesheet" href="./graphics/page.css">
+    <link rel="stylesheet" href="./expansion.css">
+    <link rel="stylesheet" href="./vendor/completion/simple-keyboard/build/css/index.css">
+    <link rel="stylesheet" href="./completion/style.css">
+    <link rel="stylesheet" href="./animation/style.css">
+    <link rel="stylesheet" href="./practical/style.css">
+    <link rel="stylesheet" href="./ui/components.css">
+  </template>
 </head>
 <body class="scanlines">
-  <div id="app-startup" role="status" aria-live="polite" aria-busy="true">
+  <div hidden id="app-startup" role="status" aria-live="polite" aria-busy="true">
     <div class="startup-content">
-      <img class="startup-logo" src="./branding/20261028-toolbox/logo.svg" width="64" height="64" alt="">
+      <img class="startup-logo" fetchpriority="high" src="./branding/20261028-toolbox/logo.svg" width="64" height="64" alt="">
       <div class="startup-symbol" aria-hidden="true"><span></span><span></span><span></span></div>
       <p class="startup-brand">迷雾工具箱</p>
       <p id="startup-message">正在准备工具…</p>
       <a id="startup-retry" href="./index.html">重新加载</a>
     </div>
   </div>
-  <noscript><style>#app-startup{display:none}</style>迷雾工具箱在本地浏览器中运行，请启用 JavaScript 使用工具。</noscript>
+  <noscript>迷雾工具箱在本地浏览器中运行，请启用 JavaScript 使用工具。</noscript>
   <script src="./startup-guard.js"></script>
   <script id="startup-entry" type="module" src="./startup.js"></script>
 </body>

@@ -1,4 +1,3 @@
-import { musicClue } from './tonal-model.js';
 import {
   Button,
   Card,
@@ -50,7 +49,9 @@ export function mountTonal(panel) {
   panel.querySelector('.tool-provenance').before(root);
   const recording = resultRecording({ id: 'tonal-native-result', anchor: output, panel }),
     label = secondField.querySelector('.ui-field-label');
+  let revision = 0;
   const clear = () => {
+    revision++;
     recording.clear();
     setTextareaValue(output, '');
     updateStatus(status, '');
@@ -62,9 +63,13 @@ export function mountTonal(panel) {
     second.value = operation.value === 'distance' ? 'G4' : '7';
   };
   first.oninput = second.oninput = clear;
-  run.onclick = () => {
+  run.onclick = async () => {
     clear();
+    const current = revision;
+    updateStatus(status, '正在载入乐理组件…');
     try {
+      const { musicClue } = await import('./tonal-model.js');
+      if (revision !== current) return;
       const text = musicClue(operation.value, first.value, second.value)
         .map((row) => row.join('：'))
         .join('\n');
@@ -72,7 +77,7 @@ export function mountTonal(panel) {
       recording.publish({ text, name: '音程与移调.txt' });
       updateStatus(status, '计算完成', 'success');
     } catch (e) {
-      updateStatus(status, e.message, 'error');
+      if (revision === current) updateStatus(status, e.message, 'error');
     }
   };
   const leave = ({ detail }) => {

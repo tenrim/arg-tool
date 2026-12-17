@@ -291,8 +291,9 @@ export function mountScore(host) {
     });
   midi.onclick = () =>
     void saveCurrent(async (result) => {
+      const version = audioRevision;
       const { Midi } = await import('../vendor/round2/midi.js');
-      if (current !== result) return;
+      if (current !== result || version !== audioRevision) return;
       const file = new Midi();
       file.header.setTempo(result.bpm);
       const track = file.addTrack();
@@ -302,9 +303,11 @@ export function mountScore(host) {
       await saveFile(file.toArray(), '迷雾工具箱_乐谱.mid', 'audio/midi');
     });
   const p = panel(host, id, '五线谱与节奏录入', view.root);
-  draw();
   const leave = ({ detail }) => {
-    if (detail?.name !== id) release();
+    if (detail?.name === id) {
+      play.disabled = !current;
+      draw();
+    } else release();
   };
   document.addEventListener('arg:panelchange', leave);
   onDisconnect(p, () => {

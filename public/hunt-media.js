@@ -143,7 +143,12 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
     id: 'sstv-result',
     anchor: $('sstv-canvas'),
     source: 'image',
-    onLeave: () => stopSstv(),
+    onLeave: (reason) => {
+      if (sstv || reason === 'task-change') {
+        stopSstv();
+        $('sstv-status').textContent = '';
+      }
+    },
   });
   let sstv, stimer;
   function stopSstv() {
@@ -184,6 +189,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       }
       clearTimeout(stimer);
       w.terminate();
+      sstv = null;
       const c = $('sstv-canvas');
       c.width = data.width;
       c.height = data.height;
@@ -198,6 +204,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       $('sstv-status').textContent = `解码完成 · ${data.width} × ${data.height}`;
     };
     w.onerror = () => {
+      if (sstv !== w) return;
       stopSstv();
       $('sstv-status').textContent = 'SSTV 解码失败，请尝试较短的 WAV 文件。';
     };
@@ -218,7 +225,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       stereoWorker?.terminate();
       stereoWorker = null;
     }
-    if (detail.panel === 'audio') {
+    if (detail.panel === 'audio' && detail.reason === 'leave' && sstv) {
       stopSstv();
       $('sstv-status').textContent = '';
     }

@@ -86,7 +86,7 @@ function calculate(id, v) {
       const air = number(v.air, '空气温度（°C）', -30, 50),
         rh = number(v.rh, '相对湿度（%）', 1, 100);
       const gamma = Math.log(rh / 100) + (17.67 * air) / (air + 243.5),
-        dew = (243.5 * gamma) / (17.67 - gamma);
+        dew = rh === 100 ? air : (243.5 * gamma) / (17.67 - gamma);
       const surface =
         v.surface === undefined || String(v.surface).trim() === ''
           ? null

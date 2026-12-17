@@ -9,14 +9,7 @@ import {
   setStatus,
   download,
 } from '../round1/common.js';
-import {
-  coordinate,
-  dms,
-  convertPoint,
-  reversePoint,
-  timeValue,
-  formatTime,
-} from './coordinates-engine.js';
+import { coordinate, dms, timeValue, formatTime } from './coordinate-values.js';
 import { resultRecording } from '../result-recording.js';
 export function initCoordinates() {
   mount(
@@ -34,7 +27,11 @@ export function initCoordinates() {
       ],
     ],
   );
-  const coords = resultRecording({ id: 'coordinates-result', anchor: $('coord-save') }),
+  const coords = resultRecording({
+      id: 'coordinates-result',
+      anchor: $('coord-save'),
+      onLeave: cancelPending,
+    }),
     time = resultRecording({ id: 'time-result', anchor: $('time-save') });
   $('coord-output').readOnly = $('time-output').readOnly = true;
   function display(p) {
@@ -43,23 +40,50 @@ export function initCoordinates() {
     coords.publish({ text: $('coord-output').value, name: '坐标.txt' });
     setStatus('coord-status', '坐标转换完成。');
   }
+  let revision = 0;
+  let loading = false;
+  function cancelPending() {
+    revision++;
+    if (loading) setStatus('coord-status', '');
+    loading = false;
+  }
+  async function loadProjection() {
+    const current = ++revision;
+    loading = true;
+    coords.clear();
+    $('coord-output').value = '';
+    setStatus('coord-status', '正在载入坐标组件…');
+    try {
+      const model = await import('./coordinates-engine.js');
+      return current === revision ? model : null;
+    } catch (error) {
+      if (current === revision) throw error;
+      return null;
+    } finally {
+      if (current === revision) loading = false;
+    }
+  }
   for (const id of ['coord-lat', 'coord-lon', 'coord-code', 'coord-format'])
     $(id).oninput = () => {
+      cancelPending();
       coords.clear();
       $('coord-output').value = '';
       setStatus('coord-status', '');
     };
-  action('coord-run', 'coord-status', () => {
-    coords.clear();
-    $('coord-output').value = '';
+  action('coord-run', 'coord-status', async () => {
+    const model = await loadProjection();
+    if (!model) return;
     display(
-      convertPoint(coordinate($('coord-lat').value, true), coordinate($('coord-lon').value, false)),
+      model.convertPoint(
+        coordinate($('coord-lat').value, true),
+        coordinate($('coord-lon').value, false),
+      ),
     );
   });
-  action('coord-decode', 'coord-status', () => {
-    coords.clear();
-    $('coord-output').value = '';
-    const p = reversePoint($('coord-format').value, $('coord-code').value.trim());
+  action('coord-decode', 'coord-status', async () => {
+    const model = await loadProjection();
+    if (!model) return;
+    const p = model.reversePoint($('coord-format').value, $('coord-code').value.trim());
     $('coord-lat').value = p.lat.toFixed(8);
     $('coord-lon').value = p.lon.toFixed(8);
     display(p);

@@ -120,8 +120,9 @@ function params(id) {
     reference: $('cal-reference').checked,
   };
 }
-export function initScience() {
+export async function initScience(nextSlice) {
   for (const [id, title] of Object.entries(names)) {
+    await nextSlice();
     const panel = mount(
       id,
       title,

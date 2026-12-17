@@ -1,4 +1,4 @@
-import { presetControls, PRESETS_KEY } from './parameter-presets.js';
+import { presetControls } from './parameter-presets.js';
 import { getPreferences } from './preferences.js';
 
 export const TOOL_PARAMETERS_KEY = 'arg.ui.tool-parameters.v1';
@@ -30,7 +30,7 @@ function write(key, value) {
 }
 export function clearToolPreferences() {
   let saved = true;
-  for (const key of [TOOL_PARAMETERS_KEY, SELECTIONS_KEY, PRESETS_KEY])
+  for (const key of [TOOL_PARAMETERS_KEY, SELECTIONS_KEY])
     try {
       localStorage.removeItem(key);
     } catch {
@@ -119,6 +119,12 @@ function parameter(control) {
 export function initToolPreferences() {
   if (installed) return;
   installed = true;
+  const updateAvailability = ({ target }) => {
+    if (active?.panel.contains(target) && !target.closest('[data-parameter-presets]'))
+      presets?.updateAvailability();
+  };
+  document.addEventListener('input', updateAvailability);
+  document.addEventListener('change', updateAvailability);
   document.addEventListener(
     'change',
     (event) => {
@@ -161,7 +167,7 @@ export function activateToolPreferences(panel, entry, operation) {
   const values = read(TOOL_PARAMETERS_KEY)[active.key];
   if (!values || typeof values !== 'object' || Array.isArray(values)) return;
   restored.add(active.key);
-  applyParameters(values);
+  applyParameters(values, { restoringAutomatically: true });
 }
 export function parameterSnapshot() {
   if (!active) return {};
@@ -172,7 +178,7 @@ export function parameterSnapshot() {
       .map((v) => [v.key, v.value]),
   );
 }
-export function applyParameters(values) {
+export function applyParameters(values, { restoringAutomatically = false } = {}) {
   if (!active) return 0;
   const panel = active.panel;
   let applied = 0;
@@ -186,10 +192,13 @@ export function applyParameters(values) {
         return key && !visited.has(key) && Object.hasOwn(values, key);
       });
       if (!control) break;
-      const key = parameter(control).key;
+      const { key, value: current } = parameter(control);
       visited.add(key);
       const value = values[key],
         old = control.value;
+      // Re-entering an already mounted tool must not invalidate a result
+      // by replaying the user's own last change.
+      if (restoringAutomatically && current === value) continue;
       if (control.type === 'checkbox') {
         if (typeof value !== 'boolean') continue;
         control.checked = value;

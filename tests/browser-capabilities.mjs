@@ -277,6 +277,31 @@ async function exportedRecipe(page) {
   return JSON.parse(await readFile(await download.path(), 'utf8'));
 }
 
+// The registry already owns the catalogue at startup. Hold the real worker's
+// first engine import instead, after Fork has opened but before it can install.
+async function openPendingFork(context, page, gate) {
+  const engine = '/vendor/cyberchef/ChefWorker.js';
+  await context.route(
+    '**' + engine,
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const [worker] = await Promise.all([
+    page.waitForEvent('worker', (worker) => worker.url().endsWith('/cyberchef-worker.js')),
+    context.waitForEvent('request', {
+      predicate: (request) => request.url().endsWith(engine),
+      timeout: 12000,
+    }),
+    openCapability(page, 'op:Fork'),
+  ]);
+  assert.notEqual(await page.locator('#cyberchef-stage').getAttribute('data-ready'), 'true');
+  assert.equal(await page.locator('#chef-recipe .chef-step').count(), 0);
+  return worker;
+}
+
 try {
   await serve();
   browser = await chromium.launch({
@@ -1154,32 +1179,20 @@ try {
     },
   );
   await scenario(
-    'a late real recipe catalogue cannot steal navigation or overwrite the next active clue',
+    'a pending real recipe startup cannot steal navigation or overwrite the next active clue',
     async () => {
       const { context, page } = await newPage(1440);
-      let release, entered;
-      const gate = new Promise((resolveGate) => {
-          release = resolveGate;
-        }),
-        requested = new Promise((resolveEntered) => {
-          entered = resolveEntered;
-        });
-      await context.route('**/vendor/cyberchef/catalogue.json', async (route) => {
-        entered();
-        await gate;
-        await route.continue();
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers();
       try {
-        await openCapability(page, 'op:Fork');
-        await requested;
-        await openCapability(page, 'native:ascii');
-        await page.locator('#basics-input').fill('new active clue');
-        release();
-        await page.waitForFunction(
-          () => document.getElementById('cyberchef-stage').dataset.ready === 'true',
-          {},
-          { timeout: 45000 },
-        );
+        const worker = await openPendingFork(context, page, gate);
+        await Promise.all([
+          worker.waitForEvent('close', { timeout: 12000 }),
+          (async () => {
+            await openCapability(page, 'native:ascii');
+            await page.locator('#basics-input').fill('new active clue');
+            release();
+          })(),
+        ]);
         await page.evaluate(
           () =>
             new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -1195,6 +1208,13 @@ try {
           0,
           'abandoned request never installs a late recipe',
         );
+        await openCapability(page, 'native:cyberchef');
+        await page.waitForFunction(
+          () => document.getElementById('cyberchef-stage').dataset.ready === 'true',
+          {},
+          { timeout: 45000 },
+        );
+        assert.deepEqual(await exportedRecipe(page), [], 'reopening cannot resurrect Fork');
       } finally {
         release();
         await context.close();
@@ -1205,21 +1225,9 @@ try {
     'typing and editing a real recipe while its Worker starts preserves the newer user input and steps',
     async () => {
       const { context, page } = await newPage(1440);
-      let release, entered;
-      const gate = new Promise((resolveGate) => {
-          release = resolveGate;
-        }),
-        requested = new Promise((resolveEntered) => {
-          entered = resolveEntered;
-        });
-      await context.route('**/cyberchef-worker.js', async (route) => {
-        entered();
-        await gate;
-        await route.continue();
-      });
+      const { promise: gate, resolve: release } = Promise.withResolvers();
       try {
-        await openCapability(page, 'op:Fork');
-        await requested;
+        await openPendingFork(context, page, gate);
         await page.locator('#chef-input').fill('typed while engine starts');
         await page.locator('#chef-category').selectOption('all');
         await page.locator('#chef-search').fill('To Base64');
@@ -1354,7 +1362,13 @@ try {
             capability('native:ascii').learningIds[0],
             'the shared heading follows the newly selected real article',
           );
+          await page.locator('#workspace-search-input').fill('拨开迷雾');
+          await page
+            .getByRole('dialog', { name: '迷雾已拨开' })
+            .getByRole('button', { name: '留在当前页面' })
+            .click();
           await openCapability(page, 'native:cipher-detect');
+          await page.locator('#analysis-input').waitFor({ state: 'visible' });
           assert.equal(
             await page.locator('#panel-analysis .ct-extension').isVisible(),
             false,

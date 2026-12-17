@@ -237,6 +237,10 @@ try {
     await p.locator('#' + id + '-input').fill('迷雾😀');
     await run(id);
     const encoded = await p.locator('#' + id + '-output').inputValue();
+    await chooseNativeTask(page, 'native:ascii');
+    await open(id);
+    assert.equal(await p.locator('#' + id + '-output').inputValue(), encoded);
+    assert.ok(await p.locator('#' + id + '-record-notebook').isEnabled());
     await choose(p, '方向', 'decode');
     assert.equal(await p.locator('#' + id + '-input').inputValue(), '');
     await p.locator('#' + id + '-input').fill(encoded);

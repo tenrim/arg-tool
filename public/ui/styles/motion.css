@@ -57,7 +57,7 @@
       box-shadow var(--ui-motion-fast);
   }
   .site-ui.workbench-app [data-ui='card']:has(> [data-ui='button']):hover {
-    border-color: rgba(240, 165, 0, 0.4);
+    border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   }
   .site-ui.workbench-app [data-ui='table'] [data-ui='table-row'] {
     transition: background-color var(--ui-motion-fast);

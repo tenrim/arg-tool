@@ -1,5 +1,6 @@
 import { tmpdir } from 'node:os';
 import { appPages } from './browser-host.mjs';
+import { coldStart } from './browser-navigation.mjs';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -39,6 +40,7 @@ try {
             '.js': 'text/javascript',
             '.mjs': 'text/javascript',
             '.css': 'text/css',
+            '.svg': 'image/svg+xml',
             '.json': 'application/json',
             '.woff2': 'font/woff2',
             '.wasm': 'application/wasm',
@@ -76,6 +78,7 @@ try {
       id,
     );
   }
+  await coldStart(page);
   await page.goto('https://arg.test/#chess');
   await page.waitForSelector('#chess-load');
   assert.match(await page.locator('[data-square=e2]').textContent(), /♙\uFE0E/);

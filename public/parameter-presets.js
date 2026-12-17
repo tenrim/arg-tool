@@ -47,6 +47,12 @@ export function presetControls({ snapshot, apply }) {
   });
   const choice = Select({ attrs: { 'aria-label': '已保存的参数预设' } });
   const status = Status();
+  const unavailable = Box({
+    tag: 'p',
+    className: 'help',
+    hidden: true,
+    text: '当前没有可安全保存的参数。操作方向、正文、文件和密钥不写入预设。',
+  });
   const root = Disclosure({
     preference: 'parameterPresets',
     attrs: { 'data-parameter-presets': '' },
@@ -71,7 +77,34 @@ export function presetControls({ snapshot, apply }) {
     if (!value || value.length > 80) throw Error('请填写 1–80 字的预设名称。');
     return value;
   };
+  const save = Button({
+    text: '保存当前参数',
+    on: {
+      click: () =>
+        perform(() => {
+          const values = snapshot(),
+            label = getName(),
+            rows = readPresets();
+          if (!Object.keys(values).length) throw Error('当前没有可安全保存的参数。');
+          if (rows.some((r) => r.key === key && r.name === label))
+            throw Error('已有同名预设，请使用另一个名称。');
+          const id = crypto.randomUUID();
+          writePresets([...rows, { id, key, name: label, values }]);
+          refresh(id);
+          updateStatus(status, '已保存到本机；不包含正文、文件、密码或密钥。', 'success');
+        }),
+    },
+  });
+  function updateAvailability() {
+    if (root.hidden || !root.open) return;
+    const available = Object.keys(snapshot()).length > 0;
+    unavailable.hidden = available;
+    save.disabled = !available;
+    name.disabled = !available && choice.options.length <= 1;
+  }
+  root.addEventListener('toggle', updateAvailability);
   root.append(
+    unavailable,
     Toolbar({
       children: [
         Field({ label: '已有预设', control: choice }),
@@ -106,24 +139,7 @@ export function presetControls({ snapshot, apply }) {
     Toolbar({
       children: [
         Field({ label: '预设名称', control: name }),
-        Button({
-          text: '保存当前参数',
-          on: {
-            click: () =>
-              perform(() => {
-                const values = snapshot(),
-                  label = getName(),
-                  rows = readPresets();
-                if (!Object.keys(values).length) throw Error('当前没有可安全保存的参数。');
-                if (rows.some((r) => r.key === key && r.name === label))
-                  throw Error('已有同名预设，请使用另一个名称。');
-                const id = crypto.randomUUID();
-                writePresets([...rows, { id, key, name: label, values }]);
-                refresh(id);
-                updateStatus(status, '已保存到本机；不包含正文、文件、密码或密钥。', 'success');
-              }),
-          },
-        }),
+        save,
         Button({
           text: '重命名所选预设',
           on: {
@@ -148,6 +164,7 @@ export function presetControls({ snapshot, apply }) {
   );
   return {
     root,
+    updateAvailability,
     activate(panel, namespace, host = panel) {
       key = namespace;
       name.value = '';

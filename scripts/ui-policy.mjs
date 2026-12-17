@@ -1,4 +1,4 @@
-import { UI_STYLE_PARTS } from './ui-style-source.mjs';
+import { UI_STYLE_PARTS, startupStylePath, startupStylePart } from './ui-style-source.mjs';
 // Dependency-free source boundary checks, not a JavaScript parser or sanitizer.
 // Runtime instance, focus, safety and geometry contracts are tested in Chromium.
 const member = (name) => `(?:\\.\\s*${name}\\b|\\[\\s*['\"]${name}['\"]\\s*\\])`;
@@ -16,6 +16,8 @@ export function uiOwnership(path) {
     component: normalized.startsWith('public/ui/'),
     motion: normalized === 'public/ui/motion.js',
     stylesheet:
+      normalized === startupStylePart ||
+      normalized === startupStylePath ||
       normalized === 'public/ui/components.css' ||
       UI_STYLE_PARTS.some((name) => normalized === 'public/ui/styles/' + name + '.css'),
   };

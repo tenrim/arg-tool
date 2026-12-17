@@ -424,8 +424,8 @@ export function createAnalysisSession({
           }
         }
       }
-      if (report.limits.length) report.status = 'limited';
-      else if (report.errors.length) report.status = 'partial';
+      if (report.errors.length) report.status = 'partial';
+      else if (report.limits.length) report.status = 'limited';
     } catch (error) {
       const detail = errorRecord(error);
       report.errors.push(detail);

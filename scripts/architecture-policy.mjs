@@ -2,20 +2,40 @@
 // and matching behavior coverage, not a blanket feature-to-feature exemption.
 export const bridges = [
   [
-    'public/clue-analysis/local-adapters.js',
-    'public/basics/model.js',
-    '波多码识别复用原码组解析器以核对数值范围、进制与分隔符。',
+    'public/clue-analysis/chef-adapter.js',
+    'public/chef-tools/catalog.js',
+    '线索分析读取固定操作名称和参数，使用原有引擎执行。',
   ],
   [
-    'public/clue-analysis/puzzle-worker.js',
-    'public/completion/marine.js',
-    '海事旗组的文字解读直接调用 flagGroups，保留代用旗的分组规则。',
+    'public/clue-analysis/chef-puzzle-adapters.js',
+    'public/chef-tools/catalog.js',
+    '线索分析从固定目录获取允许的解谜操作及原始参数。',
   ],
   [
-    'public/clue-analysis/puzzle-worker.js',
-    'public/character-tables/model.js',
-    '字符观察读取原字符表模型的固定码位、文字系统和数值属性。',
+    'public/feedback/ui.js',
+    'public/deployment.js',
+    '部署者显式配置同源反馈；独立部署回归覆盖本机默认行为。',
   ],
+  [
+    'public/round4/grid-cutter.js',
+    'public/animation/client.js',
+    '网格切图通过可终止的 PNG 解析线程切分原始样本，browser-retained-results 核对透明像素和色彩低位。',
+  ],
+  ...[
+    ['public/file-workbench/page.js', ['pdf', 'panel', 'sheets', 'sheet-selection']],
+    ['public/forensics/page.js', ['pdf']],
+    ['public/video/index.js', ['panel', 'sheets', 'sheet-selection']],
+    ['public/round4/grid-cutter.js', ['panel']],
+    ['public/character-tables/font-inspector.js', ['panel']],
+    ['public/chef-tools/csv-inspector.js', ['panel']],
+    ['public/file-workbench/folder.js', ['panel']],
+  ].flatMap(([owner, modules]) =>
+    modules.map((name) => [
+      owner,
+      'public/material-tools/' + name + '.js',
+      '原面板持有输入，共用本地材料分析、定位与导出；browser-material-tools 实测。',
+    ]),
+  ),
   [
     'public/forensics/local-image-checks.js',
     'public/animation/client.js',
@@ -30,21 +50,6 @@ export const bridges = [
     'public/forensics/local-image-worker.js',
     'public/barcode-reader.js',
     '综合分析与原条码工作台使用同一固定 ZXing 读取入口；真实条码图片回归。',
-  ],
-  [
-    'public/clue-analysis/chef-adapter.js',
-    'public/chef-tools/catalog.js',
-    '线索分析读取固定操作名称和参数，使用原有引擎执行。',
-  ],
-  [
-    'public/clue-analysis/chef-puzzle-adapters.js',
-    'public/chef-tools/catalog.js',
-    '线索分析从固定目录获取允许的解谜操作及原始参数。',
-  ],
-  [
-    'public/feedback/ui.js',
-    'public/deployment.js',
-    '部署者显式配置同源反馈；独立部署回归覆盖本机默认行为。',
   ],
   [
     'public/ui/image-input-preview.js',
@@ -186,6 +191,21 @@ export const bridges = [
     'public/clue-analysis/local-adapters.js',
     'public/completion/job.js',
     '复用原可终止的拼读字母 Worker，保留其结果与取消所有权；browser-clue-analysis 实测。',
+  ],
+  [
+    'public/clue-analysis/local-adapters.js',
+    'public/basics/model.js',
+    '波多码识别复用原码组解析器以核对数值范围、进制与分隔符。',
+  ],
+  [
+    'public/clue-analysis/puzzle-worker.js',
+    'public/completion/marine.js',
+    '海事旗组的文字解读直接调用 flagGroups，保留代用旗的分组规则。',
+  ],
+  [
+    'public/clue-analysis/puzzle-worker.js',
+    'public/character-tables/model.js',
+    '字符观察读取原字符表模型的固定码位、文字系统和数值属性。',
   ],
   [
     'public/clue-analysis/local-adapters.js',
@@ -738,8 +758,8 @@ export const bridges = [
   ['public/reference/index.js', 'public/discovery/bridge.js', 'Validated detail object handoff'],
   [
     'public/reference/index.js',
-    'public/discovery/reference-core.js',
-    'Catalogue object normalization',
+    'public/discovery/sky-types.js',
+    'Sky type labels shared by the filter and local query model',
   ],
   [
     'public/reference/index.js',
@@ -764,6 +784,16 @@ export const bridges = [
   ],
 ];
 bridges.push(
+  ...['chef-adapter', 'chef-puzzle-adapters'].map((module) => [
+    'public/clue-analysis/' + module + '.js',
+    'public/chef-tools/catalog.js',
+    'Text puzzle adapters read the pinned operation catalogue and reuse its loader; clue-analysis tests cover registered operations',
+  ]),
+  [
+    'public/function-plot/index.js',
+    'public/runtime-profile.js',
+    'The Desmos frame selects its desktop or website entry from the shared runtime identity',
+  ],
   [
     'public/practical/geometry-view.js',
     'public/qalculate/client.js',
@@ -771,7 +801,7 @@ bridges.push(
   ],
   [
     'public/practical/distance-view.js',
-    'public/round2/coordinates-engine.js',
+    'public/round2/coordinate-values.js',
     'Dedicated distance form reuses the sole geographic parser and spherical distance/bearing owner; practical unit and browser tests cover it',
   ],
   [
@@ -797,11 +827,11 @@ const shared = new Set([
   'public/capabilities/input-session.js',
   'public/capabilities/task-lifecycle.js',
 ]);
-// These helpers transfer an unused or completed worker to its actual controller.
 const sharedRoot = new Set([
+  'public/runtime-profile.js',
+  // Common Worker ownership and reuse, exercised by browser-worker-reuse and browser-page-preparation.
   'public/prepared-worker.js',
   'public/idle-worker.js',
-  'public/runtime-profile.js',
   'public/navigation.js',
   'public/tool-search.js',
   'public/cyberchef-i18n.js',

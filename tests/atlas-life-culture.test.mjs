@@ -12,6 +12,15 @@ const birds = json('public/vendor/atlas-life-culture/birds.json');
 const birdMetadata = json('public/vendor/atlas-life-culture/birds-metadata.json');
 const music = json('public/vendor/atlas-life-culture/music.json');
 const originalMusic = json('upstream/atlas-life-culture/openopus-dump.json');
+test('鸟类完整学名和独立词优先，保留子串命中并在分页前排序', () => {
+  const result = queryBirds(birds, { query: 'Corvus corax', pageSize: 1 });
+  assert.equal(result.total, 25);
+  assert.equal(result.items[0].raw.Scientific_name, 'Corvus corax');
+  const all = queryBirds(birds, { query: 'CORVUS   Corax', pageSize: 100 }).items;
+  assert.equal(all[0].id, result.items[0].id);
+  assert.match(all[1].raw.Scientific_name, /^Corvus corax /);
+  assert.ok(all.some((item) => item.raw.Scientific_name === 'Lycocorax'));
+});
 test('player record projections keep technical fields and attribution in complete original records', () => {
   const bird = queryBirds(birds, { query: 'Struthio molybdophanes' }).items[0];
   assert.equal(bird.presentation.primary.find(([label]) => label === '中文名')[1], '灰颈鸵鸟');

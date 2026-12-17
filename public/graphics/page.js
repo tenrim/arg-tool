@@ -291,13 +291,17 @@ export function mountGraphics(main, { navigate, notebook, current }) {
     return state.doc;
   }
   function flushState(state) {
-    const work = (state.saving || Promise.resolve()).catch(() => {}).then(() => saveState(state));
+    const work = (state.saving || Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        while (state.dirty && noteRef(state)) await saveState(state);
+      });
     state.saving = work;
     return work;
   }
   async function saveState(state) {
     clearTimeout(state.timer);
-    if (!state.dirty || !noteRef(state)) return;
+
     const revision = state.revision,
       doc = capture(state),
       frozen = decodeDrawing({ mime: DRAWING_MIME, bytes: encodeDrawing(doc) }),
@@ -316,9 +320,6 @@ export function mountGraphics(main, { navigate, notebook, current }) {
         state.retry.hidden = true;
         state.reload.hidden = true;
         updateStatus(state.status, '已保存到笔记本', 'success');
-      } else {
-        clearTimeout(state.timer);
-        state.timer = setTimeout(() => run(() => flushState(state)), 650);
       }
     }
   }
@@ -544,9 +545,12 @@ export function mountGraphics(main, { navigate, notebook, current }) {
     return state.loading;
   }
   async function open(noteId, assetId, { fresh = false } = {}) {
-    await flush();
-    const note = await notebook.read(noteId),
-      asset = note?.assets.find((a) => a.id === assetId);
+    let note;
+    do {
+      await flush();
+      note = await notebook.read(noteId);
+    } while ([...states.values()].some((state) => state.dirty));
+    const asset = note?.assets.find((a) => a.id === assetId);
     if (!asset) throw Error('图稿已被删除，请重新选择。');
     const doc = decodeDrawing(asset),
       state = states.get(doc.kind);

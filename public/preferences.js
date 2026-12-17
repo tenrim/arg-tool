@@ -2,11 +2,114 @@ import { toolPages } from './navigation.js';
 
 export const PREFERENCES_KEY = 'arg.ui.preferences.v1';
 export const FAVORITES_KEY = 'arg.ui.favorites.v1';
+export const THEMES = Object.freeze({
+  chronicle: '迷雾',
+  tide: '沧澜',
+  pine: '松笺',
+  iris: '星云',
+  rose: '绯页',
+  cobalt: '蓝图',
+});
+export const COLOR_MODES = Object.freeze({ dark: '深色', light: '浅色', system: '跟随系统' });
+export const STYLE_OPTIONS = {
+  font: ['界面字体', { serif: '宋体', sans: '黑体', mono: '等宽' }],
+  corners: ['圆角', { square: '直角', soft: '小圆角', round: '大圆角' }],
+  borders: ['边框', { subtle: '柔和', normal: '标准', clear: '清晰' }],
+  depth: ['卡片阴影', { flat: '无', low: '轻微', raised: '浮起' }],
+  buttons: ['主按钮', { solid: '实色', tint: '浅填充', outline: '描边' }],
+  backdrop: ['页面背景', { plain: '纯色', glow: '柔光', dots: '点阵', grid: '网格' }],
+};
+const presets = {
+  chronicle: {
+    font: 'serif',
+    corners: 'square',
+    borders: 'normal',
+    depth: 'flat',
+    buttons: 'solid',
+    backdrop: 'plain',
+  },
+  tide: {
+    font: 'sans',
+    corners: 'round',
+    borders: 'subtle',
+    depth: 'raised',
+    buttons: 'solid',
+    backdrop: 'glow',
+  },
+  pine: {
+    font: 'serif',
+    corners: 'soft',
+    borders: 'normal',
+    depth: 'low',
+    buttons: 'tint',
+    backdrop: 'dots',
+  },
+  iris: {
+    font: 'sans',
+    corners: 'soft',
+    borders: 'clear',
+    depth: 'raised',
+    buttons: 'outline',
+    backdrop: 'glow',
+  },
+  rose: {
+    font: 'serif',
+    corners: 'round',
+    borders: 'subtle',
+    depth: 'low',
+    buttons: 'solid',
+    backdrop: 'plain',
+  },
+  cobalt: {
+    font: 'mono',
+    corners: 'square',
+    borders: 'clear',
+    depth: 'flat',
+    buttons: 'outline',
+    backdrop: 'grid',
+  },
+};
+export function themeStyle({ theme, themeStyles }) {
+  return { ...presets[theme], ...themeStyles[theme] };
+}
+
+// Backups carry only explicit deviations from a preset. Never accept CSS as input.
+function validateThemeStyles(value, strict) {
+  const result = {};
+  const isRecord = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  const reject = () => {
+    if (strict) throw Error('主题样式选项无效。');
+  };
+  if (!isRecord(value)) reject();
+  else
+    for (const [theme, styles] of Object.entries(value)) {
+      if (!Object.hasOwn(THEMES, theme) || !isRecord(styles)) {
+        reject();
+        continue;
+      }
+      const patch = {};
+      for (const [key, option] of Object.entries(styles)) {
+        if (
+          !Object.hasOwn(STYLE_OPTIONS, key) ||
+          typeof option !== 'string' ||
+          !Object.hasOwn(STYLE_OPTIONS[key][1], option)
+        )
+          reject();
+        else if (option !== presets[theme][key]) patch[key] = option;
+      }
+      if (Object.keys(patch).length) result[theme] = Object.freeze(patch);
+    }
+  return Object.freeze(result);
+}
 const LAST_KEY = 'arg.ui.last-tool.v1',
   validTools = new Set(toolPages.map((p) => p.route));
 export const DEFAULT_PREFERENCES = Object.freeze({
+  theme: 'chronicle',
+  colorMode: 'dark',
+  themeStyles: Object.freeze({}),
   motion: 'system',
   scanlines: true,
+  tideScanlines: false,
   textSize: 'standard',
   density: 'compact',
   startPage: 'home',
@@ -28,6 +131,8 @@ export const DEFAULT_PREFERENCES = Object.freeze({
   searchKnowledge: false,
 });
 const choices = {
+  theme: Object.keys(THEMES),
+  colorMode: Object.keys(COLOR_MODES),
   motion: ['system', 'reduce'],
   textSize: ['standard', 'large'],
   density: ['compact', 'comfortable'],
@@ -90,6 +195,10 @@ export function validatePreferences(value, { strict = false } = {}) {
     throw Error('设置包含无法识别的选项。');
   for (const key of Object.keys(DEFAULT_PREFERENCES)) {
     if (!Object.hasOwn(value, key)) continue;
+    if (key === 'themeStyles') {
+      result.themeStyles = validateThemeStyles(value[key], strict);
+      continue;
+    }
     const valid =
       key === 'startPage'
         ? ['home', 'last'].includes(value[key]) || validTarget(value[key])
@@ -117,13 +226,32 @@ export function getPreferences() {
   }
   return { ...preferences };
 }
+let lightScheme;
+export function applyThemeStyle(root, p) {
+  root.dataset.uiScanlines = String(p[scanlinePreference(p.theme)]);
+  for (const [key, option] of Object.entries(themeStyle(p))) {
+    root.dataset['ui' + key[0].toUpperCase() + key.slice(1)] = option;
+  }
+}
+export function scanlinePreference(theme) {
+  return theme === 'tide' ? 'tideScanlines' : 'scanlines';
+}
+function applyAppearance(p, root) {
+  applyThemeStyle(root, p);
+  const mode = p.colorMode === 'system' ? (lightScheme?.matches ? 'light' : 'dark') : p.colorMode;
+  if (root.dataset.uiMode === mode && root.dataset.uiTheme === p.theme) return;
+  root.dataset.uiTheme = p.theme;
+  root.dataset.uiMode = mode;
+  const meta = document.querySelector?.('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue('--bg').trim() || meta.content;
+}
 function apply() {
   const p = getPreferences(),
     root = document.documentElement;
+  applyAppearance(p, root);
   root.dataset.uiMotion = p.motion;
   root.dataset.uiText = p.textSize;
   root.dataset.uiDensity = p.density;
-  root.dataset.uiScanlines = String(p.scanlines);
   root.dataset.uiRunShortcut = String(p.runShortcut);
   root.dataset.uiAdvancedParameters = String(p.showAdvancedParameters);
   root.dataset.uiParameterPresets = String(p.showParameterPresets);
@@ -262,6 +390,10 @@ export function importPreferences(text) {
 export function initPreferences() {
   if (installed) return;
   installed = true;
+  lightScheme = window.matchMedia?.('(prefers-color-scheme: light)');
+  lightScheme?.addEventListener?.('change', () => {
+    if (getPreferences().colorMode === 'system') apply();
+  });
   apply();
   window.addEventListener('storage', (event) => {
     if (event.key === PREFERENCES_KEY || event.key === null) {

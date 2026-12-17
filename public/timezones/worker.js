@@ -33,6 +33,7 @@ onmessage = async ({ data }) => {
         id: data.id,
         result: {
           ...core.searchZones(index, data.query, data.page),
+          localeVersion: core.CLDR_VERSION,
           version: index.version,
           zoneCount: index.zoneCount,
         },

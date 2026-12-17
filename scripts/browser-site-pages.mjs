@@ -422,13 +422,13 @@ try {
     const versions = page.locator('#about-versions'),
       versionSummary = versions.locator(':scope>summary'),
       currentVersion = versions.locator(`[data-current-version="${APP_VERSION}"]`);
-    assert.equal(APP_VERSION, 'V2.3.5');
+    assert.equal(APP_VERSION, 'V2.5');
     assert.equal(await versions.getAttribute('open'), null, 'Version history starts collapsed');
     assert.equal(await versionSummary.textContent(), `版本更新 · ${APP_VERSION}`);
     assert.equal(await currentVersion.isVisible(), false);
     await versionSummary.click();
     await currentVersion.waitFor({ state: 'visible' });
-    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · 文本线索分析提速`);
+    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · 六套外观主题与工具修正`);
     assert.equal(
       await versions.locator('[data-release-version="V1.0"]').count(),
       1,
@@ -448,8 +448,39 @@ try {
     assert.equal(await previousRelease.count(), 1, 'V1.2 保留为历史记录');
     assert.equal(await previousRelease.getAttribute('open'), null);
     const currentChanges = await versions.locator(':scope>ul').textContent();
-    for (const feature of ['候选', '完整词库', '12.59 秒'])
+    for (const feature of [
+      '迷雾、沧澜、松笺、星云、绯页和蓝图',
+      '卡片阴影',
+      '预设',
+      'Base92',
+      'CRC-32',
+      '角秒',
+      '透明像素',
+      '完整学名',
+    ])
       assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+    const v24Changes = await versions.locator('[data-release-version="V2.4"]').textContent();
+    assert.match(v24Changes, /文件拖入与解谜素材整理/);
+    for (const feature of [
+      '拖进首页',
+      '文件模式',
+      'PDF 提取',
+      'PDF 逐页比对',
+      '文件夹去重与批量改名',
+      '图片与视频联系表',
+      'SVG 结构查看',
+      'CSV 表格分析',
+      '自定义字体与字形',
+      '图片网格切片',
+    ])
+      assert.ok(v24Changes.includes(feature), feature + ' 保留在 V2.4 历史记录');
+    assert.match(
+      await versions.locator('[data-release-version="V2.3.6"]').textContent(),
+      /启动动画流畅度优化/,
+    );
+    const v235Changes = await versions.locator('[data-release-version="V2.3.5"]').textContent();
+    for (const feature of ['目录', '候选', '完整词库', '12.59 秒'])
+      assert.ok(v235Changes.includes(feature), feature + ' 保留在 V2.3.5 历史记录');
     assert.equal(await versions.locator('[data-release-version="V2.3"]').count(), 1);
     const v21Changes = await versions.locator('[data-release-version="V2.1"]').textContent();
     for (const feature of ['高级参数', '参数预设', 'Unicode', '汉字', 'COD', 'SIMBAD', 'VizieR'])

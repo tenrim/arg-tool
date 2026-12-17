@@ -6,6 +6,7 @@ import {
   Disclosure,
   Field,
   FilePicker,
+  Icon,
   Input,
   Option,
   Select,
@@ -16,6 +17,12 @@ import {
   updateStatus,
 } from './ui/index.js';
 import {
+  THEMES,
+  COLOR_MODES,
+  STYLE_OPTIONS,
+  themeStyle,
+  applyThemeStyle,
+  scanlinePreference,
   getPreferences,
   setPreferences,
   resetPreferences,
@@ -60,7 +67,13 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
         variant: 'setting-toggle',
         appearance: 'custom',
         attrs: { role: 'switch', 'aria-checked': String(value), 'aria-label': label },
-        on: { click: () => change(key, !getPreferences()[key]) },
+        on: {
+          click: () => {
+            const preferences = getPreferences();
+            const setting = key === 'scanlines' ? scanlinePreference(preferences.theme) : key;
+            change(setting, !preferences[setting]);
+          },
+        },
       });
     } else if (key === 'masterVolume') {
       control = Input({
@@ -91,6 +104,92 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
       control,
     });
   }
+  const appearanceButtons = new Map();
+  const previewDescriptions = {
+    chronicle: '档案终端',
+    tide: '海洋玻璃',
+    pine: '博物手账',
+    iris: '霓虹星云',
+    rose: '策展画册',
+    cobalt: '工程制图',
+  };
+  function preview(value) {
+    return Box({
+      tag: 'span',
+      className: 'theme-preview',
+      attrs: { 'data-ui-theme': value, 'aria-hidden': 'true' },
+      children: [
+        Box({
+          tag: 'span',
+          className: 'theme-sample',
+          children: [
+            Box({ tag: 'span', text: 'Aa' }),
+            Box({ tag: 'span', className: 'sample-lines' }),
+            Box({ tag: 'span', className: 'sample-action' }),
+          ],
+        }),
+      ],
+    });
+  }
+  function choices(key, label, options) {
+    const buttons = Object.entries(options).map(([value, text]) =>
+      Button({
+        id: 'setting-' + key + '-' + value,
+        variant: 'choice',
+        appearance: 'custom',
+        attrs: { value, 'aria-label': text, 'aria-description': previewDescriptions[value] },
+        children: [
+          key === 'theme' ? preview(value) : Icon(value),
+          Box({ tag: 'span', text }),
+          key === 'theme' && Box({ tag: 'small', text: previewDescriptions[value] }),
+        ],
+        on: { click: () => change(key, value) },
+      }),
+    );
+    appearanceButtons.set(key, buttons);
+    return Box({
+      className: 'settings-' + key,
+      attrs: { role: 'group', 'aria-label': label },
+      children: buttons,
+    });
+  }
+  const styleControls = new Map();
+  function customize(patch) {
+    const { theme, themeStyles } = getPreferences();
+    change('themeStyles', {
+      ...themeStyles,
+      [theme]: patch ? { ...themeStyles[theme], ...patch } : {},
+    });
+  }
+  const styleHeading = Box({ tag: 'h3' });
+  const resetStyle = Button({
+    id: 'setting-reset-style',
+    text: '恢复本主题样式',
+    variant: 'quiet',
+    on: { click: () => customize(null) },
+  });
+  const styleFields = Box({
+    className: 'settings-style-fields',
+    children: Object.entries(STYLE_OPTIONS).map(([key, [label, options]]) => {
+      const control = Select({
+        id: 'setting-style-' + key,
+        children: Object.entries(options).map(([value, text]) => Option(text, value)),
+        on: { change: (event) => customize({ [key]: event.target.value }) },
+      });
+      styleControls.set(key, control);
+      return Field({ tag: 'label', label, control });
+    }),
+  });
+  const appearance = Card({
+    className: 'surface settings-appearance',
+    children: [
+      Box({ tag: 'h2', text: '外观主题' }),
+      choices('colorMode', '明暗模式', COLOR_MODES),
+      choices('theme', '主题配色', THEMES),
+      Box({ className: 'settings-style-heading', children: [styleHeading, resetStyle] }),
+      styleFields,
+    ],
+  });
   const display = Card({
     title: '显示与编辑',
     children: [
@@ -196,7 +295,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
         ['system', '跟随系统'],
         ['reduce', '减少动态效果'],
       ]),
-      row('scanlines', '扫描线纹理', '使用 ARG 编年史的完整扫描线与 RGB 细纹。'),
+      row('scanlines', '扫描线纹理', '显示横向扫描线与 RGB 细纹。沧澜单独记忆此开关，默认关闭。'),
     ],
   });
   const usage = Box({ id: 'settings-storage', attrs: { 'aria-live': 'polite' } });
@@ -255,7 +354,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
       Box({
         tag: 'p',
         className: 'help',
-        text: '笔记备份包含正文、附件、脑图、白板和回收站。下方设置备份仅包含使用偏好与收藏，不包含工具参数、输入或笔记。',
+        text: '笔记备份包含正文、附件、脑图、白板和回收站。下方设置备份仅包含使用偏好与收藏，不包含工具参数、手动预设、输入或笔记。',
       }),
       Toolbar({
         children: [
@@ -271,7 +370,10 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
       Disclosure({
         children: [
           Box({ tag: 'summary', text: '重置与清理' }),
-          Box({ tag: 'p', text: '仅清理所选项目；需要保留时请先备份。' }),
+          Box({
+            tag: 'p',
+            text: '清除已记住的工具参数只删除自动记忆的参数与方向。手动保存的预设会保留，可在对应工具内逐项删除。',
+          }),
           Toolbar({
             children: [
               Button({
@@ -388,9 +490,23 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
       Option('上次使用的工具', 'last'),
       ...entries.map((e) => Option(e.title, e.route)),
     );
+    for (const [key, buttons] of appearanceButtons) {
+      for (const button of buttons)
+        button.setAttribute('aria-pressed', String(button.value === p[key]));
+    }
+    for (const button of appearanceButtons.get('theme')) {
+      applyThemeStyle(button.querySelector('.theme-preview'), { ...p, theme: button.value });
+    }
+    styleHeading.textContent = THEMES[p.theme] + ' · 样式';
+    resetStyle.disabled = !p.themeStyles[p.theme];
+    const styles = themeStyle(p);
+    for (const [key, control] of styleControls) control.value = styles[key];
     for (const [key, control] of controls) {
       if (control.getAttribute('role') === 'switch')
-        control.setAttribute('aria-checked', String(p[key]));
+        control.setAttribute(
+          'aria-checked',
+          String(p[key === 'scanlines' ? scanlinePreference(p.theme) : key]),
+        );
       else control.value = String(p[key]);
     }
     controls.get('recentLimit').disabled = !p.recordRecent;
@@ -419,7 +535,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
     );
   sync();
   panel.append(
-    Box({ className: 'settings-columns', children: [display, habits, sound, data] }),
+    Box({ className: 'settings-columns', children: [appearance, display, habits, sound, data] }),
     status,
   );
   return panel;

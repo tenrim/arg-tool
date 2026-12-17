@@ -59,5 +59,14 @@ export function createPreferenceTargets(registry) {
   const options = registry.entries
     .filter((entry) => entry.listed !== false && entry.category !== 'knowledge')
     .map((entry) => target(resolveCapability(registry, entry.id)));
-  return { resolve, options, limit: registry.entries.length + legacy.size };
+  // Favorites on different panels repeatedly request these same public routes.
+  // Cache only catalogue-owned identities, scoped to this registry (including lock state).
+  const known = new Map(options.map((option) => [option.route, option]));
+  function resolveKnown(value) {
+    if (known.has(value)) return { ...known.get(value) };
+    const item = resolve(value);
+    if (item && legacy.has(value)) known.set(value, item);
+    return item;
+  }
+  return { resolve: resolveKnown, options, limit: registry.entries.length + legacy.size };
 }

@@ -1,3 +1,12 @@
+// Fault-injection tests must attach their probes before the first worker
+// or resource request. Use the product's data-saving path in these contexts.
+export function coldStart(page) {
+  return page.addInitScript(() => {
+    if (navigator.connection)
+      Object.defineProperty(navigator.connection, 'saveData', { value: true });
+  });
+}
+
 // Algorithm suites select real registered tasks through the production route
 // event; discovery suites additionally exercise the visible search/sidebar.
 export async function chooseOperation(page, op) {

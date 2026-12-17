@@ -4,7 +4,7 @@ import { onDisconnect, setState, setTextareaValue, updateStatus } from '../ui/in
 import { copy, download } from '../round1/common.js';
 import { acquireCyberChef, releaseCyberChef } from '../cyberchef-client.js';
 import { getCatalogue } from '../chef-tools/catalog.js';
-import { foundationRecipe, foundationInput } from './foundation.js';
+import { foundationRecipe, foundationInput, foundationOutput } from './foundation.js';
 import { localizedError } from '../cyberchef-i18n.js';
 import { normalizeInputSource } from '../capabilities/input-session.js';
 import { resultRecording } from '../result-recording.js';
@@ -24,7 +24,13 @@ export function conversionSession(view, { id, options, draw }) {
   // separately from that display projection until the user actually edits it.
   let inputSnapshot = null,
     adopting = false;
-  const recording = resultRecording({ id: id + '-result', anchor: view.use });
+  const recording = resultRecording({
+    id: id + '-result',
+    anchor: view.use,
+    onLeave: (reason) => {
+      if (busy || reason === 'task-change') invalidate();
+    },
+  });
   const getInput = () =>
     inputSnapshot?.display === view.input.value ? inputSnapshot.text : view.input.value;
   function sync() {
@@ -73,10 +79,11 @@ export function conversionSession(view, { id, options, draw }) {
         client = acquireCyberChef((text) => {
           if (version === revision) updateStatus(view.status, text);
         });
-        const cooked = await client.bake(foundationInput(text, config), recipe, {
+        const input = foundationInput(text, config);
+        const cooked = await client.bake(input, recipe, {
           structured: true,
         });
-        response = { output: new TextDecoder('utf-8', { fatal: true }).decode(cooked.bytes) };
+        response = { output: foundationOutput(cooked, recipe, input) };
       } else {
         response = await new Promise((resolve, reject) => {
           pending = { resolve, reject };
@@ -112,6 +119,7 @@ export function conversionSession(view, { id, options, draw }) {
       captureFailure(error);
       if (version === revision) {
         result = null;
+        recording.clear();
         view.details.replaceChildren();
         setTextareaValue(view.output, '', { feedback: false });
         updateStatus(view.status, localizedError(error.message), 'error');
@@ -134,8 +142,11 @@ export function conversionSession(view, { id, options, draw }) {
   });
   // Invalidate before a page's dependent-preview listener, so live validation
   // and graphics updates cannot be erased by a later bubbling reset.
-  view.parameters.addEventListener('input', () => invalidate(), { capture: true });
-  view.parameters.addEventListener('change', () => invalidate(), { capture: true });
+  const parametersChanged = ({ detail }) => {
+    if (detail?.uiSource !== 'navigation' || !detail.unchanged) invalidate();
+  };
+  view.parameters.addEventListener('input', parametersChanged, { capture: true });
+  view.parameters.addEventListener('change', parametersChanged, { capture: true });
   // Programmatic edits use the same input contract as typing so dependent
   // previews, parsers and result invalidation cannot diverge.
   const adopt = (text) => {
@@ -165,10 +176,6 @@ export function conversionSession(view, { id, options, draw }) {
   view.save.onclick = () => {
     if (result) download(result.output, id + '-结果.txt');
   };
-  const leave = ({ detail }) => {
-    if (detail.name !== id) invalidate();
-  };
-  document.addEventListener('arg:panelchange', leave);
   const adoptInput = (value) => {
     const input = normalizeInputSource(value);
     if (input?.kind !== 'text' || input.source !== 'text') return false;
@@ -187,7 +194,6 @@ export function conversionSession(view, { id, options, draw }) {
   sessions.set(id, api);
   onDisconnect(view.root, () => {
     invalidate();
-    document.removeEventListener('arg:panelchange', leave);
     if (sessions.get(id) === api) sessions.delete(id);
   });
   sync();

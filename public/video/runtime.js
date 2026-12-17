@@ -1,4 +1,4 @@
-import { planMedia, MEDIA_TYPES, mediaSummary } from './commands.js';
+import { planMedia, MEDIA_TYPES, mediaSummary, frameTimestamps } from './commands.js';
 import { MULTI_MODES, detectionReport } from './editing.js';
 let coreBytes;
 let preparation;
@@ -263,7 +263,8 @@ export function mediaJob() {
           }),
         );
       }
-      return { files: output, logs, summary, commands };
+      const times = options.mode === 'frames' ? frameTimestamps(logs, output.length) : undefined;
+      return { files: output, logs, summary, commands, times };
     } catch (error) {
       if (disposed) throw new DOMException('已停止', 'AbortError');
       const failure = error instanceof Error ? error : Error(String(error));

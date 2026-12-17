@@ -65,7 +65,9 @@ export class CyberChefClient {
         this.resolveReady();
       } else if (message.action === 'bootstrapError' || message.action === 'resourceError')
         this.fail(new Error(data.message));
-      else if (message.action === 'bakeComplete') {
+      else if (message.action === 'preparePlist') {
+        if (this.pending) this.preparePlist(data, this.pending);
+      } else if (message.action === 'bakeComplete') {
         if (!this.pending) return;
         if (data.error) this.rejectBake(new Error(data.error.displayStr || String(data.error)));
         // Upstream OperationError/DishError stop early but keep error=false.
@@ -153,6 +155,22 @@ export class CyberChefClient {
     // bitmap font pages. Passing https:// here gets reduced to https:/ by Jimp.
     this.worker.postMessage({ action: 'docURL', data: ROOT.pathname.replace(/\/$/, '') });
   }
+  async preparePlist({ input, port }, pending) {
+    const controller = new AbortController();
+    pending.plist = controller;
+    try {
+      const { preparePlist } = await import('./clue-analysis/binary-plist.js');
+      if (this.pending !== pending) return;
+      const value = await preparePlist(new Uint8Array(input), controller.signal);
+      if (this.pending === pending) port.postMessage(value);
+    } catch (error) {
+      if (this.pending === pending)
+        port.postMessage({ error: error.message || '属性列表解析失败。' });
+    } finally {
+      port.close();
+      delete pending.plist;
+    }
+  }
   async bake(input, recipeConfig, { structured = false, attemptHighlight = false } = {}) {
     const size =
       typeof input === 'string' ? new TextEncoder().encode(input).length : input?.byteLength;
@@ -183,6 +201,7 @@ export class CyberChefClient {
   rejectBake(error) {
     clearTimeout(this.timer);
     const pending = this.pending;
+    pending?.plist?.abort();
     this.pending = null;
     this.response = null;
     this.worker.postMessage({ action: 'clearSession' });
@@ -204,6 +223,7 @@ export class CyberChefClient {
     this.closed = true;
     this.worker.terminate();
     this.rejectReady(error);
+    this.pending?.plist?.abort();
     this.pending?.reject(error);
     this.pending = null;
     this.response = null;

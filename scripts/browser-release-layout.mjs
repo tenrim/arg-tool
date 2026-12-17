@@ -1,10 +1,12 @@
 import { toolPages, sitePages, capabilityCategories } from '../public/navigation.js';
 import { appPages } from './browser-host.mjs';
 import { createRequire } from 'node:module';
-import { readFile, access } from 'node:fs/promises';
+import { readFile, access, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { resolve, extname } from 'node:path';
 import assert from 'node:assert/strict';
 const { chromium } = createRequire(import.meta.url)('playwright');
+const output = await mkdtemp(resolve(tmpdir(), 'arg-release-layout-'));
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
   args: [
@@ -47,6 +49,7 @@ try {
             '.js': 'text/javascript',
             '.mjs': 'text/javascript',
             '.css': 'text/css',
+            '.svg': 'image/svg+xml',
             '.json': 'application/json',
             '.wasm': 'application/wasm',
             '.woff2': 'font/woff2',
@@ -170,7 +173,7 @@ try {
   assert.deepEqual(await exported(), zoomed, 'export independent of zoom/pan');
   assert.equal(zoomed.readUInt32BE(16), 1000);
   assert.equal(zoomed.readUInt32BE(20), 700);
-  await page.screenshot({ path: '/tmp/arg-fragments-touch.png', fullPage: true });
+  await page.screenshot({ path: resolve(output, 'arg-fragments-touch.png'), fullPage: true });
   const ids = await page
     .locator('.panel:not(.site-page)')
     .evaluateAll((nodes) => nodes.map((node) => node.id.slice(6)));
@@ -247,7 +250,7 @@ try {
   );
   await sideBySide('crypto', '.ct-input-area', '.ct-result-area');
   await sideBySide('fragments', '.frag-stage-panel', '.frag-inspector');
-  await page.screenshot({ path: '/tmp/arg-fragments-desktop.png', fullPage: true });
+  await page.screenshot({ path: resolve(output, 'arg-fragments-desktop.png'), fullPage: true });
   await sideBySide('chess', '.r4-chess', '#r4-chess>.r4-box');
   await sideBySide('audio', ':scope > .surface', ':scope > .r2-pane:not([hidden])');
   await sideBySide('model', '#model-view', '#r4-model>.r4-box>.r4-row:nth-child(2)');

@@ -44,6 +44,12 @@ try {
       }
     });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        'arg.ui.preferences.v1',
+        JSON.stringify({ showAdvancedParameters: true }),
+      );
+    });
     page.on('pageerror', (e) => errors.push(e.message));
     const go = async (route, id) => {
       await page.evaluate((r) => {
@@ -124,10 +130,12 @@ try {
     await page.locator('#basics-input').fill('ABC');
     await page.locator('#basics-run').click();
     await page.waitForFunction(() => document.querySelector('#basics-output').value === '65 66 67');
+    await page.locator('#panel-basics .tool-favorite').click();
     await page.screenshot({ path: resolve(shots, width + '-conversion.png'), fullPage: true });
     await go('encoding', 'encoding');
     await chooseOperation(page, 'To Base32');
     const pair = page.locator('#ct-encoding .chef-editable-value');
+    await page.locator('#ct-encoding .ct-advanced:not([open]) > summary').click();
     await pair.waitFor();
     if (width > 1000) {
       const positions = await pair
@@ -152,6 +160,8 @@ try {
     await fits();
     await go('crypto', 'crypto');
     await chooseOperation(page, 'ROT13');
+    await page.locator('#ct-crypto input[type=number]').waitFor();
+    await page.screenshot({ path: resolve(shots, width + '-rot13.png'), fullPage: true });
     if (width > 1000) {
       const parameters = await page.locator('#ct-crypto').evaluate((n) => {
         const group = n.querySelector('[data-ui=check-group]').getBoundingClientRect(),
@@ -205,10 +215,12 @@ try {
     await fits();
     await page.screenshot({ path: resolve(shots, width + '-query.png'), fullPage: true });
     await go('home', 'home');
-    await page.locator('.home-browser .capability-group').first().waitFor();
+    const categories = page.locator('#panel-home [data-overview-category]');
+    await categories.first().waitFor();
+    assert.equal(await categories.count(), 5);
     await aligned('.home-collections>.home-collection');
     if (width > 1000) {
-      const rows = await page.locator('.home-browser .capability-group').evaluateAll((ns) =>
+      const rows = await categories.evaluateAll((ns) =>
         ns.map((n) => {
           const r = n.getBoundingClientRect();
           return { t: r.top, b: r.bottom, l: r.left, r: r.right };

@@ -331,6 +331,7 @@ export function localToUTC(zone, local) {
     })),
   };
 }
+export { CLDR_VERSION };
 export function localizedZone(index, entry) {
   const labels = timezoneLabels(entry.id, entry.canonical),
     countryNames = entry.countries.map(

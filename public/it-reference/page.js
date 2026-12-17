@@ -26,7 +26,7 @@ import {
   reveal,
 } from '../ui/index.js';
 import { mountTaskLifecycle } from '../capabilities/task-lifecycle.js';
-import { IT_CATEGORIES, loadITData, parseDomain, searchITRecords } from './model.js';
+import { IT_CATEGORIES } from './categories.js';
 import { resultRecording } from '../result-recording.js';
 
 const PAGE_SIZE = 24;
@@ -45,6 +45,7 @@ export function mountITReference(
     onKindChange,
   } = {},
 ) {
+  let model;
   const query = Input({
     id: 'it-query',
     type: 'search',
@@ -327,7 +328,7 @@ export function mountITReference(
   function renderRecords() {
     if (!data || destroyed) return;
     const records = facet ? data.records.filter((record) => record.group === facet) : data.records;
-    const match = searchITRecords(records, query.value, {
+    const match = model.searchITRecords(records, query.value, {
       limit: PAGE_SIZE,
       offset: page * PAGE_SIZE,
     });
@@ -418,7 +419,9 @@ export function mountITReference(
     updateStatus(message, '正在载入资料…');
     sync();
     try {
-      const loaded = await loadITData(target);
+      model = await import('./model.js');
+      if (destroyed || version !== revision) return;
+      const loaded = await model.loadITData(target);
       if (destroyed || version !== revision || target !== kind) return;
       data = loaded;
       busy = false;
@@ -528,6 +531,7 @@ export function mountITReference(
     updateStatus(domainStatus, '正在分析…');
     sync();
     try {
+      const { parseDomain } = await import('./model.js');
       const parsed = await parseDomain(value, { includePrivate: domainPrivate.checked });
       if (destroyed || version !== domainRevision || kind !== 'domains') return;
       domainBusy = false;

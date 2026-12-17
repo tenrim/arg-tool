@@ -23,7 +23,8 @@ export function resultRecording({ id, anchor, panel = null, source = 'text', onL
     actions.setEnabled(false);
   };
   const publish = (value) => {
-    if (owner()?.hidden || value == null) {
+    if (owner()?.hidden) return;
+    if (value == null) {
       clear();
       return;
     }
@@ -34,17 +35,39 @@ export function resultRecording({ id, anchor, panel = null, source = 'text', onL
     };
     actions.setEnabled(true);
   };
+  let active = !owner()?.hidden;
+  let lastTask;
+  function selectTask(id) {
+    if (lastTask !== undefined && lastTask !== id) {
+      clear();
+      onLeave('task-change');
+    }
+    lastTask = id;
+  }
   const leave = ({ detail }) => {
     const panel = owner();
-    if (panel?.hidden || (detail?.name && detail.name !== panel?.id?.replace(/^panel-/, ''))) {
-      clear();
-      onLeave();
+    if (!panel) return;
+    if (detail?.name === panel.id.replace(/^panel-/, '')) {
+      active = true;
+      selectTask(detail.taskId ?? detail.capabilityId ?? null);
+    } else if (active) {
+      active = false;
+      actions.invalidateRequests();
+      onLeave('panel-leave');
     }
   };
   const task = ({ detail }) => {
-    if (detail?.panel === owner()?.id?.replace(/^panel-/, '')) {
+    if (
+      !detail?.panel ||
+      detail.reason === 'leave' ||
+      detail.panel !== owner()?.id?.replace(/^panel-/, '')
+    )
+      return;
+    if (detail.id != null) selectTask(detail.id);
+    else {
+      lastTask = null;
       clear();
-      onLeave();
+      onLeave('task-change');
     }
   };
   document.addEventListener('arg:panelchange', leave);

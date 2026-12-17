@@ -58,6 +58,6 @@ self.onmessage = async ({ data: { engine, file } }) => {
       items.map((item) => item.bytes.buffer),
     );
   } catch (error) {
-    self.postMessage({ error: error.message });
+    self.postMessage({ error: error?.message || String(error) });
   }
 };

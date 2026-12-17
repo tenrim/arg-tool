@@ -4,7 +4,8 @@
 
 ## 文体（用户确认于 2026-10-22）
 
-- 科普采用客观的知识条目文体，使用 [Weijinchen 版 humanizer-zh](https://github.com/Weijinchen/humanizer-zh/blob/main/SKILL.md) 的教材模式。小节使用“介绍”“结构与工作原理”“参数”等中性名称，正文直接说明概念、条件和过程，避免设问式标题、与读者闲聊、动员性语句和评价性旁白。
+- 科普采用客观的知识条目文体，使用 [Weijinchen 版 humanizer-zh](https://github.com/Weijinchen/humanizer-zh/blob/main/SKILL.md) 的教材模式。小节使用“介绍”“结构与工作原理”等中性名称，正文直接说明概念、条件和过程，避免设问式标题、与读者闲聊、动员性语句和评价性旁白。
+- 完整稿舍弃「参数与本站实现约定」及相同用途的章节。控件名称、默认值和操作方式归工具的使用说明。决定算法结果的密钥、符号表、周期、输入边界等条件随原理或例题交代。
 - 文风改写保留事实、术语、参数、演算结果与引用归属；不能以精简措辞为由删去必要条件和适用范围。参考资料仍集中放在文章末尾。
 
 ## 覆盖与粒度
@@ -45,3 +46,7 @@
 本轮资料与只读独立检查记录见 [复核目录](knowledge-review/README.md)，获取限制与问题发现快照保留；最终处置及完整运行以 CODE_REVIEW.md／VERIFICATION.md 为准。
 
 公共 Worker 操作修正已纳入 `browser-chef-corrections`：位提取列序、TCP/IP进位、完整字节卡方求和、AMF3节点、AMF0UTF8长度与AMF按长度保留内嵌NUL。修正保留官方vendor字节，独立任务与处理链行为一致；AMF仅在固定模块同步导入时捕获经过严格结构验证的类型，finally恢复全局函数，继续使用原序列化器与解码字段树。不得在UI伪造成功结果。
+
+## Markdown 完整稿与构建
+
+独立功能及专题成员的完整稿放入 `content/knowledge/**/*.md`。每份文件用真实能力 ID 登记，由 `npm run build:knowledge` 先生成正文模块，再按既有功能归属校验、投影专题并生成轻量目录。完整稿优先于同 ID 的旧正文和旧前言。后续换稿只需修改 Markdown 并重新构建；正文或目录过期时，`npm run audit:knowledge` 会指明对应文件。语法、来源类型、示例和模板见[科普编写手册](../content/knowledge/README.md)。

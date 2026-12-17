@@ -96,6 +96,7 @@
   color: var(--accent);
 }
 .site-ui.workbench-app .home-starter {
+  box-shadow: none;
   padding: 0;
   border: 0;
   background: transparent;
@@ -119,8 +120,6 @@
   align-items: start;
   gap: var(--ui-space-3);
   padding: var(--ui-space-4);
-  border: 1px solid var(--line);
-  background: var(--surface);
   color: var(--ink);
   text-decoration: none;
   min-width: 0;
@@ -147,7 +146,7 @@
 .site-ui.workbench-app .home-shortcut:is(:hover, :focus-visible) {
   border-color: var(--accent);
   color: var(--ui-action-hover-ink);
-  background: var(--ui-action-hover-bg);
+  background-color: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 .site-ui.workbench-app .home-help {
   scroll-margin-top: 90px;

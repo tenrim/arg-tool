@@ -203,7 +203,7 @@ PGP Decrypt and Verify|PGP 解密并验签
 PGP Encrypt and Sign|PGP 加密并签名
 PHP Deserialize|PHP 反序列化
 PHP Serialize|PHP 序列化
-P-list Viewer|XML 属性列表格式查看
+P-list Viewer|属性列表格式查看
 Pad lines|填充文本行
 Parity Bit|奇偶校验位
 Parse ASN.1 hex string|解析 ASN.1 十六进制

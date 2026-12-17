@@ -1,6 +1,6 @@
 ---
 capabilityId: op:P-list%20Viewer
-title: XML 属性列表
+title: 属性列表
 topicGroup: formats
 summary: Apple 的 XML 属性列表用字典、数组和带类型的标记保存配置。查看表示可突出键与值，但仍须区分原文、衍生排版及二进制表示。
 aliases:
@@ -8,6 +8,8 @@ aliases:
   - plist
   - Apple 属性列表
   - XML plist
+  - 二进制 plist
+  - bplist00
 sources:
   - id: apple
     title: Property List Programming Guide
@@ -29,7 +31,14 @@ sources:
     url: /vendor/cyberchef/ChefWorker.js
     language: en
     kind: implementation
-    locator: P-list Viewer，根元素识别、逐行替换和显示缩进
+    locator: P-list Viewer，XML 标记与显示缩进
+  - id: parser
+    title: XML 和二进制属性列表解析
+    publisher: 迷雾工具箱
+    url: /clue-analysis/binary-plist.js
+    language: zh-CN
+    kind: implementation
+    locator: preparePlistXML、parseBinaryPlist
 ---
 
 ## 介绍
@@ -104,8 +113,10 @@ A 在前，B 在后。数字来自数据项的相对位置。
 :::
 
 ## XML 与二进制表示
-<!-- sources: apple, quick, fixed -->
-属性列表文件可以是 XML，也可使用二进制表示。用标签识别与分行替换形成的查看文本，需要已是 XML 且具有可识别的根和行边界。遇到二进制 plist 时，应根据其实际格式解析，保留原始字节以便核对。
+<!-- sources: apple, quick, fixed, parser -->
+属性列表文件可以是 XML，也可使用二进制表示。UTF-8 编码的 XML 按元素结构读取，标签间换行不改变键和值的对应关系。字符串内部的空格属于内容，实体按 XML 规则还原。
+
+以 bplist00 开头的二进制属性列表使用对象表和偏移表组织数据。查看器在本机检查表的位置，再由 Python 的 plistlib 解析，输入上限为 64 KB。显示结果用类型和编号区分不同对象，重复引用指向已有编号，字节数据以十六进制表示。
 
 ## 常见误区
 - 相同的文件后缀不表示内部一定是 XML。

@@ -7,17 +7,17 @@ import { mountAlpertron } from './alpertron-view.js';
 import { mountMorse } from './morse-view.js';
 import { mountKeyboard } from './keyboard-view.js';
 import { mountCompletion } from '../completion/views.js';
-export function mountExpansion(host, options) {
+export async function mountExpansion(host, options, mountStep) {
   const results = [
-    mountClassical(host),
-    mountElements(host),
-    mountStrokes(host),
-    mountScore(host),
-    mountConstraints(host),
-    mountAlpertron(host),
-    mountMorse({ host, ...options }),
-    mountKeyboard(host),
-    mountCompletion(host),
+    await mountStep(mountClassical, host),
+    await mountStep(mountElements, host),
+    await mountStep(mountStrokes, host),
+    await mountStep(mountScore, host),
+    await mountStep(mountConstraints, host),
+    await mountStep(mountAlpertron, host),
+    await mountStep(mountMorse, { host, ...options }),
+    await mountStep(mountKeyboard, host),
+    await mountStep(mountCompletion, host),
   ];
   const sessions = new Map(
     results.flatMap((result) =>

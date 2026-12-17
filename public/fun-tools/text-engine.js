@@ -35,7 +35,7 @@ export function watermark(text, options) {
     const bytes = new Uint8Array(bits.length / 8);
     bits.forEach((bit, i) => (bytes[i >> 3] |= bit << (7 - (i % 8))));
     try {
-      return new TextDecoder('utf-8', { fatal: true }).decode(crypt(bytes));
+      return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(crypt(bytes));
     } catch {
       throw Error('密码不匹配、字符设置错误或水印已损坏。');
     }

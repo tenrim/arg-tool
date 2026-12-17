@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_PREFERENCES,
+  THEMES,
+  STYLE_OPTIONS,
+  themeStyle,
+  applyThemeStyle,
   validatePreferences,
   parsePreferencesBackup,
   recordTool,
@@ -9,6 +13,77 @@ import {
   getRecent,
   clearRecent,
 } from '../public/preferences.js';
+test('theme labels preserve backup keys, custom styles and scanline defaults', () => {
+  assert.deepEqual(THEMES, {
+    chronicle: '迷雾',
+    tide: '沧澜',
+    pine: '松笺',
+    iris: '星云',
+    rose: '绯页',
+    cobalt: '蓝图',
+  });
+  for (const theme of Object.keys(THEMES)) {
+    const { preferences } = parsePreferencesBackup(
+      JSON.stringify({
+        format: 'arg-tool-preferences',
+        version: 2,
+        favorites: [],
+        preferences: { theme, themeStyles: { [theme]: { buttons: 'outline' } } },
+      }),
+    );
+    assert.equal(preferences.theme, theme);
+    const node = { dataset: {} };
+    applyThemeStyle(node, preferences);
+    assert.equal(node.dataset.uiButtons, 'outline');
+    assert.equal(node.dataset.uiScanlines, String(theme !== 'tide'));
+    applyThemeStyle(node, { ...preferences, tideScanlines: true, scanlines: false });
+    assert.equal(node.dataset.uiScanlines, String(theme === 'tide'));
+  }
+  assert.equal(themeStyle(validatePreferences({ theme: 'iris' })).borders, 'clear');
+});
+
+test('legacy preferences keep Chronicle dark and style overrides stay scoped and bounded', () => {
+  const old = parsePreferencesBackup(
+    JSON.stringify({
+      format: 'arg-tool-preferences',
+      version: 2,
+      preferences: { scanlines: false },
+      favorites: [],
+    }),
+  ).preferences;
+  assert.equal(old.theme, 'chronicle');
+  assert.equal(old.colorMode, 'dark');
+  assert.equal(old.scanlines, false);
+  assert.deepEqual(old.themeStyles, {});
+  for (const theme of Object.keys(THEMES)) {
+    const defaults = themeStyle(validatePreferences({ theme }));
+    for (const [key, [, options]] of Object.entries(STYLE_OPTIONS)) {
+      assert.ok(Object.hasOwn(options, defaults[key]));
+      for (const value of Object.keys(options)) {
+        const p = validatePreferences(
+          { theme, themeStyles: { [theme]: { [key]: value } } },
+          { strict: true },
+        );
+        assert.equal(themeStyle(p)[key], value);
+        assert.ok(Object.isFrozen(p.themeStyles));
+        if (value === defaults[key]) assert.deepEqual(p.themeStyles, {});
+      }
+    }
+  }
+  for (const patch of [
+    { theme: 'unknown' },
+    { colorMode: 'auto' },
+    { themeStyles: [] },
+    { themeStyles: null },
+    { themeStyles: { other: {} } },
+    { themeStyles: { pine: { font: 'url(test)' } } },
+    { themeStyles: { pine: { corners: ['round'] } } },
+    { themeStyles: { pine: { constructor: 'serif' } } },
+  ]) {
+    assert.throws(() => validatePreferences(patch, { strict: true }));
+    assert.deepEqual(validatePreferences(patch), DEFAULT_PREFERENCES);
+  }
+});
 test('search knowledge defaults off, accepts only booleans and restores old backups safely', () => {
   assert.equal(DEFAULT_PREFERENCES.searchKnowledge, false);
   assert.equal(validatePreferences({}).searchKnowledge, false);
@@ -57,7 +132,13 @@ test('display options apply immediately and survive export, import and reset', a
   try {
     const preferences = await import('../public/preferences.js?display-options');
     assert.equal(
-      preferences.setPreferences({ showAdvancedParameters: true, showParameterPresets: true }),
+      preferences.setPreferences({
+        showAdvancedParameters: true,
+        showParameterPresets: true,
+        theme: 'pine',
+        colorMode: 'light',
+        themeStyles: { pine: { corners: 'round' }, tide: { font: 'mono' } },
+      }),
       true,
     );
     assert.equal(document.documentElement.dataset.uiAdvancedParameters, 'true');
@@ -65,9 +146,16 @@ test('display options apply immediately and survive export, import and reset', a
     assert.equal(events.filter((name) => name === 'arg:preferenceschange').length, 1);
     const backup = preferences.exportPreferences();
     preferences.resetPreferences();
+    assert.equal(document.documentElement.dataset.uiTheme, 'chronicle');
+    assert.equal(document.documentElement.dataset.uiMode, 'dark');
+    assert.equal(document.documentElement.dataset.uiCorners, 'square');
     assert.equal(document.documentElement.dataset.uiAdvancedParameters, 'false');
     assert.equal(document.documentElement.dataset.uiParameterPresets, 'false');
     preferences.importPreferences(backup);
+    assert.equal(document.documentElement.dataset.uiTheme, 'pine');
+    assert.equal(document.documentElement.dataset.uiMode, 'light');
+    assert.equal(document.documentElement.dataset.uiCorners, 'round');
+    assert.equal(preferences.getPreferences().themeStyles.tide.font, 'mono');
     assert.equal(preferences.getPreferences().showAdvancedParameters, true);
     assert.equal(preferences.getPreferences().showParameterPresets, true);
     const saved = JSON.parse(storage.get(preferences.PREFERENCES_KEY));

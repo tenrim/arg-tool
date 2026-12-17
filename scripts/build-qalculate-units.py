@@ -59,6 +59,11 @@ def notation(name, visiting=()):
     if node.get("type") != "composite":
         usable = [(flags, value) for flags, value in names(node) if "o" not in flags]
         value = next((v for flags, v in usable if "a" in flags and "p" not in flags), usable[0][1])
+        # The bundled parser tokenizes a_0unit as the Bohr radius variable
+        # followed by unrelated symbols. Use the declared reference name in
+        # this unit and every composite assembled from it.
+        if value == "a_0unit":
+            value = next(v for flags, v in usable if "r" in flags)
     else:
         parts = []
         for part in node.findall("part"):
@@ -86,6 +91,6 @@ result = {
     "notation": cache,
 }
 (root / "public/qalculate/unit-definitions.json").write_text(
-    json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
 )
 print(f"Derived {len(cache)} original unit names and their actual input notation.")

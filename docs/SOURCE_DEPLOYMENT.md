@@ -1,6 +1,6 @@
 # 独立开源版部署
 
-此版本同步 V2.1 已提交基线及本次审查的 V2.3.5 工作区源码。不包含原站账号、服务器连接或部署环境；以下步骤供部署者准备自己的服务。
+当前开源版为 V2.5，网页、Android 和 Windows 共用同一份工具源码与固定依赖。不包含原站账号、服务器连接或部署环境；以下步骤供部署者准备自己的服务。
 
 ## 前端与本地工具
 
@@ -34,7 +34,7 @@ Node.js 24+、Python 3.12+，在根目录执行 `npm run setup`、`npm start`。
 
 ## 同步依据与本轮验证
 
-快照来源及摘要见 [V2.3.5 同步记录](SOURCE_SYNC_V2.3.5.json)。
+V2.5 的 52,851 个依赖文件、下载地址和 SHA-256 见[固定依赖清单](../dependencies.lock.json)。本次更新见[开源版更新日志](../CHANGELOG.md)。
 
 本轮反馈适配先通过本机 XERJ 检索 `mountFeedback`，定位主项目 `public/feedback/ui.js:21`。核对 CyberChef 固定提交 `11b86fecdb5d8f6244cf931e1f87cec887ec1f1f` 的 `src/web/waiters/ControlsWaiter.mjs:400–429`；其问题报告生成状态链接，本站继续采用原报告模型及本机默认方式，没有复制上游实现或将玩家输入写入链接。
 

@@ -3,6 +3,66 @@ import { mountMindmapControls } from './mindmap-ui.js';
 import { WHITEBOARD_STATE_KEYS, validateLibrary, reconcileOutline } from './model.js';
 const base = new URL('../vendor/graphics/', import.meta.url),
   styles = new Map();
+
+// Excalidraw 0.18.1 registers onUnload (a call to onBlur) when editing starts
+// and re-registers it after view mode. Its API doesn't expose this binding.
+// Translate only that pinned callback, including the matching remove call.
+let whiteboardCount = 0,
+  restoreListeners;
+function adaptWhiteboardListener(method) {
+  const descriptor = Object.getOwnPropertyDescriptor(window, method);
+  const original = window[method];
+  function adapted(...args) {
+    if (
+      this === window &&
+      args[0] === 'unload' &&
+      args[2] === false &&
+      typeof args[1] === 'function' &&
+      Function.prototype.toString.call(args[1]) === '()=>{this.onBlur()}'
+    )
+      args[0] = 'pagehide';
+    return Reflect.apply(original, this, args);
+  }
+  window[method] = adapted;
+  return () => {
+    if (window[method] !== adapted) return;
+    if (descriptor) Object.defineProperty(window, method, descriptor);
+    else delete window[method];
+  };
+}
+function mountWhiteboard(lib, host, props) {
+  if (!whiteboardCount) {
+    const add = adaptWhiteboardListener('addEventListener');
+    const remove = adaptWhiteboardListener('removeEventListener');
+    restoreListeners = () => {
+      add();
+      remove();
+    };
+  }
+  whiteboardCount++;
+  function release() {
+    if (--whiteboardCount) return;
+    restoreListeners();
+    restoreListeners = null;
+  }
+  let unmount;
+  try {
+    unmount = lib.mount(host, props);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return () => {
+    if (!unmount) return;
+    try {
+      unmount();
+    } finally {
+      unmount = null;
+      release();
+    }
+  };
+}
+
 async function style(path) {
   if (styles.has(path)) return styles.get(path);
   const task = new Promise((resolve, reject) => {
@@ -47,6 +107,7 @@ export async function createGraphicEngine(
 ) {
   const host = Box({ className: 'graphic-engine-mount' });
   parent.replaceChildren(host);
+  const uiMode = () => document.documentElement.dataset.uiMode || 'dark';
   if (kind === 'whiteboard') {
     window.EXCALIDRAW_ASSET_PATH = new URL('excalidraw/', base).href;
     await style('excalidraw/style.css');
@@ -62,18 +123,20 @@ export async function createGraphicEngine(
       rejectReady = reject;
     });
     const timer = setTimeout(() => rejectReady(Error('白板加载超时，请重试。')), 15000);
+    // Seed an empty canvas once. Saved backgrounds and imported artwork take precedence.
+    const lightPaper =
+      !scene.elements.length && !scene.appState?.viewBackgroundColor && uiMode() === 'light';
     const defaults = {
-      theme: 'dark',
+      theme: uiMode(),
       currentItemRoughness: 0,
       currentItemFillStyle: 'solid',
       currentItemFontFamily: 2,
-      currentItemStrokeColor: '#f0f3f8',
-      viewBackgroundColor: '#0b1019',
+      currentItemStrokeColor: lightPaper ? '#18202b' : '#f0f3f8',
+      viewBackgroundColor: lightPaper ? '#ffffff' : '#0b1019',
       currentItemBackgroundColor: 'transparent',
     };
-    const destroy = lib.mount(host, {
+    const destroy = mountWhiteboard(lib, host, {
       langCode: 'zh-CN',
-      theme: 'dark',
       detectScroll: true,
       autoFocus: false,
       initialData: {
@@ -136,6 +199,14 @@ export async function createGraphicEngine(
     } finally {
       clearTimeout(timer);
     }
+    // Only the editor follows the site. Stored scene colors remain literal.
+    const syncTheme = () => {
+      const theme = uiMode();
+      if (api.getAppState().theme !== theme)
+        api.updateScene({ appState: { theme }, captureUpdate: lib.CaptureUpdateAction.NEVER });
+    };
+    document.addEventListener('arg:preferenceschange', syncTheme);
+    syncTheme();
     quiet = false;
     const get = () => ({
       elements: structuredClone(api.getSceneElements()),
@@ -213,7 +284,7 @@ export async function createGraphicEngine(
           y: y + (additions[0]?.height || 0) + 20,
           fontSize: 20,
           fontFamily: 2,
-          strokeColor: '#f0f3f8',
+          strokeColor: api.getAppState().currentItemStrokeColor,
           roughness: 0,
           ...(source.noteId ? { link: 'notebook-note:' + source.noteId } : {}),
         });
@@ -225,7 +296,8 @@ export async function createGraphicEngine(
       },
       async png(options = {}) {
         const data = exportData(options);
-        if (!data.elements.length) return blankPNG();
+        if (!data.elements.length)
+          return blankPNG(data.appState.viewBackgroundColor, options.transparent);
         return bytes(
           await lib.exportToBlob({
             ...data,
@@ -245,6 +317,7 @@ export async function createGraphicEngine(
       },
       destroy() {
         dead = true;
+        document.removeEventListener('arg:preferenceschange', syncTheme);
         destroy();
         host.remove();
       },
@@ -513,13 +586,15 @@ export async function createGraphicEngine(
     },
   };
 }
-async function blankPNG() {
+async function blankPNG(background, transparent) {
   const canvas = Box({ tag: 'canvas' });
   canvas.width = 640;
   canvas.height = 360;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#0b1019';
-  ctx.fillRect(0, 0, 640, 360);
+  if (!transparent) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, 640, 360);
+  }
   return bytes(await new Promise((r) => canvas.toBlob(r)));
 }
 async function rasterSVG(blob, { size = 2048, transparent = false } = {}) {

@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { startBrowserTestSite } from './browser-test-site.mjs';
-import { chooseNativeTask } from './browser-navigation.mjs';
+import { chooseNativeTask, coldStart } from './browser-navigation.mjs';
 import { zipSync, unzipSync } from '../public/vendor/round2/fflate.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const site = await startBrowserTestSite();
@@ -19,6 +19,7 @@ try {
     errors.push(e.message);
     console.error('PAGE', e.message);
   });
+  await coldStart(page);
   await page.goto(site.base);
   await page
     .waitForFunction(
@@ -50,6 +51,7 @@ try {
   );
   assert.match(await comparison.innerText(), /疑似改名/);
   assert.match(await comparison.innerText(), /修改 · a.txt/);
+  await comparison.locator('.tool-provenance summary').first().click();
   assert.ok(
     await comparison
       .locator('.tool-provenance')
@@ -138,11 +140,23 @@ try {
   );
   const presets = batch.locator('[data-parameter-presets]');
   await presets.locator('summary').click();
-  await presets.getByLabel('预设名称', { exact: true }).fill('Base64 编码');
-  await presets.getByRole('button', { name: '保存当前参数', exact: true }).click();
-  await page.selectOption('#file-batch-operation', 'sha256');
+  const savePreset = presets.getByRole('button', { name: '保存当前参数', exact: true });
+  await presets.getByText(/当前没有可安全保存的参数/).waitFor();
+  assert.ok(await savePreset.isDisabled());
+  await page.selectOption('#file-batch-operation', 'image-webp');
+  if (!(await presets.evaluate((n) => n.open))) await presets.locator('summary').click();
+  await page.locator('#file-batch-max-edge').fill('1024');
+  await presets.getByLabel('预设名称', { exact: true }).fill('图片规格');
+  await savePreset.click();
+  await page.locator('#file-batch-max-edge').fill('300');
   await presets.getByRole('button', { name: '应用', exact: true }).click();
-  assert.equal(await page.inputValue('#file-batch-operation'), 'base64-encode');
+  assert.equal(await page.inputValue('#file-batch-max-edge'), '1024');
+  assert.equal(await page.inputValue('#file-batch-operation'), 'image-webp');
+  assert.ok(
+    await page.evaluate(
+      () => !localStorage.getItem('arg.ui.parameter-presets.v1').includes('file-batch-operation'),
+    ),
+  );
   assert.ok(
     await page.evaluate(
       () => !localStorage.getItem('arg.ui.parameter-presets.v1').includes('Zm9v'),

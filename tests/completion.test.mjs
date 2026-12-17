@@ -109,6 +109,26 @@ test('Prussian six-arm codes and linear-size animated semaphore output', async (
   assert.ok(svg.length < 1000000);
   assert.equal((svg.match(/<animate /g) || []).length, 1000);
 });
+test('普鲁士光学电报全部码表姿态保留原报码和原文', async () => {
+  const rows = JSON.parse(readFileSync('public/vendor/completion/gcwizard/prussian.json', 'utf8'));
+  assert.equal(rows.length, 2298);
+  const postures = rows.map(({ code }) => prussianSegments(code).join(''));
+  assert.equal(new Set(postures.map(prussianCode)).size, rows.length);
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => ({ ok: true, json: async () => rows });
+    const visual = await prussian(postures.filter(Boolean).join(' '), { direction: 'visual' });
+    const expected = rows
+      .filter(({ code }) => code !== '000')
+      .map(({ code, text }) => code + ': ' + (text || '（原码表未定义）'));
+    assert.equal(visual.output, expected.join('\n'));
+    assert.equal((await prussian('', { direction: 'visual' })).output, '000: 0');
+    assert.match(visual.svg, />4\.141\.0</);
+    assert.match(visual.svg, />4\.242\.0</);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
 test('byte codecs preserve every byte including zero; known independent vectors', () => {
   const bytes = Uint8Array.from({ length: 256 }, (_, i) => i);
   for (const codec of BYTE_CODECS.filter((c) => c !== 'unary7'))

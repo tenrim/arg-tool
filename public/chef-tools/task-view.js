@@ -12,6 +12,7 @@ import {
   FormGrid,
   ConversionLayout,
   ImageInputPreview,
+  registerFileDropAnchor,
   setState,
   setTextareaValue,
   updateStatus,
@@ -40,6 +41,7 @@ import { operationFamilies } from './families.js';
 import { resultRecording } from '../result-recording.js';
 import { sourcePreview } from './source-preview.js';
 const MAX = 32 * 1024 * 1024;
+import { csvInspector } from './csv-inspector.js';
 export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe }) {
   const root = Box({ id, className: 'ct-tool' });
   uiRender(
@@ -108,6 +110,8 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
   workspace.inputCard.classList.add('ct-input-area');
   workspace.resultCard.classList.add('ct-result-area');
   root.replaceChildren(workspace.root);
+  registerFileDropAnchor(q('.ct-file-input'), q('.ct-source'));
+  let csv;
   const noInputOps = new Set(['Generate PGP Key Pair', 'Generate RSA Key Pair']);
   let noInput = false;
   if (typeof shared?.label === 'string')
@@ -141,6 +145,9 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     id: id + '-result',
     anchor: q('.ct-actions'),
     source: id.includes('image') ? 'image' : 'chef',
+    onLeave: (reason) => {
+      if (reason === 'task-change') invalidate();
+    },
   });
   const message = (text, error = false, tone = 'info') =>
     updateStatus(q('.ct-status'), text, error ? 'error' : tone);
@@ -190,6 +197,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     if (capability?.mixed && selected) sourceDrafts.set(selected, q('.ct-source').value);
   }
   function invalidate(text = '') {
+    csv?.clear();
     revision++;
     client?.close();
     client = null;
@@ -275,7 +283,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     // an explicit hex representation so UTF-8 text is not truncated to 8 bits.
     const rawInput = args.findIndex(
       (a) =>
-        a.name === 'Input' &&
+        /^(Input|Input type)$/i.test(a.name) &&
         a.type === 'option' &&
         a.value.includes('Hex') &&
         a.value.includes('Raw'),
@@ -341,33 +349,32 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
       INVERSES[origin.op] !== op
     )
       return args;
-    const sourceSchema = schemas(catalogue.operations[origin.op]),
-      targetSchema = schemas(catalogue.operations[op]);
-    // Continued bytes belong to the executed result, not to the current form.
-    // Transpose only declared, compatible formats at the explicit handoff. Once
-    // initialized, this direction's user-edited settings remain its own draft.
-    for (const [from, to] of [
-      ['Output', 'Input'],
-      ['Input', 'Output'],
-    ]) {
-      const sourceIndex = sourceSchema.findIndex((arg) => arg.name === from),
-        targetIndex = targetSchema.findIndex((arg) => arg.name === to);
-      if (sourceIndex < 0 || targetIndex < 0) continue;
-      const value = origin.args[sourceIndex],
-        definition = targetSchema[targetIndex];
-      if (
-        sourceSchema[sourceIndex].type === 'option' &&
-        definition.type === 'option' &&
-        definition.value.includes(value)
-      )
-        args[targetIndex] = structuredClone(value);
-    }
     origin.formatsApplied = true;
-    return args;
+    return inverseArgs(
+      catalogue.operations[origin.op],
+      catalogue.operations[op],
+      origin.args,
+      schemas,
+      defaults,
+      { draft: args, formatsOnly: true },
+    );
   }
   function choose(op, { preserveSource = false, sourceMode } = {}) {
     const entry = entries.find((e) => e.op === op);
     if (!catalogue.operations[op] || !entry) return false;
+    if (op === 'CSV to JSON' && !csv) {
+      csv = csvInspector(async () => {
+        const source = q('.ct-source').value,
+          data = await payload();
+        if (source === 'hex' || source === 'base64')
+          throw Error('请切换至直接粘贴文字或选择 CSV 文件。');
+        return typeof data === 'string'
+          ? data
+          : new TextDecoder('utf-8', { fatal: true }).decode(data);
+      });
+      workspace.panes.before(csv.root);
+    }
+    if (csv) csv.root.hidden = op !== 'CSV to JSON';
     selected = op;
     currentFamily = familyByOp.get(op) || null;
     renderDirections();
@@ -433,6 +440,10 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
   };
   q('.ct-file-input').onchange = (e) => {
     localFile = e.target.files[0] || null;
+    if (localFile && q('.ct-source').value !== 'file') {
+      q('.ct-source').value = 'file';
+      rememberSource();
+    }
     invalidate();
     mode();
   };
@@ -610,42 +621,11 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
       return structuredClone(
         drafts.get(targetOp)?.args || defaults(catalogue.operations[targetOp]),
       );
-    const source = catalogue.operations[selected],
-      target = catalogue.operations[targetOp],
-      sourceSchema = schemas(source),
-      targetSchema = schemas(target);
-    const compatible = inverseArgs(source, target, step.args, schemas, defaults),
-      args = structuredClone(drafts.get(targetOp)?.args || defaults(target));
-    targetSchema.forEach((arg, i) => {
-      // These format controls describe different sides of a directed operation.
-      // A plaintext input format cannot replace a ciphertext input format merely
-      // because the schema names match. Keep this direction's own draft/default;
-      // only an explicitly adopted result may initialize them from its origin.
-      if (arg.name === 'Input' || arg.name === 'Output') return;
-      const from = sourceSchema.findIndex(
-        (candidate) => candidate.name === arg.name && candidate.type === arg.type,
-      );
-      if (from < 0) return;
-      const value = step.args[from];
-      if (
-        ['option', 'argSelector', 'populateOption', 'populateMultiOption'].includes(arg.type) &&
-        Array.isArray(arg.value) &&
-        !arg.value.some((option) => (typeof option === 'object' ? option.name : option) === value)
-      )
-        return;
-      if (
-        arg.type === 'number' &&
-        (!Number.isFinite(value) ||
-          (arg.min !== undefined && value < arg.min) ||
-          (arg.max !== undefined && value > arg.max) ||
-          (arg.integer && !Number.isInteger(value)))
-      )
-        return;
-      if (arg.type === 'toggleString' && (!value || !arg.toggleValues.includes(value.option)))
-        return;
-      args[i] = structuredClone(compatible[i]);
+    const target = catalogue.operations[targetOp];
+    return inverseArgs(catalogue.operations[selected], target, step.args, schemas, defaults, {
+      draft: drafts.get(targetOp)?.args || defaults(target),
+      keepFormats: true,
     });
-    return args;
   }
   function selectDirection(op) {
     if (capability?.mixed) return;
@@ -665,6 +645,12 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     const request = ++selectionRevision;
     const sameFamily = familyByOp.get(detail?.op || detail?.operationId)?.id === currentFamily?.id;
     const nextOp = detail?.op || detail?.operationId;
+    if (step && nextOp === selected && capability?.id === detail?.capabilityId && view.get()) {
+      help.hidden = false;
+      mode();
+      controls();
+      return true;
+    }
     if (step && sameFamily && nextOp !== selected)
       drafts.set(nextOp, { op: nextOp, args: compatibleDirectionArgs(nextOp) });
     capability = {
@@ -722,7 +708,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     selectionRevision++;
     if (shared?.field) shared.field().hidden = false;
     help.hidden = true;
-    invalidate('');
+    if (busy || !view.get()) invalidate('');
   }
   function getInput() {
     const source = q('.ct-source').value;

@@ -58,27 +58,27 @@
   display: block;
   inline-size: 100%;
   block-size: auto;
-  background: #080e1c;
+  background: var(--bg-deep);
   border-radius: 8px;
   touch-action: pan-y;
 }
 .sky-gridline {
-  stroke: #536076;
+  stroke: var(--outline);
   stroke-width: 1;
   fill: none;
   opacity: 0.45;
 }
 .sky-gridlabel {
-  fill: #94a3b8;
+  fill: var(--muted);
   font-size: 13px;
 }
 .sky-point {
-  fill: #a9d7e3;
+  fill: var(--ink);
   cursor: pointer;
 }
 .sky-point.is-selected {
-  fill: #ffc04d;
-  stroke: #ffc04d;
+  fill: var(--accent);
+  stroke: var(--accent);
   stroke-width: 2;
 }
 .sky-chart-frame {

@@ -1,5 +1,9 @@
 # 第三方代码与授权
 
+### 浏览器本地材料分析
+
+PDF 文字、附件、图像与页面比对使用 [Mozilla PDF.js 4.10.38](https://github.com/mozilla/pdf.js/releases/tag/v4.10.38)（Apache-2.0），资源字典与原始图像流读取使用 [pdf-lib 1.17.1](https://github.com/Hopding/pdf-lib)（MIT）。CSV 解析及导出使用 [Papa Parse 5.5.3](https://github.com/mholt/PapaParse)（MIT）。自定义字体的 cmap、字形轮廓与排版使用 [Fontkit 2.0.4](https://github.com/foliojs/fontkit)（MIT）。运行包、字体及字符映射的授权、依赖版本和来源记录位于 `public/vendor/document-tools/`。上述库由本站本地加载。图片联系表、网格切片与 SHA-256 文件夹整理复用浏览器接口和已收录的 fflate。
+
 ### Desmos 在线函数绘图
 
 通过 iframe 展示 https://www.desmos.com/calculator 的官方网页，不分发其代码，不将其登记为本站开源依赖或宣称拥有其许可。首次进入才加载；输入、账号、保存与分享由 Desmos 处理。普通计算器继续使用原固定 Qalculate 运行包。

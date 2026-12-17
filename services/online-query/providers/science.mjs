@@ -72,13 +72,23 @@ function result(id, parameters, ctx, sourceURL, records, attribution, extra = {}
     ...extra,
   };
 }
+const COD_ROOT = 'https://qiserver.ugr.es/cod/';
 const codAttribution = {
   name: 'Crystallography Open Database (COD)',
-  credit: 'COD contributors and the original structure authors/publications',
+  credit:
+    'COD contributors and the original structure authors/publications · 格拉纳达大学 COD 镜像',
   license: 'CC0 1.0 (database/data); retain original scientific references',
   licenseURL: 'https://creativecommons.org/publicdomain/zero/1.0/',
   termsURL: 'https://www.crystallography.net/cod/new.html',
 };
+function codSource(retrievalURL) {
+  const { pathname, search } = new URL(retrievalURL);
+  // Older clients validate the canonical COD host in sourceURL.
+  return {
+    sourceURL: new URL(pathname + search, 'https://www.crystallography.net').href,
+    retrievalURL,
+  };
+}
 const pubchemAttribution = {
   name: 'PubChem',
   credit: 'PubChem, NCBI/NLM/NIH and the individual data providers identified in each record',
@@ -142,7 +152,7 @@ function validateCOD(input) {
   return p;
 }
 function codURL(p, format) {
-  const url = new URL('https://www.crystallography.net/cod/result');
+  const url = new URL('result', COD_ROOT);
   url.searchParams.set('format', format);
   if (p.mode === 'detail') {
     url.searchParams.set('id', p.id);
@@ -172,25 +182,25 @@ function codActions(id) {
 }
 async function executeCOD(p, ctx) {
   if (p.mode === 'cif') {
-    const sourceURL = `https://www.crystallography.net/cod/${p.id}.cif`,
-      response = await ctx.request(sourceURL);
+    const source = codSource(new URL(p.id + '.cif', COD_ROOT).href),
+      response = await ctx.request(source.retrievalURL);
     checkResponse(response.response, 'COD');
     if (!/^data_\S+/m.test(response.text) || /^\s*</.test(response.text)) throw malformed('COD');
     return result(
       'cod',
       p,
       ctx,
-      sourceURL,
+      source.sourceURL,
       [
         {
           id: p.id,
           title: `COD ${p.id} · 原始 CIF`,
           fields: { id: p.id, format: 'CIF', cif: response.text },
-          sourceURL,
+          ...source,
         },
       ],
       codAttribution,
-      { total: 1, query: p.id },
+      { total: 1, query: p.id, retrievalURL: source.retrievalURL },
     );
   }
   let total = null;
@@ -207,10 +217,16 @@ async function executeCOD(p, ctx) {
         'QUERY_TOO_BROAD',
         `COD 匹配到 ${total} 条记录，请增加条件缩小到 ${WINDOW} 条以内后查询。`,
       );
-    if (!total) return result('cod', p, ctx, countURL, [], codAttribution, { total: 0 });
+    if (!total) {
+      const source = codSource(countURL);
+      return result('cod', p, ctx, source.sourceURL, [], codAttribution, {
+        total: 0,
+        retrievalURL: source.retrievalURL,
+      });
+    }
   }
-  const sourceURL = codURL(p, 'json'),
-    raw = await json(ctx, sourceURL, 'COD');
+  const source = codSource(codURL(p, 'json')),
+    raw = await json(ctx, source.retrievalURL, 'COD');
   if (
     !Array.isArray(raw) ||
     raw.length > WINDOW ||
@@ -229,14 +245,15 @@ async function executeCOD(p, ctx) {
         ),
         summary: String(fields.formula || ''),
         fields,
-        sourceURL: `https://www.crystallography.net/cod/${id}.html`,
+        ...codSource(new URL(id + '.html', COD_ROOT).href),
         actions: codActions(id),
       };
     });
-  return result('cod', p, ctx, sourceURL, records, codAttribution, {
+  return result('cod', p, ctx, source.sourceURL, records, codAttribution, {
     total: total === null ? raw.length : total,
     next: p.mode === 'search' && raw.length > start + PAGE ? { ...p, start: start + PAGE } : null,
     rawResponse: raw,
+    retrievalURL: source.retrievalURL,
   });
 }
 
@@ -431,7 +448,7 @@ export const SCIENCE_PROVIDERS = Object.freeze([
   Object.freeze({
     id: 'cod',
     title: 'COD 晶体在线查询',
-    allowedHosts: ['www.crystallography.net'],
+    allowedHosts: [new URL(COD_ROOT).hostname],
     minimumIntervalMs: 1000,
     timeoutMs: 30000,
     validate: validateCOD,

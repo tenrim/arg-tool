@@ -86,7 +86,7 @@ export function mountText(host, meta) {
           async () => {
             if (!upload.file || upload.file.size > 64_000_000)
               throw Error('请选择最多 64 MB 的 UTF-8 文件。');
-            const content = new TextDecoder('utf-8', { fatal: true }).decode(
+            const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
               await upload.file.arrayBuffer(),
             );
             if (content.length > 16000064) throw Error('文件文字超过 1600 万字符。');

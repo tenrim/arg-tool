@@ -29,6 +29,7 @@ try {
       try {
         await route.fulfill({
           body: await readFile(resolve('public', '.' + path)),
+          headers: { 'permissions-policy': 'unload=()' },
           contentType:
             {
               '.html': 'text/html',
@@ -59,12 +60,21 @@ try {
         await page.locator('[data-notebook-view-link="notes"][aria-pressed="true"]').waitFor();
     };
     const saved = (kind) =>
-      page.waitForFunction(
-        (k) =>
-          document.querySelector('#panel-' + k)?.getClientRects().length &&
-          document.querySelector('#' + k + '-status')?.textContent === '已保存到笔记本',
-        kind,
-      );
+      page
+        .waitForFunction(
+          (k) =>
+            document.querySelector('#panel-' + k)?.getClientRects().length &&
+            document.querySelector('#' + k + '-status')?.textContent === '已保存到笔记本',
+          kind,
+        )
+        .catch(async (cause) => {
+          const status = await page
+            .locator('#' + kind + '-status, #notebook-status')
+            .allTextContents();
+          throw new Error(JSON.stringify({ route: new URL(page.url()).hash, status, errors }), {
+            cause,
+          });
+        });
     const docs = () =>
       page.evaluate(async () => {
         const { createNotebookStore } = await import('./notebook/store.js'),

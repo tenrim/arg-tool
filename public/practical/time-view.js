@@ -77,7 +77,7 @@ export function mountCountdown(main) {
     try {
       const r = await catalog.run('list');
       list = r.items;
-      f.zone.load(list);
+      await f.zone.load(list);
     } catch (e) {
       list = null;
       if (view.panel.isConnected && !view.panel.hidden) view.message(e.message, 'error');
@@ -265,8 +265,8 @@ export function mountMeeting(main) {
     try {
       const r = await catalog.run('list');
       list = r.items;
-      f.zone.load(list);
-      for (const p of places) p.zone.load(list);
+      await f.zone.load(list);
+      await Promise.all(places.map((p) => p.zone.load(list)));
     } catch (e) {
       list = null;
       if (view.panel.isConnected && !view.panel.hidden) view.message(e.message, 'error');

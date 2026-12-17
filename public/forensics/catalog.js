@@ -1,6 +1,19 @@
 import { STEGOVERITAS_OPTIONS, STEGOVERITAS_SOURCE } from './stegoveritas-catalog.js';
 export const IMAGE_SURVEY = 'image-survey';
 export const SERVER_FILE_LIMIT_BYTES = 20 * 1024 * 1024;
+const pdfModes = [
+  ['default', '基本信息'],
+  ['box', '页面框'],
+  ['meta', '完整元数据 XML'],
+  ['url', '文档 URL'],
+];
+const pdfExtractionAliases = [
+  'PDF 提取',
+  'PDF 附件提取',
+  'PDF 图片提取',
+  'PDF 文字提取',
+  'PDF 文字层',
+];
 
 const definitions = [
   [
@@ -186,6 +199,7 @@ export const FORENSICS_TASKS = Object.freeze(
             'APNG拆帧',
           ]
         : []),
+      ...(engine === 'pdfinfo' ? pdfExtractionAliases : []),
       description,
       ...(engine === 'stegoveritas'
         ? STEGOVERITAS_OPTIONS[0].choices.map(([, label]) => label)
@@ -198,6 +212,19 @@ export const FORENSICS_TASKS = Object.freeze(
             label,
             aliases: [`StegoVeritas ${label}`],
             controls: [{ selector: '#forensics-stegoveritas-mode', value: id, event: 'change' }],
+          })),
+        }
+      : {}),
+    ...(engine === 'pdfinfo'
+      ? {
+          directions: [...pdfModes, ['extract', '提取文字、图片和附件']].map(([id, label]) => ({
+            id,
+            label,
+            aliases: id === 'extract' ? pdfExtractionAliases : [],
+            controls: [
+              { selector: '#pdfinfo-location', value: 'local', event: 'change' },
+              { selector: '#pdfinfo-operation', value: id, event: 'change' },
+            ],
           })),
         }
       : {}),
@@ -270,12 +297,7 @@ export const FORENSICS_OPTIONS = Object.freeze({
     {
       key: 'mode',
       label: '信息范围',
-      choices: [
-        ['default', '基本信息'],
-        ['box', '页面框'],
-        ['meta', '完整元数据 XML'],
-        ['url', '文档 URL'],
-      ],
+      choices: pdfModes,
     },
   ],
   exiftool: [
@@ -291,30 +313,55 @@ export const FORENSICS_OPTIONS = Object.freeze({
     },
   ],
 });
+export function pdfInfoAction(location, mode) {
+  if (location === 'server') return '上传并用 Poppler 读取';
+  return mode === 'extract' ? '提取文字、图片和附件' : '读取 PDF 信息';
+}
+export function pdfInfoHelp(location = 'local', mode = 'default') {
+  const server = location === 'server';
+  return {
+    steps: [
+      server
+        ? '选择最多 20 MB 的 PDF，选择要读取的信息范围。'
+        : '选择最多 64 MB 的 PDF，在本机浏览器中处理。',
+      '加密文档可填写打开密码。点击“' + pdfInfoAction(location, mode) + '”。',
+      server
+        ? '查看 Poppler 返回的文档信息和诊断。'
+        : mode === 'extract'
+          ? '查看提取结果，按需下载文字、图片或附件。'
+          : '按所选操作查看基本信息、页面框、元数据或文档 URL。',
+    ],
+    tip: server
+      ? '点击上传按钮后，PDF 和填写的密码会发送到本站服务器。临时文件随处理容器删除，结果最多 64 MB，单次最多 240 秒。'
+      : '文件和密码留在本机，不会上传。切换到 Poppler 服务器后，须另行点击上传按钮才会发送。',
+  };
+}
 export const FORENSICS_HELP = Object.fromEntries(
   FORENSICS_TASKS.map((t) => [
     t.id,
-    t.engine === IMAGE_SURVEY
-      ? {
-          steps: [
-            '选择一张 PNG、JPEG、BMP、GIF、WebP 或经典 TIFF 图片。',
-            '选择检查范围，若已知隐写密码可一并填写，然后上传并分析。',
-            '直接查看诊断与图层，或点击“进入具体功能”，带上原图继续检查。',
-          ],
-          tip: '最多上传 20 MB，总分析时间最多 4 分钟。单项执行完毕只代表已完成检查，候选内容需要结合题目判断。',
-        }
-      : {
-          steps: [
-            '选择需要处理的原始文件，设置当前工具参数。',
-            '点击“上传并处理”，只运行当前选择的引擎。',
-            '查看完整诊断，下载单个文件或全部结果；修改输入或离页会停止当前任务。',
-          ],
-          tip:
-            t.description +
-            ' 文件会上传到本站独立处理容器，不会提交给第三方网站。上传文件合计最多 20 MB，完整结果最多 64 MB，单次最多 240 秒；超过限额明确失败。临时文件随任务容器删除。密码不保存到预设、网址或日志。' +
-            (t.engine === 'spectrogram'
-              ? '频谱图沿用上游最多 6 声道、8192 时间列的边界，超出时由结果说明。'
-              : ''),
-        },
+    t.engine === 'pdfinfo'
+      ? pdfInfoHelp()
+      : t.engine === IMAGE_SURVEY
+        ? {
+            steps: [
+              '选择一张 PNG、JPEG、BMP、GIF、WebP 或经典 TIFF 图片。',
+              '选择检查范围，若已知隐写密码可一并填写，然后上传并分析。',
+              '直接查看诊断与图层，或点击“进入具体功能”，带上原图继续检查。',
+            ],
+            tip: '最多上传 20 MB，总分析时间最多 4 分钟。单项执行完毕只代表已完成检查，候选内容需要结合题目判断。',
+          }
+        : {
+            steps: [
+              '选择需要处理的原始文件，设置当前工具参数。',
+              '点击“上传并处理”，只运行当前选择的引擎。',
+              '查看完整诊断，下载单个文件或全部结果；修改输入或离页会停止当前任务。',
+            ],
+            tip:
+              t.description +
+              ' 文件会上传到本站独立处理容器，不会提交给第三方网站。上传文件合计最多 20 MB，完整结果最多 64 MB，单次最多 240 秒；超过限额明确失败。临时文件随任务容器删除。密码不保存到预设、网址或日志。' +
+              (t.engine === 'spectrogram'
+                ? '频谱图沿用上游最多 6 声道、8192 时间列的边界，超出时由结果说明。'
+                : ''),
+          },
   ]),
 );

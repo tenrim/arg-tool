@@ -382,20 +382,23 @@ export function pngContainer(b) {
     poster: animation && !frames[0].usesIDAT ? rawPNG(poster) : null,
   };
 }
+function pngPasses(header) {
+  return header[12]
+    ? [
+        [0, 0, 8, 8],
+        [4, 0, 8, 8],
+        [0, 4, 4, 8],
+        [2, 0, 4, 4],
+        [0, 2, 2, 4],
+        [1, 0, 2, 2],
+        [0, 1, 1, 2],
+      ]
+    : [[0, 0, 1, 1]];
+}
 function validateInflate(f, header) {
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[header[9]],
     bits = channels * header[8],
-    passes = header[12]
-      ? [
-          [0, 0, 8, 8],
-          [4, 0, 8, 8],
-          [0, 4, 4, 8],
-          [2, 0, 4, 4],
-          [0, 2, 2, 4],
-          [1, 0, 2, 2],
-          [0, 1, 1, 2],
-        ]
-      : [[0, 0, 1, 1]];
+    passes = pngPasses(header);
   let expected = 0;
   const rows = [];
   for (const [x, y, dx, dy] of passes) {
@@ -424,6 +427,89 @@ function validateInflate(f, header) {
     if (decoder.err) fail('PNG 压缩数据或 Adler 校验无效。');
   }
   if (total !== expected || !decoder.ended) fail('PNG 解压像素不完整。');
+}
+// Crop the validated default PNG image in sample space. No RGBA8 expansion,
+// alpha premultiplication, palette remapping or truncation of 16-bit samples.
+export function pngGrid(bytes, columns, rows) {
+  if (
+    bytes.byteLength > LIMITS.file ||
+    ![columns, rows].every((n) => Number.isInteger(n) && n > 0) ||
+    columns * rows > 40
+  )
+    fail('图片最多 32 MB，网格最多 40 张。');
+  const b = new Uint8Array(bytes);
+  const { width, height, depth, colorType, chunks, colorChunks, globals } = pngContainer(b);
+  if (width * height > 8000000 || width < columns || height < rows)
+    fail('网格不能超过原图尺寸；原图最多 800 万像素。');
+  const header = b.slice(16, 29);
+  const bits = depth * [1, 0, 3, 1, 2, 0, 4][colorType];
+  const stride = Math.ceil((width * bits) / 8);
+  const packed = join(
+    chunks
+      .filter((c) => c.type === 'IDAT')
+      .map((c) => b.subarray(c.offset + 8, c.offset + 8 + c.length)),
+  );
+  const inflated = pako.inflate(packed);
+  const raw = new Uint8Array(stride * height);
+  const copy = (source, from, target, to) => {
+    if (bits >= 8) for (let i = 0; i < bits / 8; i++) target[to / 8 + i] = source[from / 8 + i];
+    else {
+      const sample = (source[from >> 3] >> (8 - bits - (from & 7))) & ((1 << bits) - 1);
+      target[to >> 3] |= sample << (8 - bits - (to & 7));
+    }
+  };
+  // Use UPNG's unfilter per Adam7 pass. Its 1-bit deinterlacer addresses
+  // columns modulo 4 instead of 8, so scatter packed samples explicitly.
+  let offset = 0;
+  for (const [x, y, dx, dy] of pngPasses(header)) {
+    const w = Math.ceil((width - x) / dx),
+      h = Math.ceil((height - y) / dy);
+    if (w <= 0 || h <= 0) continue;
+    const rowBytes = Math.ceil((w * bits) / 8);
+    UPNG.decode._filterZero(inflated, { ctype: colorType, depth }, offset, w, h);
+    for (let j = 0; j < h; j++) {
+      const start = offset + j * rowBytes,
+        dest = (y + j * dy) * stride;
+      if (dx === 1) raw.set(inflated.subarray(start, start + rowBytes), dest);
+      else
+        for (let i = 0; i < w; i++)
+          copy(inflated, start * 8 + i * bits, raw, dest * 8 + (x + i * dx) * bits);
+    }
+    offset += (rowBytes + 1) * h;
+  }
+  const extras = [...colorChunks, ...globals].map((c) => chunk(c.type, Uint8Array.from(c.data)));
+  if (extras.reduce((sum, c) => sum + c.length, 0) * columns * rows > 128 * 1024 * 1024)
+    fail('各分片颜色配置合计超过 128 MB。');
+  header[12] = 0;
+  const size = new DataView(header.buffer),
+    tiles = [];
+  for (let y = 0; y < rows; y++)
+    for (let x = 0; x < columns; x++) {
+      const left = Math.floor((x * width) / columns),
+        top = Math.floor((y * height) / rows);
+      const w = Math.floor(((x + 1) * width) / columns) - left,
+        h = Math.floor(((y + 1) * height) / rows) - top;
+      const rowBytes = Math.ceil((w * bits) / 8),
+        data = new Uint8Array((1 + rowBytes) * h);
+      for (let j = 0; j < h; j++) {
+        const start = (top + j) * stride * 8 + left * bits,
+          dest = j * (rowBytes + 1) + 1;
+        if (bits >= 8) data.set(raw.subarray(start / 8, start / 8 + rowBytes), dest);
+        else for (let i = 0; i < w; i++) copy(raw, start + i * bits, data, dest * 8 + i * bits);
+      }
+      size.setUint32(0, w);
+      size.setUint32(4, h);
+      tiles.push(
+        join([
+          signature,
+          chunk('IHDR', header),
+          ...extras,
+          chunk('IDAT', pako.deflate(data)),
+          chunk('IEND', new Uint8Array()),
+        ]),
+      );
+    }
+  return { width, height, tiles };
 }
 function pngPixels(raw) {
   const decoded = UPNG.decode(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));

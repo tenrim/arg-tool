@@ -68,6 +68,18 @@ test('日期差：正反向、包含结束日、周末和日历月末口径', ()
   });
   assert.equal(dateDifference('2024-03-01', '2024-02-28', true).signedDays, -2);
   assert.equal(dateDifference('2024-03-01', '2024-02-28', true).days, 3);
+  for (const [start, end, days, months, calendarDays] of [
+    ['2026-01-01', '2026-01-31', 31, 1, 0],
+    ['2026-01-31', '2026-01-01', 31, 1, 0],
+    ['2026-01-01', '2026-01-01', 1, 0, 1],
+    ['9999-12-31', '9999-12-31', 1, 0, 1],
+  ]) {
+    const span = dateDifference(start, end, true);
+    assert.deepEqual(
+      [span.days, span.years, span.months, span.calendarDays],
+      [days, 0, months, calendarDays],
+    );
+  }
   assert.equal(dateDifference('2025-01-31', '2025-02-28').months, 1);
   assert.equal(dateDifference('2025-01-31', '2025-02-28').calendarDays, 0);
   assert.equal(dateDifference('2026-10-24', '2026-10-24', true).weekdays, 0);
@@ -180,7 +192,21 @@ test('多时区会议：跨日、完整占用区间、秒边界、共同空档�
   assert.ok(found.suggestions.every((s) => s.rows.every((r) => r.available)));
   assert.throws(() => validateParticipants([]));
   assert.throws(() => validateParticipants(Array(13).fill(utcOnly[0])));
-  assert.throws(() => validateParticipants([{ start: '19:00', end: '09:00' }]));
+  assert.throws(() => validateParticipants([{ start: '19:00', end: '19:00' }]), /相同/);
+  const overnight = (time, duration, weekdays = false) =>
+    planMeeting({
+      utc: selectInstant(zones.get('Asia/Shanghai'), time).instant,
+      duration,
+      zones,
+      search: true,
+      participants: [{ zone: 'Asia/Shanghai', start: '22:00', end: '02:00', weekdays }],
+    });
+  const match = overnight('2026-01-15T23:00', 30);
+  assert.equal(match.suggestions[0].utc, match.utc);
+  assert.equal(overnight('2026-01-15T23:00', 180).rows[0].available, true);
+  assert.equal(overnight('2026-01-15T23:00', 181).rows[0].available, false);
+  assert.equal(overnight('2026-01-16T01:30', 30).rows[0].available, true);
+  assert.equal(overnight('2026-01-16T23:30', 60, true).rows[0].available, false);
   assert.throws(() => planMeeting({ utc, duration: 0, participants, zones }));
   const foldZone = await zone('America/New_York'),
     foldUTC = selectInstant(foldZone, '2026-11-01T01:30', 'earlier').instant,

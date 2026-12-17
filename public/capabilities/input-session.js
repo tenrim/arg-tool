@@ -61,7 +61,11 @@ export function createInputSession() {
     if (!family || typeof read !== 'function') return false;
     const input = normalizeInputSource(read.call(controller));
     if (!input) return false;
-    inputs.set(family, { owner: entry.id, input });
+    const stored = inputs.get(family);
+    const owner = entry.taskId || entry.id;
+    if (input.kind === 'text' && input.text === '' && stored && stored.owner !== owner)
+      return false;
+    inputs.set(family, { owner, input, origin: controller });
     return true;
   }
   function peek(entry) {
@@ -69,10 +73,17 @@ export function createInputSession() {
     return stored ? normalizeInputSource(stored.input) : null;
   }
   function adopt(entry, controller) {
+    // The owner still holds its own input, including any edits made since
+    // capture. Replaying it on return would discard its result and byte origin.
+    const stored = inputs.get(inputCompatibility(entry));
+    if (stored && stored.owner === (entry.taskId || entry.id) && stored.origin === controller)
+      return true;
     const input = peek(entry),
       write = controller?.adoptInput || controller?.adopt;
     if (!input || typeof write !== 'function') return false;
-    return write.call(controller, input) === true;
+    const accepted = write.call(controller, input) === true;
+    inputs.get(inputCompatibility(entry)).owner = accepted ? entry.taskId || entry.id : null;
+    return accepted;
   }
   return { capture, adopt, peek, clear: () => inputs.clear() };
 }

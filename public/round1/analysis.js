@@ -474,10 +474,8 @@ export function initAnalysis() {
       list.finish(items);
       updateStatus(
         view.status,
-        stopRequested
-          ? `已停止，保留 ${items.length} 个候选。`
-          : reportMessage(report, items.length),
-        report.status === 'failed' ? 'error' : 'info',
+        reportMessage(report, items.length, stopRequested),
+        report.errors.length || report.status === 'failed' ? 'error' : 'info',
       );
     } catch (error) {
       if (revision === generation) updateStatus(view.status, error.message, 'error');

@@ -284,19 +284,31 @@ try {
         if (id === 'sky') await page.locator('#sky-query').fill('M31');
         if (id === 'marine') await page.locator('#marine-query').fill('AB');
         const url = 'https://arg.test' + prefix + file;
-        await ctx.route(url, (r) => r.fulfill({ status: 503, body: 'Unavailable' }));
+        let failures = 0;
+        await ctx.route(url, (r) => {
+          failures++;
+          return r.fulfill({ status: 503, body: 'Unavailable' });
+        });
+        // A warmed worker legitimately serves cached records during an outage.
+        // Exercise a first download for this specific resource.
+        await page.evaluate(async () => {
+          (await import('./page-preparation.js')).clearPagePreparation();
+          (await import('./idle-worker.js')).clearIdleLookup();
+        });
         await page.locator('#' + id + (id === 'go' ? '-load' : '-run')).click();
         await page.waitForSelector('#' + id + '-status.error');
         assert.equal(
           await page.locator('#' + id + (id === 'go' ? '-save' : '-download')).isDisabled(),
           true,
         );
+        assert(failures > 0, file + ' reached the simulated outage');
         await ctx.unroute(url);
         if (id === 'go') await load();
         else await run(id);
       }
       await go('go');
-      await page.evaluate(() => {
+      await page.evaluate(async () => {
+        (await import('./page-preparation.js')).clearPagePreparation();
         window.__originalWorker = Worker;
         window.Worker = class {
           constructor() {

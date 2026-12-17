@@ -303,7 +303,7 @@ const nativeDefinitions = [
     'convert',
     '',
     true,
-    ['二进制', '八进制', '十进制', '十六进制', '2–36进制', 'binary', 'hex'],
+    ['二进制', '八进制', '十进制', '十六进制', '2–64进制', '64进制整数', 'binary', 'hex'],
   ],
   [
     'roman',
@@ -640,7 +640,7 @@ const nativeDefinitions = [
     'image',
     'image',
     false,
-    ['旋转图片', '裁剪图片', '调整尺寸', '图片编辑'],
+    ['旋转图片', '裁剪图片', '调整尺寸', '图片编辑', 'SVG', 'SVG 结构', '矢量图层'],
   ],
   [
     'image-steg',
@@ -701,7 +701,7 @@ const nativeDefinitions = [
     'generic',
     '',
     false,
-    ['拼图', '图像碎片', '拼接', '对齐', '旋转碎片'],
+    ['拼图', '图像碎片', '拼接', '对齐', '旋转碎片', '网格切图', '图片切片'],
   ],
   [
     'file',
@@ -1230,7 +1230,7 @@ const nativeDefinitions = [
     'generic',
     '',
     false,
-    ['抽帧', '多帧', '逐帧'],
+    ['抽帧', '多帧', '逐帧', '视频联系表', '视频时间戳总览'],
   ],
   [
     'video-audio',

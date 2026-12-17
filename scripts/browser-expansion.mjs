@@ -618,6 +618,18 @@ try {
             "word => word === 'cat' && (typeof fetch + ':' + word)",
           );
           assert.match(await runWords(page), /undefined:cat/);
+          for (const [code, type] of [
+            ['word => missingVariable', 'ReferenceError'],
+            ['word => tools.isword(word)', 'TypeError'],
+          ]) {
+            await input(page, 'word-code').fill(code);
+            await input(page, 'word-run').click();
+            await page.waitForFunction(
+              (type) => document.getElementById('word-status').textContent.includes(type),
+              type,
+            );
+            assert.equal(await input(page, 'word-output').inputValue(), '');
+          }
           await input(page, 'word-code').fill('word => { while (true) {} }');
           await input(page, 'word-run').click();
           await input(page, 'word-code').fill("word => word === 'dog' && word");

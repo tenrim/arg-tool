@@ -1,5 +1,5 @@
 import { parserError } from './expected-errors.js';
-import { binaryPlistBytes, parseBinaryPlist, preparePlistXML } from './binary-plist.js';
+import { binaryPlistBytes, parseBinaryPlist } from './binary-plist.js';
 import { structuredRecords } from './format-profiles.js';
 import { acquireCyberChef, releaseCyberChef } from '../cyberchef-client.js';
 import { defaults } from '../chef-tools/parameter-model.js';
@@ -162,7 +162,6 @@ export function cyberChefAdapter({ textOnly = false, ownedSuggestions = [] } = {
       const last = resolved.at(-1);
       const record = structuredRecords.find(([op]) => op === last.op);
       let remaining = resolved;
-      let plist;
       if (record && resolved.length > 1) {
         const prefix = await bake(input, resolved.slice(0, -1), signal);
         input = { type: 'bytes', bytes: prefix.bytes };
@@ -187,8 +186,6 @@ export function cyberChefAdapter({ textOnly = false, ownedSuggestions = [] } = {
         }
         if (input.type !== 'text' || !/<plist(?:\s[^<>]*)?>/.test(input.text))
           fail('INPUT_INVALID', '需要 XML 属性列表或 bplist00 字节。');
-        plist = preparePlistXML(input.text);
-        input = { type: 'text', text: plist.text };
       } else if (record) {
         if (input.type === 'text')
           input = { type: 'bytes', bytes: new TextEncoder().encode(input.text) };
@@ -222,8 +219,7 @@ export function cyberChefAdapter({ textOnly = false, ownedSuggestions = [] } = {
         result.dish?.type === 6
           ? { type: 'json', value: result.dish.value }
           : { type: 'bytes', bytes: result.bytes };
-      if (plist && typeof result.dish?.value === 'string') {
-        result.dish.value = plist.restore(result.dish.value);
+      if (last.op === 'P-list Viewer' && typeof result.dish?.value === 'string') {
         artifact = { type: 'bytes', bytes: new TextEncoder().encode(result.dish.value) };
       }
       const integerBytes =

@@ -1,6 +1,6 @@
 import { PRACTICAL_HELP } from './practical/help.js';
 import { FUN_HELP } from './fun-tools/help.js';
-import { FORENSICS_HELP } from './forensics/catalog.js';
+import { FORENSICS_HELP, pdfInfoHelp } from './forensics/catalog.js';
 import { element as uiElement, Button, ToolHelp, disclosureController } from './ui/index.js';
 import { EXPANSION_HELP } from './expansion/help.js';
 // Short, task-oriented guides. Keep labels in sync with the corresponding controls.
@@ -199,10 +199,10 @@ export const guides = {
   basics: {
     steps: [
       '选择 ASCII、数字进制、字符与 UTF-8 字节、转义或 A1Z26。选择方向、格式和进制，输入内容后点击转换，也可按 Ctrl / ⌘ + Enter。',
-      'ASCII 支持 0–127，可从对照表点选控制字符；字符码和字节输入可以用空格、Tab或换行分隔，连续空白视为一个分隔符。数字进制转换处理一个有符号整数，支持 2–36 进制。',
+      'ASCII 支持 0–127，可从对照表点选控制字符。字符码和字节可用空格、Tab 或换行分隔。数字进制转换支持 2–64 进制，每次输入一个有符号整数。',
       '需要反向处理结果时，先点“作为输入”，再切换方向；修改输入或参数会立即清除旧结果。',
     ],
-    tip: '字符码表示 Unicode 码点，UTF-8 字节表示实际编码字节，不能混用。字符明细最多显示256行。A1Z26 将 A–Z 对应1–26，不编码空白，也无法还原原有大小写与词间空格。所有转换调用现有 CyberChef 引擎。',
+    tip: '字符码表示 Unicode 码点，UTF-8 字节表示实际编码字节，不能混用。字符明细最多显示 256 行。A1Z26 将 A–Z 对应 1–26，不编码空白，也无法还原原有大小写与词间空格。进制高于 36 时区分大小写，64 进制中 + 和 / 分别代表 62 和 63。',
   },
   roman: {
     steps: [
@@ -490,7 +490,7 @@ export const guides = {
   analysis: {
     steps: [
       '粘贴解谜文字、编码或密文，点击“分析文本”。本机串联格式还原、扩展字节与整数编码、拼读字母、盲文、键盘映射、文字隐写、古典密码、查词和答案提取，最多 64 KB 输入。',
-      '候选按发现顺序展示。点击候选查看完整内容、各步依据和实际参数；复制、下载、作为输入或加入笔记本均使用完整结果。',
+      '分析时按发现顺序追加候选，完成后按评分排序，保留手动选中的候选。点击候选查看完整内容、各步依据和实际参数。复制、下载、作为输入或加入笔记本均使用完整结果。',
       '“检查隐藏字符”列出位置和类别，不自动清理原文。“字频、凯撒与维吉尼亚试解”保留原统计、凯撒候选和密钥试解，最多 20,000 个字符。',
       '已知文字密钥或提取索引可以直接填写。AES、RSA、密码机等在“已知算法、密钥或密码机设置”中补充原参数后执行，结果继续进入分析；不会猜造必需参数。',
       '在页面顶部的“分析深度”选择最多连续转换几次，可选 1 至 16 层，默认 3 层。“分析预算”默认最多尝试 8192 次、运行 10 分钟，也可切换为持续分析，直到完成或手动停止。两种模式均保留单项超时、结果数量与内存保护。默认每条分支只展开一层泛用移位、换位；持续模式允许在所选层数内继续组合。范围记录区分实际尝试、格式不匹配、缺条件及尚未检查；达到限额不算穷尽。停止会终止当前计算并保留已完成候选；修改输入、参数或离页才作废旧结果。',
@@ -739,14 +739,21 @@ export function addToolHelp(heading, actions, id, title) {
     hidden: true,
     attrs: { 'aria-labelledby': helpId + '-title' },
   });
-  help.append(...createToolHelpContent(id, title));
-  help.append(...new Set(notes));
+  const panel = heading.closest('.panel');
+  const location = panel.querySelector('#pdfinfo-location');
+  const mode = panel.querySelector('#pdfinfo-operation');
+  const refresh = () => {
+    const current = location && mode ? pdfInfoHelp(location.value, mode.value) : guide;
+    help.replaceChildren(...createToolHelpContent(id, title, current), ...new Set(notes));
+  };
+  location?.addEventListener('change', refresh);
+  mode?.addEventListener('change', refresh);
+  refresh();
   disclosureController(button, help, { closedLabel: '使用说明', openLabel: '收起说明' });
   actions.append(button);
   heading.after(help);
 }
-export function createToolHelpContent(id, title) {
-  const guide = guides[id];
+export function createToolHelpContent(id, title, guide = guides[id]) {
   if (!guide) throw Error('未登记该功能的使用说明。');
   const h = uiElement('h2');
   h.id = 'tool-help-' + id + '-title';

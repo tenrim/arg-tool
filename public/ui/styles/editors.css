@@ -25,17 +25,17 @@
   font-variant-ligatures: none;
 }
 .site-ui .graphic-engine .excalidraw {
-  --color-primary: #e9ab00;
-  --color-primary-darker: #b78000;
-  --color-primary-darkest: #7d5900;
-  --color-primary-light: #342b15;
-  --island-bg-color: #141b29;
-  --popup-bg-color: #141b29;
-  --button-hover-bg: #263148;
-  --default-bg-color: #0b1019;
-  --text-primary-color: #e2e8f0;
-  --color-on-primary-container: #e9ab00;
-  --color-primary-container: #342b15;
+  --color-primary: var(--accent);
+  --color-primary-darker: var(--accent-strong);
+  --color-primary-darkest: var(--accent-strong);
+  --color-primary-light: var(--accent-bg);
+  --island-bg-color: var(--surface);
+  --popup-bg-color: var(--surface);
+  --button-hover-bg: var(--surface-raised);
+  --default-bg-color: var(--bg-deep);
+  --text-primary-color: var(--ink);
+  --color-on-primary-container: var(--accent);
+  --color-primary-container: var(--accent-bg);
   font-family: var(--body);
 }
 .site-ui
@@ -49,13 +49,13 @@
   box-shadow: 0 2px 10px #0004;
 }
 .site-ui .graphic-engine .excalidraw {
-  --color-surface-primary-container: #3d3119;
-  --color-primary-light-darker: #3d3119;
-  --color-brand-hover: #e9ab00;
-  --color-brand-active: #e9ab00;
-  --color-primary-hover: #e9ab00;
+  --color-surface-primary-container: var(--accent-bg);
+  --color-primary-light-darker: var(--accent-bg);
+  --color-brand-hover: var(--accent);
+  --color-brand-active: var(--accent);
+  --color-primary-hover: var(--accent);
 }
-/* Dark chrome is independent of artwork colors. Palette, canvas, eyedropper
+/* Editor chrome is independent of artwork colors. Palette, canvas, eyedropper
    and library previews share the same literal colors as saved/exported data. */
 .site-ui .graphic-engine .excalidraw {
   --theme-filter: none;
@@ -293,17 +293,25 @@
 .site-ui .notebook-editor .notebook-diagram-paper text {
   fill: #17202b;
 }
-.site-ui .notebook-editor:not([data-content-theme='dark']) .vditor-reset {
+:root:not([data-ui-mode='light'])
+  .site-ui
+  .notebook-editor:not([data-content-theme='dark'])
+  .vditor-reset {
   background: #fafbfc;
   color: #18202b;
 }
-.site-ui
+:root:not([data-ui-mode='light'])
+  .site-ui
   .notebook-editor:not([data-content-theme='dark'])
   .vditor-reset
   :is(h1, h2, h3, h4, h5, h6) {
   color: #18202b;
 }
-.site-ui .notebook-editor:not([data-content-theme='dark']) .vditor-reset a {
+:root:not([data-ui-mode='light'])
+  .site-ui
+  .notebook-editor:not([data-content-theme='dark'])
+  .vditor-reset
+  a {
   color: #006d85;
 }
 .site-ui

@@ -199,6 +199,12 @@
   max-width: 100%;
   margin: 0;
 }
+.site-ui.workbench-app
+  .ui-conversion-controls
+  .chef-args
+  > [data-ui='field']:has(> input[type='number']) {
+  --ui-field-min-width: 10rem;
+}
 .site-ui.workbench-app .ui-conversion-controls [data-ui='check-group'] {
   flex: 0 0 auto;
   max-width: 100%;
@@ -464,6 +470,28 @@
   .site-ui.workbench-app :is(textarea, input, button, [data-ui='select']) {
     scroll-margin-bottom: 112px;
   }
+}
+.site-ui.workbench-app .material-workspace {
+  min-inline-size: 0;
+  margin-block: 0.75rem;
+}
+.site-ui.workbench-app .material-workspace > [data-ui='box'] {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.site-ui.workbench-app .material-workspace :is(pre, table) {
+  max-inline-size: 100%;
+  overflow: auto;
+}
+.site-ui.workbench-app .material-workspace td,
+.site-ui.workbench-app .material-workspace th {
+  padding: 0.25rem 0.6rem;
+  text-align: start;
+  white-space: pre-wrap;
+}
+.site-ui.workbench-app .material-workspace [data-ui='button'] > canvas {
+  display: block;
+  margin-inline: auto;
 }
 .site-ui.workbench-app .ct-input-guidance {
   align-items: center;

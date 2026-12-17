@@ -1,4 +1,3 @@
-@import url('./ui-theme.css');
 @import url('./navigation.css');
 * {
   box-sizing: border-box;
@@ -86,7 +85,7 @@ a {
   top: 0;
   z-index: 30;
   border-bottom: 1px solid var(--line);
-  background: rgba(10, 14, 23, 0.94);
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
   backdrop-filter: blur(14px);
 }
 .header-inner {
@@ -103,7 +102,7 @@ a {
   display: flex;
   gap: 14px;
   align-items: center;
-  color: #fff;
+  color: var(--heading);
   flex-shrink: 0;
 }
 .brand:hover {
@@ -150,7 +149,7 @@ a {
   display: none;
   background: transparent;
   color: var(--accent);
-  border: 1px solid rgba(240, 165, 0, 0.5);
+  border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent);
   padding: 8px 12px;
   border-radius: var(--radius);
   font: 0.875rem var(--mono);
@@ -172,7 +171,7 @@ a {
 .sidebar {
   position: relative;
   z-index: 5;
-  background: rgba(7, 11, 18, 0.72);
+  background: color-mix(in srgb, var(--bg-deep) 72%, transparent);
   border-bottom: 1px solid var(--line);
   padding: 0 max(32px, calc((100vw - 1280px) / 2));
 }
@@ -205,8 +204,8 @@ a {
   font: 0.875rem var(--mono);
 }
 .nav-item:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.025);
+  color: var(--heading);
+  background: color-mix(in srgb, var(--heading) 2.5%, transparent);
 }
 .nav-item.active {
   color: var(--accent);
@@ -247,7 +246,7 @@ main {
   position: absolute;
   right: 8px;
   top: -22px;
-  color: rgba(226, 232, 240, 0.035);
+  color: color-mix(in srgb, var(--ink) 3.5%, transparent);
   font: 700 8rem/1.2 var(--mono);
   z-index: -1;
   pointer-events: none;
@@ -264,17 +263,17 @@ main {
 h1 {
   font: 900 clamp(2rem, 3.5vw, 3.25rem)/1.35 var(--serif);
   letter-spacing: 0.015em;
-  color: #fff;
+  color: var(--heading);
   margin: 0;
 }
 h2 {
   font: 700 1.125rem/1.55 var(--serif);
-  color: #fff;
+  color: var(--heading);
   margin: 0 0 14px;
 }
 h3 {
   font: 700 1.125rem/1.5 var(--serif);
-  color: #fff;
+  color: var(--heading);
   margin: 8px 0;
 }
 .page-tag {
@@ -293,7 +292,7 @@ h3 {
 .tool-library {
   min-width: 0;
   border: 1px solid var(--line);
-  background: rgba(7, 11, 18, 0.7);
+  background: color-mix(in srgb, var(--bg-deep) 70%, transparent);
   padding: 17px 14px;
 }
 .library-caption {
@@ -336,7 +335,7 @@ h3 {
 }
 .filter-row button.selected {
   color: var(--accent);
-  border-color: rgba(240, 165, 0, 0.4);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
   background: var(--accent-bg);
 }
 .tool-list {
@@ -365,7 +364,7 @@ h3 {
   font: 0.875rem/1.6 var(--mono);
 }
 .tool-button:hover {
-  background: rgba(255, 255, 255, 0.025);
+  background: color-mix(in srgb, var(--heading) 2.5%, transparent);
   color: var(--ink);
 }
 .tool-button.selected {
@@ -392,7 +391,7 @@ h3 {
 .tool-heading h2 {
   font: 700 1.75rem/1.4 var(--serif);
   margin: 8px 0;
-  color: #fff;
+  color: var(--heading);
 }
 .tool-heading p:not(.micro-label) {
   font-size: 0.875rem;
@@ -408,7 +407,7 @@ h3 {
 }
 #load-example {
   color: var(--cyan);
-  border: 1px solid rgba(0, 212, 255, 0.3);
+  border: 1px solid color-mix(in srgb, var(--cyan) 30%, transparent);
   padding: 7px 12px;
   min-height: 36px;
 }
@@ -496,7 +495,7 @@ select {
   padding: 12px 14px;
   border-bottom: 1px solid var(--line);
   font: 0.875rem/1.5 var(--mono);
-  background: rgba(26, 34, 54, 0.45);
+  background: color-mix(in srgb, var(--surface-raised) 45%, transparent);
 }
 .editor-label > span {
   font: 0.6875rem var(--mono);
@@ -688,7 +687,7 @@ select {
 .chef-step {
   min-width: 0;
   border: 1px solid var(--line);
-  border-top: 2px solid rgba(0, 212, 255, 0.3);
+  border-top: 2px solid color-mix(in srgb, var(--cyan) 30%, transparent);
   padding: 12px;
   background: var(--surface);
 }
@@ -931,7 +930,7 @@ select {
 .pipeline-step {
   background: var(--bg);
   border: 1px solid var(--line);
-  border-left: 2px solid rgba(240, 165, 0, 0.4);
+  border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
   padding: 14px;
   margin: 14px 0;
 }
@@ -1000,7 +999,7 @@ select {
   justify-content: center;
   flex-direction: column;
   gap: 7px;
-  border: 1px dashed #40506a;
+  border: 1px dashed var(--outline);
   background: var(--bg-deep);
   cursor: pointer;
   position: relative;
@@ -1214,7 +1213,7 @@ audio {
   height: 48px;
   border-radius: 50%;
   background: var(--bg-deep);
-  border: 1px solid #40506a;
+  border: 1px solid var(--outline);
   color: var(--muted);
   font: 0.8125rem var(--mono);
 }
@@ -1284,14 +1283,14 @@ audio {
   padding: 24px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-left: 2px solid rgba(0, 212, 255, 0.45);
+  border-left: 2px solid color-mix(in srgb, var(--cyan) 45%, transparent);
   overflow-wrap: anywhere;
 }
 .resource-card:hover {
   border-left-color: var(--cyan);
 }
 .resource-card:nth-child(even) {
-  border-left-color: rgba(240, 165, 0, 0.5);
+  border-left-color: color-mix(in srgb, var(--accent) 50%, transparent);
 }
 .resource-card p:not(.micro-label) {
   font-size: 0.875rem;
@@ -1389,8 +1388,8 @@ noscript p {
     left: 20px;
     right: 20px;
     z-index: 40;
-    border: 1px solid #40506a;
-    background: rgba(10, 14, 23, 0.98);
+    border: 1px solid var(--outline);
+    background: color-mix(in srgb, var(--bg) 98%, transparent);
     box-shadow: 0 24px 80px #0009;
     padding: 18px;
     max-height: calc(100vh - 96px);
@@ -1416,7 +1415,7 @@ noscript p {
     white-space: normal;
   }
   .nav-item.active {
-    border-color: rgba(240, 165, 0, 0.3);
+    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
     background: var(--accent-bg);
   }
   .nav-number {
@@ -1476,7 +1475,7 @@ noscript p {
     padding: 8px 12px;
   }
   .tool-button.selected {
-    border-color: rgba(240, 165, 0, 0.45);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   }
   .filter-row {
     padding: 12px 0;

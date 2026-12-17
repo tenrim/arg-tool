@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import assert from 'node:assert/strict';
-import { chooseNativeTask } from './browser-navigation.mjs';
+import { chooseNativeTask, coldStart } from './browser-navigation.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -55,6 +55,7 @@ try {
   });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
+  await coldStart(page);
   await page.goto('https://arg.test/#image');
   const png = await page.evaluate(() => {
     const c = document.createElement('canvas');

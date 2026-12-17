@@ -1529,6 +1529,28 @@ try {
       });
       assert.equal(failed.status, 'failed');
       assert.equal(failed.errors[0].code, 'ENGINE_UNAVAILABLE');
+      const visible = await context.newPage();
+      try {
+        await visible.goto(site.base);
+        await chooseNativeTask(visible, 'native:cipher-detect');
+        await visible.locator('#analysis-depth').selectOption('1');
+        await visible.locator('#analysis-input').fill('XIV');
+        await visible.locator('#analysis-magic').click();
+        await visible.waitForFunction(
+          () => {
+            const status = document.getElementById('analysis-status');
+            return (
+              status.classList.contains('error') &&
+              status.textContent.includes('部分尝试失败') &&
+              status.textContent.includes('上限')
+            );
+          },
+          null,
+          { timeout: 45000 },
+        );
+      } finally {
+        await visible.close();
+      }
       await context.unroute('**/clue-analysis/worker.js');
       const recovered = await page.evaluate(async () => {
         const session = createSession();
