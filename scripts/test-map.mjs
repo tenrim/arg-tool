@@ -90,7 +90,7 @@ browserSuites.push('clue-analysis', 'clue-stream', 'worker-reuse');
 browserSuites.push('analysis-unlock');
 browserSuites.push('fun-tools');
 browserSuites.push('fun-tools-advanced');
-browserSuites.push('forensics', 'image-survey-local', 'image-survey-tools');
+browserSuites.push('forensics', 'image-survey-local', 'image-survey-tools', 'image-evidence');
 browserSuites.push('stegoveritas');
 browserSuites.push('coderunner-server', 'novice-workflow', 'homepage', 'disclosure-motion');
 browserSuites.push(
@@ -116,6 +116,7 @@ export const sharedBrowserRules = [
     /^public\/(?:settings-page|tool-preferences|parameter-presets|cyberchef|result-recording|hunt-media|file-workbench\/(?:page|catalog)|media-workspace\/audio|chef-tools\/(?:task-view|result-view)|basics\/(?:session|foundation)|expansion\/session|fun-tools\/text-engine|round4\/grid-cutter|video\/(?:index|commands))\.js$/,
     'retained-results',
   ],
+  [/^public\/(?:material-tools\/svg|animation\/core|image-steg-view)\.js$/, 'image-evidence'],
   [/^public\/file-workbench\/(?:folder|page|worker)\.js$/, 'material-tools'],
   [/^public\/(?:file-workbench\/page|chef-tools\/task-view|app)\.js$/, 'file-drop'],
   [/^public\/(?:idle-worker|cyberchef-client|video\/runtime)\.js$/, 'page-preparation'],
@@ -127,18 +128,30 @@ export const rules = [
   [/^public\/material-tools\//, ['material-tools'], ['material-tools']],
   [/^public\/(?:page-preparation|prepared-worker)\.js$/, ['page-preparation', 'worker-reuse']],
   [
-    /^scripts\/browser-image-survey\.mjs$/,
-    ['image-survey-local', 'image-survey-tools'],
-    ['image-survey'],
+    /^public\/(?:forensics\/(?:image-(?:profile|outcome|format|plan)|png-evidence)|png-palette)\.js$|^services\/forensics\/image-(?:survey|supplements)\.mjs$|^scripts\/test-image-supplements\.mjs$|^tests\/fixtures\/image-survey\.mjs$/,
+    ['image-evidence', 'image-survey-tools'],
+    ['image-survey', 'image-survey-evidence'],
   ],
   [
-    /^public\/forensics\/(?:local-image-[\w-]+|hideinfo|image-result(?:s|-card)?)\.js$|^scripts\/browser-image-survey-local\.mjs$|^tests\/image-survey\.test\.mjs$/,
-    ['image-survey-local', 'image-survey-tools'],
-    ['image-survey'],
+    /^scripts\/browser-image-survey\.mjs$/,
+    ['image-survey-local', 'image-survey-tools', 'image-evidence'],
+    ['image-survey', 'image-survey-evidence'],
+  ],
+  [
+    /^public\/forensics\/(?:local-image-[\w-]+|hideinfo|zsteg-output|image-result(?:s|-card)?)\.js$|^scripts\/browser-image-survey-local\.mjs$|^tests\/image-survey\.test\.mjs$/,
+    ['image-survey-local', 'image-survey-tools', 'image-evidence'],
+    ['image-survey', 'image-survey-evidence'],
   ],
   [
     /^public\/forensics\/page\.js$/,
-    ['forensics', 'image-survey-local', 'image-survey-tools', 'material-tools', 'file-drop'],
+    [
+      'forensics',
+      'image-survey-local',
+      'image-survey-tools',
+      'image-evidence',
+      'material-tools',
+      'file-drop',
+    ],
     ['forensics', 'image-survey'],
   ],
   [/^public\/barcode-reader\.js$/, ['hunt-media-smoke', 'image-survey-local'], []],

@@ -1,11 +1,11 @@
 import {
   FORENSICS_TASKS,
   FORENSICS_OPTIONS,
+  IMAGE_SURVEY,
   SERVER_FILE_LIMIT_BYTES,
 } from '../../public/forensics/catalog.js';
-import { runContainer } from './process.mjs';
+import { containerExecutor } from './process.mjs';
 import { streamImageSurvey } from './image-survey.mjs';
-import { IMAGE_SURVEY } from '../../public/forensics/image-plan.js';
 const engines = new Set(FORENSICS_TASKS.map((t) => t.engine));
 // Base64 adds one third; reserve JSON overhead without increasing the file cap.
 const limit = 28 * 1024 * 1024;
@@ -79,7 +79,8 @@ export function validateJob(value) {
     ...(attachment ? { attachment } : {}),
   };
 }
-export function createForensicsService({ env = process.env, execute = runContainer } = {}) {
+export function createForensicsService({ env = process.env, execute: run } = {}) {
+  const execute = containerExecutor(env, run);
   let active = null,
     closed = false;
   const rates = new Map();

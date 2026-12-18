@@ -422,13 +422,13 @@ try {
     const versions = page.locator('#about-versions'),
       versionSummary = versions.locator(':scope>summary'),
       currentVersion = versions.locator(`[data-current-version="${APP_VERSION}"]`);
-    assert.equal(APP_VERSION, 'V2.5');
+    assert.equal(APP_VERSION, 'V2.5.3');
     assert.equal(await versions.getAttribute('open'), null, 'Version history starts collapsed');
     assert.equal(await versionSummary.textContent(), `版本更新 · ${APP_VERSION}`);
     assert.equal(await currentVersion.isVisible(), false);
     await versionSummary.click();
     await currentVersion.waitFor({ state: 'visible' });
-    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · 六套外观主题与工具修正`);
+    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · 图片隐写综合分析升级`);
     assert.equal(
       await versions.locator('[data-release-version="V1.0"]').count(),
       1,
@@ -449,6 +449,28 @@ try {
     assert.equal(await previousRelease.getAttribute('open'), null);
     const currentChanges = await versions.locator(':scope>ul').textContent();
     for (const feature of [
+      '仅本地检查（不上传）',
+      '二维码和条形码',
+      '反色码',
+      'GIF、APNG',
+      '每帧延迟',
+      '化物为图',
+      '全透明像素',
+      '调色板',
+      'SVG',
+      '多编码字符串',
+      '缩略图',
+      'XMP',
+      '未能判定',
+      'OutGuess',
+      'ZIP',
+      '笔记',
+      '单独部署可选服务',
+    ])
+      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+    const v25Changes = await versions.locator('[data-release-version="V2.5"]').textContent();
+    assert.match(v25Changes, /六套外观主题与工具修正/);
+    for (const feature of [
       '迷雾、沧澜、松笺、星云、绯页和蓝图',
       '卡片阴影',
       '预设',
@@ -458,7 +480,7 @@ try {
       '透明像素',
       '完整学名',
     ])
-      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+      assert.ok(v25Changes.includes(feature), feature + ' 保留在 V2.5 历史记录');
     const v24Changes = await versions.locator('[data-release-version="V2.4"]').textContent();
     assert.match(v24Changes, /文件拖入与解谜素材整理/);
     for (const feature of [

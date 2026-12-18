@@ -31,7 +31,8 @@ import { resultRecording } from '../result-recording.js';
 import { STEGOVERITAS_TIPS, STEGOVERITAS_REUSED } from './stegoveritas-catalog.js';
 import { IMAGE_SURVEY, surveyPlan, surveyOptions } from './image-plan.js';
 import { zstegDisplayText } from './zsteg-output.js';
-import { localImagePlan } from './local-image-plan.js';
+import { imageOutcome } from './image-outcome.js';
+import { isSvg, localImagePlan } from './local-image-plan.js';
 
 function bytes(value) {
   if (typeof Uint8Array.fromBase64 === 'function') return Uint8Array.fromBase64(value);
@@ -75,8 +76,13 @@ export function mountForensics(host, { openTool, loadImage, receiveFileImage }) 
       current,
     );
     if (!active) return;
-    if (step.engine === 'barcode') await loadImage(original, active);
-    else if (step.engine === 'hideinfo') receiveFileImage(original);
+    if (['barcode', 'palette', 'transparent', 'svg'].includes(step.engine)) {
+      const file =
+        step.engine === 'svg' && original.type !== 'image/svg+xml'
+          ? new File([original], original.name, { type: 'image/svg+xml' })
+          : original;
+      await loadImage(file, active);
+    } else if (step.engine === 'hideinfo') receiveFileImage(original);
     else if (step.engine === 'animation') {
       const picker = document.getElementById('video-file');
       const transfer = new DataTransfer();
@@ -166,14 +172,15 @@ function mount(host, task, openStep) {
   function selectOriginal(value) {
     file = value;
     updateStatus(filename, file ? `${file.name}（${file.size} 字节）` : '尚未选择文件');
-    preview.show(file);
+    if (survey) syncSurvey();
+    preview.show(survey && namedSvg() ? null : file);
   }
   const input = Input({
     type: 'file',
     attrs: {
       'aria-label': '选择待分析文件',
       ...(task.engine === 'pdfinfo' ? { accept: '.pdf,application/pdf' } : {}),
-      ...(survey ? { accept: '.png,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff' } : {}),
+      ...(survey ? { accept: '.png,.apng,.jpg,.jpeg,.bmp,.gif,.webp,.tif,.tiff,.svg' } : {}),
     },
     on: {
       change: () => {
@@ -265,18 +272,36 @@ function mount(host, task, openStep) {
   }
   options.get('mode')?.addEventListener('change', updateMode);
   updateMode();
-  if (task.password)
-    form.append(
-      Field({
+  const passwordField = task.password
+    ? Field({
         label: task.engine === 'outguess' ? '密钥（可留空）' : '密码（可留空）',
         control: password,
-      }),
-    );
+      })
+    : null;
+  if (passwordField) form.append(passwordField);
   const transferNotice = Status({
-    text: survey
-      ? '图片最多 20 MB。条码、动图帧与化物为图在本地检查，同时上传至本站进行隔离分析。服务端最长 4 分钟。'
-      : '服务器处理：点击后上传到本站，不发送到第三方网站；临时文件随任务结束删除。',
+    text: '服务器处理：点击后上传到本站，不发送到第三方网站；临时文件随任务结束删除。',
   });
+  const namedSvg = () => file && (/\.svg$/i.test(file.name) || file.type === 'image/svg+xml');
+  function syncSurvey() {
+    const svg = Boolean(namedSvg());
+    const local = svg || options.get('depth').value === 'local';
+    fields.get('depth').hidden = svg;
+    passwordField.hidden = local;
+    run.textContent = svg ? '在本机检查 SVG' : local ? '在本机分析图片' : '上传并分析图片';
+    transferNotice.textContent = svg
+      ? 'SVG 最多 8 MB，仅在本机读取结构，不执行脚本或加载外链。'
+      : local
+        ? '图片最多 20 MB。按格式在本机检查条码、动图、化物为图、透明像素和调色板，不上传图片。'
+        : (options.get('depth').value === 'deep' ? '深入检查包含多编码字符串和元数据附件。' : '') +
+          '图片最多 20 MB。在本机检查的同时上传至本站隔离分析，服务端最长 4 分钟。SVG 仅在本机检查。';
+  }
+  if (survey) {
+    const depth = options.get('depth');
+    depth.append(Option('仅本地检查（不上传）', 'local'));
+    depth.addEventListener('change', syncSurvey);
+    syncSurvey();
+  }
   controls.append(
     FilePicker({ input, triggerLabel: survey ? '选择图片' : '选择文件', showFilename: false }),
     filename,
@@ -394,15 +419,29 @@ function mount(host, task, openStep) {
       const buffer = await original.arrayBuffer();
       if (signal.aborted) return;
       const depth = options.get('depth')?.value;
-      const plan = survey
-        ? surveyPlan(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 32)), depth)
-        : null;
-      const data = encoded(buffer);
+      const rawBytes = new Uint8Array(buffer);
+      const svg = survey && isSvg(rawBytes);
+      if (survey && namedSvg() && !svg)
+        throw Error('SVG 文档开头无效或含有不受支持的声明。未上传文件。');
+      const localOnly = svg || (survey && depth === 'local');
+      const plan = svg ? { format: 'svg', steps: [] } : survey ? surveyPlan(rawBytes, depth) : null;
+      if (localOnly) {
+        plan.steps = [];
+        plan.skipped = [];
+      }
+      const data = localOnly ? null : encoded(buffer);
       const attached = extra
         ? { filename: extra.name, data: encoded(await extra.arrayBuffer()) }
         : null;
       if (rev !== revision) return;
-      updateStatus(status, survey ? '正在上传并识别图片…' : '正在上传并运行 ' + task.engine + '…');
+      updateStatus(
+        status,
+        localOnly
+          ? '正在本机检查…'
+          : survey
+            ? '正在上传并识别图片…'
+            : '正在上传并运行 ' + task.engine + '…',
+      );
       const request = () =>
         fetch('/api/forensics/run', {
           method: 'POST',
@@ -425,16 +464,18 @@ function mount(host, task, openStep) {
         const { showImageSurvey } = await import('./image-results.js');
         if (rev !== revision || signal.aborted) return;
         await showImageSurvey(
-          async () => {
-            const response = await request();
-            if (!response.ok) {
-              const value = await readForensicsJson(response);
-              throw Error(value.error || '处理服务返回错误');
-            }
-            if (!response.headers.get('Content-Type')?.includes('application/x-ndjson'))
-              throw Error('服务器尚未提供图片综合分析服务。');
-            return response;
-          },
+          localOnly
+            ? null
+            : async () => {
+                const response = await request();
+                if (!response.ok) {
+                  const value = await readForensicsJson(response);
+                  throw Error(value.error || '处理服务返回错误');
+                }
+                if (!response.headers.get('Content-Type')?.includes('application/x-ndjson'))
+                  throw Error('服务器尚未提供图片综合分析服务。');
+                return response;
+              },
           {
             result,
             link,
@@ -442,7 +483,7 @@ function mount(host, task, openStep) {
             recording,
             signal,
             plan,
-            localSteps: localImagePlan(plan.format, new Uint8Array(buffer)),
+            localSteps: localImagePlan(plan.format, rawBytes),
             original,
             buffer,
             openStep: (step) => openStep(step, original, depth, () => rev === revision),
@@ -459,6 +500,12 @@ function mount(host, task, openStep) {
       if (!value.complete || !Array.isArray(value.files)) throw Error('结果不完整');
       outputFiles = value.files.map((f) => ({ name: f.name, bytes: bytes(f.data) }));
       result.replaceChildren();
+      const outcome = imageOutcome(
+        { engine: task.engine, options: { mode: options.get('mode')?.value } },
+        value.result,
+        outputFiles,
+        rawBytes,
+      );
       const report = JSON.stringify(value.result, null, 2);
       const rawLogs = outputFiles.filter((f) => /logs\/.*\.bin$/.test(f.name));
       const text = [
@@ -471,7 +518,9 @@ function mount(host, task, openStep) {
         minRows: 4,
         maxRows: 18,
       });
-      if (
+      if (outcome.kind === 'notice') {
+        setTextareaValue(textarea, [outcome.message, report].join('\n\n'));
+      } else if (
         task.engine === 'zsteg' &&
         options.get('mode').value !== 'extract' &&
         Array.isArray(value.result.output)
@@ -543,10 +592,14 @@ function mount(host, task, openStep) {
       }));
       updateStatus(
         status,
-        value.result.status === 'ok'
-          ? '处理完成，完整输出与文件已保留。'
-          : '本次未成功提取或检查发现错误，请查看诊断。',
-        value.result.status === 'ok' ? 'success' : 'error',
+        outcome.summary ||
+          outcome.message ||
+          (outcome.kind === 'ok'
+            ? '处理完成，完整输出与文件已保留。'
+            : outcome.kind === 'empty'
+              ? '未检出符合条件的内容，完整诊断已保留。'
+              : '本次未成功提取或检查发现错误，请查看诊断。'),
+        outcome.tone,
       );
     } catch (error) {
       if (rev === revision && releasePdf) {

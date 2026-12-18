@@ -20,7 +20,7 @@ const definitions = [
     IMAGE_SURVEY,
     '图片隐写综合分析',
     'image-stego',
-    '上传一张图片，按格式检查元数据、字符串、嵌入文件和隐写线索，并浏览位平面与颜色重映射。',
+    '按原图格式检查二维码、动图、透明像素、调色板和隐写线索。深入检查补充元数据附件与多编码字符串。SVG 仅在本机检查。',
     'https://github.com/Zeecka/AperiSolve',
     'MIT',
   ],
@@ -344,11 +344,11 @@ export const FORENSICS_HELP = Object.fromEntries(
       : t.engine === IMAGE_SURVEY
         ? {
             steps: [
-              '选择一张 PNG、JPEG、BMP、GIF、WebP 或经典 TIFF 图片。',
-              '选择检查范围，若已知隐写密码可一并填写，然后上传并分析。',
+              '选择 PNG、JPEG、BMP、GIF、WebP、经典 TIFF 或 SVG。',
+              '仅本地检查不会上传图片。常规和深入检查会上传原图，可填写已知口令。SVG 始终只在本机检查。',
               '直接查看诊断与图层，或点击“进入具体功能”，带上原图继续检查。',
             ],
-            tip: '最多上传 20 MB，总分析时间最多 4 分钟。单项执行完毕只代表已完成检查，候选内容需要结合题目判断。',
+            tip: '图片最多 20 MB，SVG 最多 8 MB。服务端最多运行 4 分钟。未检出只说明当前方法没有找到候选，遇到检查失败可查看原始日志。',
           }
         : {
             steps: [

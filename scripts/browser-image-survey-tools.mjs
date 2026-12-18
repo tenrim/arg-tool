@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { chooseNativeTask } from './browser-navigation.mjs';
 import { startBrowserTestSite } from './browser-test-site.mjs';
 import { FORENSICS_TASKS } from '../public/forensics/catalog.js';
+import { gif } from '../tests/fixtures/animation.mjs';
 import { surveyPlan } from '../public/forensics/image-plan.js';
 
 // Exercise every continuation with deterministic result streams; browser-image-survey
@@ -21,7 +22,7 @@ try {
     await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]),
     'base64',
   );
-  const inputs = [png, Buffer.from('ffd8ff', 'hex'), Buffer.from('GIF89a')];
+  const inputs = [png, Buffer.from('ffd8ff', 'hex'), gif({ count: 1 })];
   const seen = new Set();
   let posted;
   await page.route('**/api/forensics/run', (route) => {

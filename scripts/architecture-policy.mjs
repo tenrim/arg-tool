@@ -24,6 +24,7 @@ export const bridges = [
   ...[
     ['public/file-workbench/page.js', ['pdf', 'panel', 'sheets', 'sheet-selection']],
     ['public/forensics/page.js', ['pdf']],
+    ['public/forensics/local-image-checks.js', ['svg']],
     ['public/video/index.js', ['panel', 'sheets', 'sheet-selection']],
     ['public/round4/grid-cutter.js', ['panel']],
     ['public/character-tables/font-inspector.js', ['panel']],
@@ -40,6 +41,16 @@ export const bridges = [
     'public/forensics/local-image-checks.js',
     'public/animation/client.js',
     '综合分析复用可取消的完整动画解码与合成帧导出；图片综合分析浏览器回归。',
+  ],
+  [
+    'public/forensics/png-evidence.js',
+    'public/animation/core.js',
+    '综合分析和网格切片共用原始 PNG 样本、去滤波和无损导出；原始透明 RGB 与 16 位样本回归。',
+  ],
+  [
+    'public/forensics/png-evidence.js',
+    'public/png-palette.js',
+    '综合分析和图片隐写提取共用原始 PLTE/tRNS 读取器；索引与透明色回归。',
   ],
   [
     'public/forensics/hideinfo.js',

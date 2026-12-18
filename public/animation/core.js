@@ -428,19 +428,13 @@ function validateInflate(f, header) {
   }
   if (total !== expected || !decoder.ended) fail('PNG 解压像素不完整。');
 }
-// Crop the validated default PNG image in sample space. No RGBA8 expansion,
-// alpha premultiplication, palette remapping or truncation of 16-bit samples.
-export function pngGrid(bytes, columns, rows) {
-  if (
-    bytes.byteLength > LIMITS.file ||
-    ![columns, rows].every((n) => Number.isInteger(n) && n > 0) ||
-    columns * rows > 40
-  )
-    fail('图片最多 32 MB，网格最多 40 张。');
+// Share the original, unpremultiplied IDAT samples with image forensics.
+export function pngSamples(bytes, columns = 1, rows = 1) {
+  if (bytes.byteLength > LIMITS.file) fail('图片最多 32 MB。');
   const b = new Uint8Array(bytes);
   const { width, height, depth, colorType, chunks, colorChunks, globals } = pngContainer(b);
-  if (width * height > 8000000 || width < columns || height < rows)
-    fail('网格不能超过原图尺寸；原图最多 800 万像素。');
+  if (width * height > 8000000) fail('原始 PNG 像素检查最多 800 万像素。');
+  if (width < columns || height < rows) fail('网格不能超过原图尺寸。');
   const header = b.slice(16, 29);
   const bits = depth * [1, 0, 3, 1, 2, 0, 4][colorType];
   const stride = Math.ceil((width * bits) / 8);
@@ -477,6 +471,23 @@ export function pngGrid(bytes, columns, rows) {
     }
     offset += (rowBytes + 1) * h;
   }
+  return { width, height, depth, colorType, header, bits, stride, raw, copy, colorChunks, globals };
+}
+
+// Crop the validated default PNG image in sample space. No RGBA8 expansion,
+// alpha premultiplication, palette remapping or truncation of 16-bit samples.
+export function pngGrid(bytes, columns, rows) {
+  if (
+    bytes.byteLength > LIMITS.file ||
+    ![columns, rows].every((n) => Number.isInteger(n) && n > 0) ||
+    columns * rows > 40
+  )
+    fail('图片最多 32 MB，网格最多 40 张。');
+  const { width, height, header, bits, stride, raw, copy, colorChunks, globals } = pngSamples(
+    bytes,
+    columns,
+    rows,
+  );
   const extras = [...colorChunks, ...globals].map((c) => chunk(c.type, Uint8Array.from(c.data)));
   if (extras.reduce((sum, c) => sum + c.length, 0) * columns * rows > 128 * 1024 * 1024)
     fail('各分片颜色配置合计超过 128 MB。');

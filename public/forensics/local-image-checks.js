@@ -12,6 +12,7 @@ async function animationCheck(buffer, signal) {
     for (const ms of delays) distribution.set(ms, (distribution.get(ms) || 0) + 1);
     const report = {
       status: 'ok',
+      empty: delays.length === 1,
       output: delays.length === 1 ? '单帧图像。' : '已读取全部帧延迟。',
       帧数: delays.length,
       尺寸: meta.width + ' × ' + meta.height,
@@ -36,8 +37,8 @@ async function animationCheck(buffer, signal) {
           items.push({ name: 'frame-' + String(index + 1).padStart(4, '0') + '.png', bytes: png });
         } catch (error) {
           signal.throwIfAborted();
-          report.status = 'error';
-          report.note = '导出合成帧时中断：' + error.message;
+          report.status = 'partial';
+          report.note = '导出合成帧时中断：' + (error?.message || String(error));
           break;
         }
       }
@@ -51,7 +52,13 @@ async function animationCheck(buffer, signal) {
 
 export function runLocalImageCheck(step, file, buffer, signal) {
   signal.throwIfAborted();
-  if (step.engine === 'animation') return animationCheck(buffer, signal);
+  if (step.engine === 'svg')
+    return import('../material-tools/svg.js').then(({ surveySvg }) => surveySvg(file, signal));
+  if (step.engine === 'animation')
+    return animationCheck(
+      step.end && step.end < buffer.byteLength ? buffer.slice(0, step.end) : buffer,
+      signal,
+    );
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./local-image-worker.js', import.meta.url), {
       type: 'module',
@@ -73,7 +80,10 @@ export function runLocalImageCheck(step, file, buffer, signal) {
     };
     worker.onmessageerror = () => finish(Error('读取本地检查结果失败。'));
     try {
-      worker.postMessage({ engine: step.engine, file });
+      worker.postMessage({
+        engine: step.engine,
+        file: step.end && step.end < file.size ? file.slice(0, step.end, file.type) : file,
+      });
     } catch (error) {
       finish(error);
     }

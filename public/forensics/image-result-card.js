@@ -48,8 +48,7 @@ export function imageResultCard({
   engine,
   label,
   report,
-  ok = report?.status === 'ok',
-  state,
+  outcome,
   items,
   raw,
   link,
@@ -79,25 +78,33 @@ export function imageResultCard({
       className: 'image-survey-heading',
       children: [
         title,
-        Badge({ text: state, attrs: { 'data-state': ok ? 'success' : 'error' } }),
+        Badge({ text: outcome.state, attrs: { 'data-state': outcome.tone } }),
         open,
       ],
     }),
   );
   const gallery = Box({ className: 'image-survey-gallery' });
-  const downloads = [];
+  const downloads = [],
+    repeats = [];
   const diagnostics = [
     link(new Blob([raw], { type: 'application/json' }), 'report.json', '下载完整报告'),
   ];
   for (const item of items) {
     const png = /\.png$/i.test(item.name);
+    const jpeg = /\.jpe?g$/i.test(item.name) && item.bytes[0] === 255 && item.bytes[1] === 216;
     const name = png ? pictureLabel(item.name) : item.name;
     const a = link(
-      new Blob([item.bytes], { type: png ? 'image/png' : 'application/octet-stream' }),
+      new Blob([item.bytes], {
+        type: png ? 'image/png' : jpeg ? 'image/jpeg' : 'application/octet-stream',
+      }),
       item.name,
       name,
     );
-    if (png)
+    if (item.duplicate && (png || jpeg || /^candidates\//.test(item.name))) {
+      repeats.push(
+        Box({ children: [a, Box({ tag: 'span', text: ' 与「' + item.duplicate + '」内容相同' })] }),
+      );
+    } else if (png || jpeg)
       gallery.append(
         Box({
           tag: 'figure',
@@ -110,10 +117,27 @@ export function imageResultCard({
         }),
       );
     else if (/^(logs\/|report\.json$|results\.json$)/.test(item.name)) diagnostics.push(a);
-    else downloads.push(a);
+    else
+      downloads.push(
+        item.duplicate
+          ? Box({
+              children: [a, Box({ tag: 'span', text: ' 与「' + item.duplicate + '」内容相同' })],
+            })
+          : a,
+      );
   }
   const output = readable(report.output);
-  const text = [report.error, engine === 'zsteg' ? zstegDisplayText(output) : output, report.note]
+  // Lead with anomalies and the swatch image. Keep all 256 possible entries available.
+  const table = engine === 'palette' && report.palette?.entries.length > 16;
+  // Give each encoding its own preview budget. Large early hits must not hide later modes.
+  const variants =
+    engine === 'strings' && Array.isArray(report.多编码字符串) ? report.多编码字符串 : [];
+  const text = [
+    outcome.message || report.error,
+    engine === 'strings' ? report.note : '',
+    outcome.message || table ? '' : engine === 'zsteg' ? zstegDisplayText(output) : output,
+    engine === 'strings' ? '' : report.note,
+  ]
     .map(readable)
     .filter(Boolean)
     .join('\n');
@@ -125,9 +149,14 @@ export function imageResultCard({
         text: engine === 'barcode' ? text : preview(text),
       }),
     );
+  for (const variant of variants)
+    card.append(Result({ tag: 'pre', className: 'image-survey-text', text: preview(variant) }));
   // Some adapters return named fields (e.g. byte counts and stream offsets) directly.
   const internal = [
     'status',
+    'empty',
+    'palette',
+    ...(variants.length ? ['多编码字符串'] : []),
     ...(engine === 'animation' ? ['metadata'] : []),
     ...(engine === 'barcode' ? ['symbols'] : []),
     'output',
@@ -150,9 +179,34 @@ export function imageResultCard({
       }),
     );
   if (gallery.childElementCount) card.append(gallery);
+  if (table)
+    card.append(
+      Disclosure({
+        children: [
+          Box({
+            tag: 'summary',
+            text: '查看全部 ' + report.palette.entries.length + ' 个颜色索引',
+          }),
+          Result({ tag: 'pre', className: 'image-survey-text', text: output }),
+        ],
+      }),
+    );
   if (downloads.length) card.append(Toolbar({ children: downloads }));
-  if (!text && !fields.length && !gallery.childElementCount && !downloads.length)
-    card.append(EmptyState({ text: '本项没有返回文字或提取文件。' }));
+  if (repeats.length)
+    card.append(
+      Disclosure({
+        children: [
+          Box({ tag: 'summary', text: '已合并 ' + repeats.length + ' 个重复文件，可按原名下载' }),
+          ...repeats,
+        ],
+      }),
+    );
+  if (!text && !fields.length && !gallery.childElementCount && !downloads.length && !repeats.length)
+    card.append(
+      EmptyState({
+        text: outcome.kind === 'empty' ? '未发现符合条件的内容。' : '本项没有返回文字或提取文件。',
+      }),
+    );
   card.append(
     Disclosure({
       children: [

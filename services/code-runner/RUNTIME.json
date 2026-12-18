@@ -1,9 +1,9 @@
 {
-  "builtImage": "mist-code-runner:recovery-20261117",
-  "id": "sha256:d3dd29c5967ddd4aed245f36567cdd9ae6f48d236e4f2c5fe2d8711f216ba8b7",
-  "created": "2026-11-17T13:50:25.753347083Z",
+  "builtImage": "mist-code-runner:restore-20261217",
+  "id": "sha256:9b958ae97264fc66c7269f553bc8279abf16f032a724f118d4ac48abaa3456cf",
+  "created": "2026-12-17T08:09:12.779700334Z",
   "platform": "linux/amd64",
-  "size": 5978681207,
+  "size": 6264147383,
   "bases": [
     {
       "name": "dart:3.6.0",
@@ -21,19 +21,19 @@
     }
   ],
   "versions": {
-    "c": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
-    "cpp": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+    "c": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+    "cpp": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0\nCopyright (C) 2023 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
     "csharp": "8.0.134",
-    "java": "javac 21.0.13.0.3",
+    "java": "javac 21.0.13.1",
     "typescript": "Version 5.7.2 / Node.js v18.19.1",
     "go": "go version go1.22.2 linux/amd64",
     "rust": "rustc 1.75.0 (82e1608df 2023-12-21) (built from a source tarball)",
-    "php": "PHP 8.3.6 (cli) (built: Oct 19 2026 15:16:58) (NTS)\nCopyright (c) The PHP Group\nZend Engine v4.3.6, Copyright (c) Zend Technologies\n    with Zend OPcache v8.3.6, Copyright (c), by Zend Technologies",
+    "php": "PHP 8.3.6 (cli) (built: Nov 18 2026 23:42:07) (NTS)\nCopyright (c) The PHP Group\nZend Engine v4.3.6, Copyright (c) Zend Technologies\n    with Zend OPcache v8.3.6, Copyright (c), by Zend Technologies",
     "ruby": "ruby 3.2.3 (2024-01-18 revision 52bb2ac0a6) [x86_64-linux-gnu]",
     "r": "Rscript (R) version 4.3.3 (2024-02-29)",
     "perl": "v5.38.2",
     "bash": "GNU bash, version 5.2.21(1)-release (x86_64-pc-linux-gnu)\nCopyright (C) 2022 Free Software Foundation, Inc.\nLicense GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html>\n\nThis is free software; you are free to change and redistribute it.\nThere is NO WARRANTY, to the extent permitted by law.",
-    "kotlin": "info: kotlinc-jvm 2.1.20 (JRE 21.0.13.0.3+1-1-24.04.1-Ubuntu)",
+    "kotlin": "info: kotlinc-jvm 2.1.20 (JRE 21.0.13.1+2-1-24.04.1-Ubuntu)",
     "swift": "Swift version 6.0.3 (swift-6.0.3-RELEASE)\nTarget: x86_64-unknown-linux-gnu",
     "dart": "Dart SDK version: 3.6.0 (stable) (Thu Dec 5 07:46:24 2024 -0800) on \"linux_x64\"",
     "scala": "Scala compiler version 2.13.16 -- Copyright 2002-2025, LAMP/EPFL and Lightbend, Inc. dba Akka",
@@ -45,6 +45,6 @@
     "runner.py": "d22343d39ea1a5c374ccbb2471eca7a7d9b57b31fa8e33c4b813c711e88b00c7",
     "ARTIFACTS.json": "9fcf80b71f5001418bfd676a6e5ce6dac21da501329ecf1b78331504eeb28c98"
   },
-  "noticeSha256": "66ea380b970b36b3ff6450a2e7c7cd3e4bc75ff500021360f584d3e7c3500125",
-  "packagesSha256": "d73e155b91aca4eb9ff9bb9c8ce557e0519287b95cab574841c4cb704b940b71"
+  "noticeSha256": "7a706890b365080fb0030e8c54be1dd52d72895fbb7a04ccb826c0ab2111d9dd",
+  "packagesSha256": "0d9d18d8f3a42cd2c2cb5981845819335ae4a3703d5262058a1b1494b6dfc0b1"
 }

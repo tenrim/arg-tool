@@ -1,4 +1,5 @@
 import { rasterFormat } from './image-format.js';
+import { imageMode } from './image-profile.js';
 
 export { IMAGE_SURVEY } from './catalog.js';
 export const imageSteps = [
@@ -42,16 +43,25 @@ export const imageSteps = [
 
 export function surveyPlan(bytes, depth) {
   const format = imageFormat(bytes);
-  const indexed = format === 'gif' || (format === 'png' && bytes[25] === 3);
+  const mode = imageMode(format, bytes);
+  const skipped = [];
   const steps = imageSteps.filter((step) => {
     if ((step.deep && depth !== 'deep') || (step.formats && !step.formats.includes(format)))
       return false;
-    if (step.options?.mode === 'colormap') return indexed;
-    if (step.options?.mode === 'brute')
-      return !indexed && (format !== 'png' || [2, 6].includes(bytes[25]));
+    if (step.engine === 'stegoveritas') {
+      const allowed = {
+        colormap: ['P'],
+        brute: ['RGB', 'RGBA'],
+        transform: ['RGB', 'RGBA', 'L', 'LA'],
+      }[step.options.mode];
+      if (allowed && !allowed.includes(mode)) {
+        skipped.push({ title: step.title, reason: '需要 ' + allowed.join(' / ') + ' 模式' });
+        return false;
+      }
+    }
     return true;
   });
-  return { format, steps };
+  return { format, mode, steps, skipped };
 }
 
 export function surveyOptions(step, depth) {

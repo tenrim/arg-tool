@@ -20,8 +20,8 @@ test('两种深度共用本地计划，只有 GIF 或 acTL 结构触发动图检
   ]);
   const engines = (type, data) => localImagePlan(type, data).map((step) => step.engine);
   for (const sample of [ordinary, misleading, animated.subarray(0, 44)])
-    assert.deepEqual(engines('png', sample), ['barcode', 'hideinfo']);
-  assert.deepEqual(engines('png', animated), ['barcode', 'animation', 'hideinfo']);
+    assert.deepEqual(engines('png', sample), ['barcode', 'hideinfo', 'transparent']);
+  assert.deepEqual(engines('png', animated), ['barcode', 'animation', 'hideinfo', 'transparent']);
   assert.deepEqual(engines('gif'), ['barcode', 'animation']);
   assert.deepEqual(engines('bmp'), ['barcode', 'hideinfo']);
   for (const type of ['jpeg', 'webp', 'tiff']) assert.deepEqual(engines(type), ['barcode']);
@@ -98,7 +98,7 @@ test('帧导出可恰好达到汇总上限，超限仍保留全部延迟及已�
   assert.match(report.note, /上限/);
 });
 
-async function requestSurvey(bytes, execute, options = {}) {
+async function requestSurvey(bytes, execute, options = {}, password = 'sample') {
   const service = createForensicsService({ env: { FORENSICS_ENABLED: '1' }, execute });
   const server = createServer(service.handle);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -110,7 +110,7 @@ async function requestSurvey(bytes, execute, options = {}) {
       body: JSON.stringify({
         engine: 'image-survey',
         filename: 'wrong.png',
-        password: 'sample',
+        password,
         options,
         data: bytes.toString('base64'),
       }),
@@ -167,7 +167,9 @@ test('深入 JPEG 按内容分派、密码只传给适用引擎、单项失败�
   assert.ok(calls.some((j) => j.engine === 'jsteg'));
   assert.ok(calls.some((j) => j.engine === 'outguess' && j.password === 'sample'));
   assert.ok(calls.some((j) => j.engine === 'decomposer' && j.password === ''));
-  assert.ok(calls.every((j) => j.filename === 'input.jpeg'));
+  assert.ok(
+    calls.every((j) => j.filename === (j.engine === 'outguess' ? 'input.jpg' : 'input.jpeg')),
+  );
   assert.ok(
     !calls.some((j) => ['pngcheck', 'pcrt', 'zsteg', 'pdfinfo', 'spectrogram'].includes(j.engine)),
   );
@@ -193,4 +195,88 @@ test('不支持的输入不会启动容器，环境不可用即停止后续检�
   assert.equal(events.at(-1).finished, 1);
   assert.ok(events.at(-1).total > 1);
   assert.equal(events.at(-1).reason, '引擎不可用');
+});
+
+test('常规不追加深度工作。缺少口令不调用 OpenStego，深入只向原图追加已有模式', async () => {
+  const { withAttachments, jpeg, thumbnail, xmp, wideStrings } =
+    await import('./fixtures/image-survey.mjs');
+  const original = Buffer.concat([withAttachments(jpeg, thumbnail), wideStrings()]);
+  for (const depth of ['standard', 'deep']) {
+    const called = [];
+    const { events } = await requestSurvey(
+      original,
+      async (job) => {
+        assert.equal(job.data, original.toString('base64'));
+        const { engine, options } = job;
+        called.push([engine, options]);
+        const response = (output, files = []) => ({
+          engine,
+          complete: true,
+          result: { status: 'ok', output },
+          files,
+        });
+        if (engine === 'exiftool') {
+          if (options.mode === 'binary')
+            return response(
+              JSON.stringify([{ ThumbnailImage: 'base64:' + thumbnail.toString('base64') }]),
+            );
+          if (options.mode === 'xmp')
+            return response('packet', [{ name: 'metadata.xmp', data: xmp.toString('base64') }]);
+          return response('Thumbnail Image : (Binary data)\\n---- XMP ----');
+        }
+        if (engine === 'strings')
+          return response(['  0 TEST', '  20 ' + (options.encoding || 's')]);
+        return response('OK');
+      },
+      { depth },
+      '',
+    );
+    assert.equal(events.at(-1).finished, events.at(-1).total);
+    assert.equal(events.at(-1).reason, '');
+    const step = (engine) => events.find((e) => e.value?.engine === engine).value;
+    assert.equal(
+      called.some(([engine]) => engine === 'openstego'),
+      false,
+    );
+    assert.equal(step('openstego').result.status, 'not_applicable');
+    const optionsOf = (engine) => called.filter(([name]) => name === engine).map(([, o]) => o);
+    assert.deepEqual(
+      optionsOf('strings').map((o) => o.encoding || 's'),
+      depth === 'deep' ? ['s', 'S', 'l', 'b', 'L', 'B'] : ['s'],
+    );
+    assert.deepEqual(
+      optionsOf('exiftool').map((o) => o.mode || 'text'),
+      depth === 'deep' ? ['text', 'binary', 'xmp'] : ['text'],
+    );
+    assert.equal(step('exiftool').files.length, depth === 'deep' ? 2 : 0);
+    if (depth === 'deep') {
+      assert.equal(step('strings').result.多编码字符串.length, 5);
+      assert.equal(step('exiftool').files.filter((f) => f.name.endsWith('metadata.xmp')).length, 1);
+    }
+  }
+});
+
+test('深度补充遇到镜像中断时保留基础结果，停止启动新任务并报告原因', async () => {
+  const { jpeg } = await import('./fixtures/image-survey.mjs');
+  const calls = [];
+  const { events } = await requestSurvey(
+    jpeg,
+    async ({ engine, options }) => {
+      calls.push(engine);
+      if (options.mode === 'binary')
+        throw Object.assign(Error('环境失效'), { code: 'ENGINE_UNAVAILABLE' });
+      return {
+        engine,
+        complete: true,
+        result: { status: 'ok', output: 'Binary data + XMP' },
+        files: [],
+      };
+    },
+    { depth: 'deep' },
+  );
+  assert.deepEqual(calls, ['file', 'exiftool', 'exiftool']);
+  assert.equal(events.at(-1).reason, '环境失效');
+  assert.equal(events.at(-2).value.result.status, 'partial');
+  assert.equal(events.at(-2).value.result.output, 'Binary data + XMP');
+  assert.match(events.at(-2).value.result.error, /环境失效/);
 });

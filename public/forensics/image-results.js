@@ -1,5 +1,6 @@
 import { Box, Button, Status, Toolbar } from '../ui/index.js';
 import { imageResultCard } from './image-result-card.js';
+import { imageOutcome, artifactIndex, surveySummary } from './image-outcome.js';
 import { runLocalImageCheck } from './local-image-checks.js';
 
 async function* events(response) {
@@ -45,9 +46,21 @@ export async function showImageSurvey(
     reports = [],
     reportFiles = [];
   const groups = Box({ className: 'image-survey-results' });
-  const total = plan.steps.length + localSteps.length;
-  let received = 0,
-    successful = 0;
+  const excluded = plan.skipped?.length || 0;
+  const total = plan.steps.length + localSteps.length + excluded;
+  const counts = {
+    ok: 0,
+    empty: 0,
+    skipped: excluded,
+    error: 0,
+    partial: 0,
+    notice: 0,
+    uncertain: 0,
+  };
+  const rawImage = new Uint8Array(buffer);
+  const identify = artifactIndex(rawImage);
+  // Mode-specific exclusions have already been resolved by the planner.
+  let resolved = excluded;
   const live = () => current() && !signal.aborted;
   const archive = Button({
     text: '打包下载已返回结果',
@@ -71,21 +84,32 @@ export async function showImageSurvey(
   result.replaceChildren(
     Toolbar({ children: [archive] }),
     Status({ text: plan.format.toUpperCase() + ' · ' + total + ' 项检查' }),
+    ...(plan.skipped?.length
+      ? [
+          Status({
+            text:
+              '原图模式 ' +
+              (plan.mode || '未知') +
+              ' · 不适用：' +
+              plan.skipped.map((s) => s.title + '（' + s.reason + '）').join('、'),
+          }),
+        ]
+      : []),
     groups,
   );
   function publish(step, index, label, report, items) {
     if (!live()) return;
-    const ok = report.status === 'ok';
-    const state = ok ? '检查完成' : '未提取或检查异常';
+    const outcome = imageOutcome(step, report, items, rawImage);
+    const { state } = outcome;
+    const indexed = identify(label, items, step.engine);
     const raw = JSON.stringify(report, null, 2);
     const directory = index + 1 + '-' + step.engine + '/';
     const card = imageResultCard({
       engine: step.engine,
       label,
-      ok,
-      state,
+      outcome,
       report,
-      items,
+      items: indexed,
       raw,
       link,
       openTool: () => openStep(step),
@@ -95,7 +119,14 @@ export async function showImageSurvey(
     });
     groups.append(card);
     for (const f of items) {
-      const path = f.name.replace(/[%:\\]/g, (ch) => encodeURIComponent(ch));
+      const path = f.name
+        .split('/')
+        .map((part) =>
+          part === '.' || part === '..'
+            ? part.replaceAll('.', '%2E')
+            : part.replace(/[%:\\]/g, (ch) => encodeURIComponent(ch)),
+        )
+        .join('/');
       files.push({ name: directory + 'files/' + path, bytes: f.bytes });
     }
     reportFiles.push({ name: directory + 'report.json', bytes: new TextEncoder().encode(raw) });
@@ -105,9 +136,9 @@ export async function showImageSurvey(
       files: files.map((f) => new File([f.bytes], f.name.replaceAll('/', '_'))),
     }));
     archive.disabled = false;
-    received++;
-    if (ok) successful++;
-    status('已完成 ' + received + '/' + total + ' 项检查 · ' + label);
+    resolved++;
+    counts[outcome.kind]++;
+    status('已处理 ' + resolved + '/' + total + ' 项检查 · ' + label);
   }
   async function local() {
     for (const [i, step] of localSteps.entries()) {
@@ -116,12 +147,13 @@ export async function showImageSurvey(
       try {
         value = await runLocalImageCheck(step, original, buffer, signal);
       } catch (error) {
-        value = { report: { status: 'error', error: error.message }, items: [] };
+        value = { report: { status: 'error', error: error?.message || String(error) }, items: [] };
       }
       publish(step, plan.steps.length + i, step.title, value.report, value.items);
     }
   }
   async function remote() {
+    if (!request) return '';
     try {
       const response = await request();
       let labels,
@@ -129,45 +161,50 @@ export async function showImageSurvey(
         end;
       for await (const event of events(response)) {
         if (!live()) return;
+        if (end) throw Error('服务端在结束事件之后返回了多余数据。');
         if (event.type === 'plan') {
-          if (event.format !== plan.format || event.labels?.length !== plan.steps.length)
+          if (labels || event.format !== plan.format || event.labels?.length !== plan.steps.length)
             throw Error('服务端检查计划不匹配。');
           labels = event.labels;
         } else if (event.type === 'start') {
-          status('已完成 ' + received + '/' + total + ' 项 · 正在检查 ' + labels[event.index]);
+          if (!labels || event.index !== finished || !plan.steps[event.index])
+            throw Error('服务端检查计划顺序不正确。');
+          status('已处理 ' + resolved + '/' + total + ' 项 · 正在检查 ' + labels[event.index]);
         } else if (event.type === 'result') {
+          if (!labels || event.index !== finished || !plan.steps[event.index])
+            throw Error('服务端返回项目顺序不正确。');
           const v = event.value;
+          if (v.engine && v.engine !== plan.steps[event.index].engine)
+            throw Error('服务端返回项目与原计划不一致。');
           publish(
             plan.steps[event.index],
             event.index,
             labels[event.index],
-            v.result || { error: v.error },
+            v.result || { status: 'error', error: v.error || '分析引擎没有返回结果。' },
             (v.files || []).map((f) => ({ name: f.name, bytes: bytes(f.data) })),
           );
           finished++;
         } else if (event.type === 'end') {
-          if (event.finished !== finished || event.total !== labels?.length)
+          if (
+            !labels ||
+            event.finished !== finished ||
+            event.total !== labels.length ||
+            (finished < labels.length && !event.reason)
+          )
             throw Error('服务端结果数量不完整。');
           end = event;
-        }
+        } else throw Error('服务端返回了未知的检查事件。');
       }
       if (!end) throw Error('结果连接中断，已返回的项目仍可查看和下载。');
       return end.reason || '';
     } catch (error) {
-      return error.message;
+      return error?.message || String(error);
     }
   }
   const [reason] = await Promise.all([remote(), local()]);
   if (live())
     status(
-      '检查完成 ' +
-        successful +
-        ' 项，未提取或异常 ' +
-        (received - successful) +
-        ' 项，未执行 ' +
-        (total - received) +
-        ' 项。' +
-        (reason || ''),
-      reason || !successful ? 'error' : 'success',
+      surveySummary(counts, total - resolved, reason),
+      reason || counts.error || counts.partial ? 'error' : counts.uncertain ? 'info' : 'success',
     );
 }

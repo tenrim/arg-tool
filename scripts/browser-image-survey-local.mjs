@@ -298,7 +298,9 @@ try {
   await run();
   await panel
     .getByText(
-      '检查完成 3 项，未提取或异常 0 项，未执行 ' + (plan.steps.length - 1) + ' 项。服务端超时',
+      '检查完成 2 项，未检出 2 项，不适用 0 项，检查失败 0 项，未执行 ' +
+        (plan.steps.length - 1) +
+        ' 项。服务端超时',
     )
     .waitFor();
   const mixed = Object.keys(await zip());

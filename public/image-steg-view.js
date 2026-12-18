@@ -18,35 +18,8 @@ import {
   updateStatus,
 } from './ui/index.js';
 import { resultRecording } from './result-recording.js';
-export function pngPalette(bytes) {
-  if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71)
-    throw Error('原文件不是 PNG');
-  let rgb, alpha;
-  const d = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  for (let at = 8; at + 12 <= bytes.length;) {
-    const n = d.getUint32(at);
-    if (n > bytes.length - at - 12) throw Error('PNG 数据块越界');
-    const name = String.fromCharCode(...bytes.subarray(at + 4, at + 8));
-    if (name === 'PLTE') rgb = bytes.slice(at + 8, at + 8 + n);
-    if (name === 'tRNS') alpha = bytes.slice(at + 8, at + 8 + n);
-    at += 12 + n;
-  }
-  if (!rgb)
-    return {
-      entries: [],
-      transparency: alpha ? Array.from(alpha) : null,
-      note: '原始 PNG 没有 PLTE 调色板，不从解码后颜色猜造调色板。',
-    };
-  if (rgb.length % 3 || rgb.length > 768) throw Error('无效 PNG 调色板');
-  return {
-    colourType: bytes[25],
-    transparency: alpha ? Array.from(alpha) : null,
-    entries: Array.from({ length: rgb.length / 3 }, (_, i) => ({
-      index: i,
-      rgba: [...rgb.subarray(i * 3, i * 3 + 3), bytes[25] === 3 ? (alpha?.[i] ?? 255) : 255],
-    })),
-  };
-}
+import { pngPalette } from './png-palette.js';
+export { pngPalette } from './png-palette.js';
 export function mountStegExtras(host, { getImage, request, apply, stop }) {
   const payload = Input({ id: 'steg-embed-file', type: 'file' }),
     hidden = Input({ id: 'steg-hidden-image', type: 'file', attrs: { accept: 'image/*' } }),

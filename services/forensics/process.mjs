@@ -1,5 +1,28 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+// A development service admits a single job at a time. Pace SSH connections
+// across steps and requests, leaving room for a separate cancellation command.
+// Docker on the deployment host does not require this wait.
+export function containerExecutor(
+  env,
+  execute = runContainer,
+  now = () => performance.now(),
+  sleep = delay,
+) {
+  if (env.FORENSICS_TRANSPORT !== 'ssh') return execute;
+  let next = 0;
+  return async (input, context) => {
+    const { signal } = context;
+    const wait = next - now();
+    if (wait > 0) await sleep(wait, undefined, { signal });
+    signal?.throwIfAborted();
+    next = now() + 9000;
+    return execute(input, context);
+  };
+}
+
 export function containerCommand(env, args) {
   if (env.FORENSICS_TRANSPORT === 'ssh') {
     const host = env.FORENSICS_SSH_HOST || '';

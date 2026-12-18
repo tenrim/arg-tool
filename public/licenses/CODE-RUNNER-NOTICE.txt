@@ -365434,7 +365434,7 @@ License:   GPL2 with Classpath exception
   --- end of LICENSE ---
   .
   ------------------------------------------------------------------------------
-  %% This notice is provided with respect to The FreeType Project: Freetype v2.14.3,
+  %% This notice is provided with respect to The FreeType Project: Freetype v2.15.0,
   which may be included with JRE 21, JDK 21 and OpenJDK 21
   .
   --- begin of LICENSE ---
@@ -369981,7 +369981,7 @@ License:   GPL2 with Classpath exception
   --- end of LICENSE ---
   .
   ------------------------------------------------------------------------------
-  %% This notice is provided with respect to The FreeType Project: Freetype v2.14.3,
+  %% This notice is provided with respect to The FreeType Project: Freetype v2.15.0,
   which may be included with JRE 21, JDK 21 and OpenJDK 21
   .
   --- begin of LICENSE ---

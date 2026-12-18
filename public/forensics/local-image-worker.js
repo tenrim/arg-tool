@@ -1,6 +1,16 @@
 import { inspectHideInfo } from './hideinfo.js';
 self.onmessage = async ({ data: { engine, file } }) => {
   try {
+    if (engine === 'transparent' || engine === 'palette') {
+      const { inspectTransparentPixels, inspectPalette } = await import('./png-evidence.js');
+      const data = new Uint8Array(await file.arrayBuffer());
+      const result = engine === 'palette' ? inspectPalette(data) : inspectTransparentPixels(data);
+      self.postMessage(
+        result,
+        result.items.map((f) => f.bytes.buffer),
+      );
+      return;
+    }
     const bitmap = await createImageBitmap(file, {
       colorSpaceConversion: 'none',
       premultiplyAlpha: 'none',
@@ -22,14 +32,15 @@ self.onmessage = async ({ data: { engine, file } }) => {
       const rows = await scanBarcodes(pixels, { textMode: 'Plain' });
       report = {
         status: 'ok',
+        empty: !rows.length,
         output: rows.length
           ? rows.map((r) => r.format + '\n' + r.text).join('\n\n')
           : '未检测到条码或二维码。',
         symbols: rows.map((r) => ({ format: r.format, text: r.text })),
       };
-    } else {
+    } else if (engine === 'hideinfo') {
       const bytes = inspectHideInfo(pixels);
-      report = { status: 'ok', output: '未检测到 HideInfo 结构。' };
+      report = { status: 'ok', empty: true, output: '未检测到 HideInfo 结构。' };
       if (bytes) {
         items = [{ name: '还原文件.bin', bytes }];
         const head = Array.from(bytes.subarray(0, 32), (b) => b.toString(16).padStart(2, '0')).join(
@@ -52,7 +63,7 @@ self.onmessage = async ({ data: { engine, file } }) => {
           /* A binary payload still has a byte-exact download. */
         }
       }
-    }
+    } else throw Error('未知的本地图片检查。');
     self.postMessage(
       { report, items },
       items.map((item) => item.bytes.buffer),
