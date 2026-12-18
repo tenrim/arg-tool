@@ -355,6 +355,7 @@ try {
   await page.locator('#tonal-operation').selectOption('transpose');
   await page.locator('#tonal-second').fill('-1');
   await page.getByRole('button', { name: '计算音程／移调', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('tonal-output').value !== '');
   assert.match(await page.locator('#tonal-output').inputValue(), /B3/);
   await page.evaluate(() => {
     location.hash = 'audio?task=native%3Aaudio-play';
