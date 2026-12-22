@@ -40290,6 +40290,1273 @@ export const markdownArticles = freeze([
     ]
   },
   {
+    "id": "function-native:animal-flute",
+    "capabilityIds": [
+      "native:animal-flute"
+    ],
+    "relatedIds": [
+      "native:animal-flute"
+    ],
+    "title": "动物井动物笛",
+    "topicGroup": "game-scripts",
+    "summary": "动物笛把八个方位映射到八个音，方向、数字和音名可以按同一顺序相互转录。",
+    "aliases": [
+      "Animal Well",
+      "Animal Flute",
+      "八方向笛子",
+      "动物井笛子",
+      "八音笛"
+    ],
+    "sources": [
+      {
+        "id": "controls",
+        "title": "Animal flute",
+        "publisher": "Animal Well Wiki",
+        "url": "https://animalwell.wiki.gg/wiki/Animal_flute",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "音高、方向与肩键作用"
+      },
+      {
+        "id": "songs",
+        "title": "Flute songs",
+        "publisher": "Animal Well Wiki",
+        "url": "https://animalwell.wiki.gg/wiki/Flute_songs",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "方向序列与数字记谱"
+      },
+      {
+        "id": "impl",
+        "title": "动物井动物笛 · music.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/music.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "fluteRoot、scale、flute"
+      },
+      {
+        "id": "game",
+        "title": "动物井动物笛 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      },
+      {
+        "id": "player",
+        "title": "Animal Well Flute Player",
+        "publisher": "Nius",
+        "url": "https://github.com/Nius/Animal-Well-Flute-Player",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "方向及音名对照"
+      },
+      {
+        "id": "sound",
+        "title": "动物井动物笛 · playback.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/playback.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "melodyBytes，时值与 WAV 合成"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《动物井》中的动物笛把八个不同方向映射到一个八度范围内的八个音。玩家可以用方向、数字或音名记录旋律。数字说明按键位置，音名还要结合起音和修饰键，才能准确还原演奏时的音高。"
+        ],
+        "sourceIds": [
+          "controls",
+          "songs"
+        ]
+      },
+      {
+        "title": "顺时针次序",
+        "paragraphs": [
+          "以正右为 1，从右下、正下、左下、正左、左上、正上依次转到右上 8。方向由此形成一个环。旋律按时间顺序记录，连续按同一方向也应记录相同次数。"
+        ],
+        "sourceIds": [
+          "songs",
+          "impl",
+          "game"
+        ],
+        "examples": [
+          {
+            "label": "四个方向",
+            "input": "1 3 5 8",
+            "output": "→ ↓ ← ↗",
+            "explanation": "第 1、3、5 位依次是右、下、左。第 8 位在右上方，相比第 1 位音高多出一个八度。"
+          }
+        ]
+      },
+      {
+        "title": "音阶与八度",
+        "paragraphs": [
+          "以 A4 为试听起点，依次增加 0、2、4、5、7、9、11、12 个半音，得到 A4、B4、C#5、D5、E5、F#5、G#5、A5。音名记号的八度编号在 C 处改变。两个 A 相隔十二个半音，分别对应不同方向。"
+        ],
+        "sourceIds": [
+          "player",
+          "controls",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "从音名反查",
+            "input": "A4 C#5 E5 A5",
+            "output": "1 3 5 8",
+            "explanation": "将四个音分别对照八音表。C#5 比 A4 高四个半音，对应第三个位置。"
+          }
+        ]
+      },
+      {
+        "title": "升半音和降八度",
+        "paragraphs": [
+          "按住右侧修饰键可以让音高上移一个半音，左侧修饰键可以让音高下移一个八度。两项可以同时使用，净变化为降低十一个半音。改变音高后，方向对应的数字保持不变。"
+        ],
+        "sourceIds": [
+          "controls",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "组合修饰",
+            "input": "1 8，起点 A4，同时降八度并升半音",
+            "output": "A#3 A#4",
+            "explanation": "先把 A4、A5 各降低十二个半音，再各升高一个半音。两个音仍相隔一个八度。"
+          }
+        ]
+      },
+      {
+        "title": "节拍与试听",
+        "paragraphs": [
+          "文字转录用短横线记录一个单位的休止。以每分钟 180 个音为例，每格占三分之一秒，休止同样占用一格。导出的 WAV 用统一音色和时值合成，便于核对方向、重复与停顿。原录音的速度变化需要另行标明。"
+        ],
+        "sourceIds": [
+          "sound",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "音级从正右起算，正上对应 7。",
+      "升半音和降八度都改变音高，但不会把方向移到相邻的格子。",
+      "只写 A 而省略八度会混淆第 1 与第 8 个音。"
+    ]
+  },
+  {
+    "id": "function-native:dni",
+    "capabilityIds": [
+      "native:dni"
+    ],
+    "relatedIds": [
+      "native:dni"
+    ],
+    "title": "D’ni 数字系统",
+    "topicGroup": "game-scripts",
+    "summary": "D’ni 数字每格有 25 种常规取值，一格内叠合两套笔画，多格之间按 25 的幂进位。",
+    "aliases": [
+      "D'ni",
+      "Myst",
+      "Riven",
+      "神秘岛",
+      "丹尼数字",
+      "25进制",
+      "Dni"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "D’ni Mathematics",
+        "publisher": "The D’ni Desk Reference",
+        "url": "https://dnidesk.mystlibrary.org/math1.html",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "0～24 数表、旋转构形与特殊 25"
+      },
+      {
+        "id": "impl",
+        "title": "D’ni 数字系统 · dni.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/dni.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "dni，大整数与二十五进制数位"
+      },
+      {
+        "id": "game",
+        "title": "D’ni 数字系统 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《Myst》和《Riven》中的 D’ni 数码按二十五进制组织。一个常规数位可以表示 0 到 24。识别图案时，先在每一个方框里读出一个数值，再按方框所在的位置计算总值。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ]
+      },
+      {
+        "title": "同一格内的两组笔画",
+        "paragraphs": [
+          "数字 1 到 4 的笔画构成基本形状。对应形状逆时针转九十度后，分别代表 5、10、15、20。把两者叠放在同一框内，就可以用 5q + r 表示一个数位，其中 q 和 r 均从 0 到 4。零单独写成框中的一点。"
+        ],
+        "sourceIds": [
+          "ref",
+          "game"
+        ],
+        "examples": [
+          {
+            "label": "一格中的叠合",
+            "input": "17",
+            "output": "[17]",
+            "explanation": "17 = 3 × 5 + 2。把基本形 3 逆时针转九十度，再叠上基本形 2。两部分共用同一个框。"
+          }
+        ]
+      },
+      {
+        "title": "跨格进位",
+        "paragraphs": [
+          "最右一格权重是 1，向左一格为 25，再向左一格为 625。读数时从最左格开始，把已经读出的值乘以 25，再加上下一格的值。每一格都按这个步骤处理，始终使用整数运算。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "两格合读",
+            "input": "[1] [17]",
+            "output": "42",
+            "explanation": "左边的 1 在二十五位，右边的 17 在个位，计算 1 × 25 + 17 得到 42。"
+          }
+        ]
+      },
+      {
+        "title": "十进制反向分解",
+        "paragraphs": [
+          "把十进制整数反复除以 25，每次记录余数。最先得到的是最右格，最后一次除法的余数位于最左格。中途出现的零余数也有位置意义，不能略去。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "三格读数",
+            "input": "2026",
+            "output": "[3] [6] [1]",
+            "explanation": "2026 除以 25 商 81 余 1，81 除以 25 商 3 余 6。倒序写出 3、6、1，复核 3 × 625 + 6 × 25 + 1 = 2026。"
+          }
+        ]
+      },
+      {
+        "title": "特殊的二十五",
+        "paragraphs": [
+          "单独表示 25 时还可以见到方框中的交叉符号。它有自己的用法，普通多位数仍按 0 到 24 进位。转录用 [X] 标出这个独立符号，可以与表示数值的两格写法区分开。"
+        ],
+        "sourceIds": [
+          "ref",
+          "game",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "两种表示",
+            "input": "25",
+            "output": "[1] [0] 或独立的 [X]",
+            "explanation": "第一种写法保留个位的零，第二种只占一个特殊框。625 的常规表示为 [1] [0] [0]。"
+          }
+        ]
+      }
+    ],
+    "misconceptions": [
+      "框内笔画叠合使用五的倍数，方框之间则按二十五进位。",
+      "中间和末尾的零会改变高位权重。",
+      "交叉符号表示独立的 25，不能在多位数中任意充当普通数位。"
+    ]
+  },
+  {
+    "id": "function-native:fez",
+    "capabilityIds": [
+      "native:fez"
+    ],
+    "relatedIds": [
+      "native:fez"
+    ],
+    "title": "FEZ 文字与数字",
+    "topicGroup": "game-scripts",
+    "summary": "FEZ 的 Zu 字母、数码和方块按键分别有自己的图形表，共用字形需要结合阅读顺序和上下文判断。",
+    "aliases": [
+      "Zu",
+      "祖文字",
+      "菲斯",
+      "FEZ 数字",
+      "FEZ 方块",
+      "Tetromino"
+    ],
+    "sources": [
+      {
+        "id": "chart",
+        "title": "FEZ Alphabet",
+        "publisher": "dCode.fr",
+        "url": "https://www.dcode.fr/fez-alphabet",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Zu 文字与重合字母"
+      },
+      {
+        "id": "font",
+        "title": "FEZ Pixel Font",
+        "publisher": "TakWolf",
+        "url": "https://github.com/TakWolf-Deprecated/fez-pixel-font",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "字符对照与字体，CC0-1.0"
+      },
+      {
+        "id": "table",
+        "title": "FEZ 文字与数字 · tables/glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/vendor/puzzle-codecs/tables/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "runes、zu、galactic 与 moves 字形表"
+      },
+      {
+        "id": "impl",
+        "title": "FEZ 文字与数字 · glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "readKeys、arrange、flatten 与 decodeKeys"
+      },
+      {
+        "id": "game",
+        "title": "FEZ 文字与数字 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《FEZ》中，方形符号可能表示字母，也可能表示数字。Zu 字母使用 24 种字形来表示 26 个英文字母。数字用外框和内部标记排列。另有一类由相连方块组成的图案记录动作，必须先分清表意范围。"
+        ],
+        "sourceIds": [
+          "chart",
+          "font",
+          "table"
+        ]
+      },
+      {
+        "title": "列序与空位",
+        "paragraphs": [
+          "竖排时从最右列顶部读到该列底部，再向左移动一列。竖排换列只改变格子位置，不会旋转字形。末列比前面短时，其下方留空。转录点阵用全横线表示补齐的格子，全空点则表示实际空格。"
+        ],
+        "sourceIds": [
+          "chart",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "每列两格",
+            "input": "ABC",
+            "output": "第一行从左到右为 C、A，第二行为空缺、B。",
+            "explanation": "A、B 先填最右列，C 位于左列第一格。按横排阅读会改变字母顺序。"
+          }
+        ]
+      },
+      {
+        "title": "共用字形",
+        "paragraphs": [
+          "K 和 Q 共用一形，U 和 V 也共用一形。反向转写时保留 [K/Q] 和 [U/V]，可以避免在缺少上下文时误定拼写。英文单词中相邻字母的习惯搭配有助于缩小选择范围。"
+        ],
+        "sourceIds": [
+          "chart",
+          "font",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "同形词首",
+            "input": "QUIZ",
+            "output": "[K/Q][U/V]IZ",
+            "explanation": "前两格各有两种读法。图形本身无法区分最初写的是哪个字母。"
+          }
+        ]
+      },
+      {
+        "title": "数字及异体",
+        "paragraphs": [
+          "数码有 0 到 10 的单格写法。3 到 7 各有两种构形，所以数字表共 16 格。数字之间的空格分隔两个数。为保留第二种构形，文字输入也接受全角 ３、４、５、６、７。"
+        ],
+        "sourceIds": [
+          "font",
+          "table",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "并列异体",
+            "input": "3 ３",
+            "output": "同一数值的两种写法，读回 3 3。",
+            "explanation": "两个数码占两个独立格子。反向只保留表示的数值，若要区分字形应同时保存图案。"
+          }
+        ]
+      },
+      {
+        "title": "方块图案与动作",
+        "paragraphs": [
+          "按键表使用三列三行的方块图案，表示四方向、跳跃 A 和旋转 LT、RT。图案所在墙面的朝向可能改变看到的方向，整体旋转一次后再逐个对照。按键的先后顺序仍由列序决定。"
+        ],
+        "sourceIds": [
+          "table",
+          "impl",
+          "game"
+        ],
+        "examples": [
+          {
+            "label": "中央方块",
+            "input": "110\n110\n000",
+            "output": "A",
+            "explanation": "四个相连的实格构成正方形，表示跳跃。旋转方块表后，实格在三乘三格中的位置也随之改变。"
+          }
+        ]
+      }
+    ],
+    "misconceptions": [
+      "24 个字形仍能记录 26 个字母，其中两对有歧义。",
+      "10 可占一格，1 和 0 分写会形成两格。",
+      "文字的换列方向与按键图案的旋转方向是两个独立条件。"
+    ]
+  },
+  {
+    "id": "function-native:galactic",
+    "capabilityIds": [
+      "native:galactic"
+    ],
+    "relatedIds": [
+      "native:galactic"
+    ],
+    "title": "Minecraft 标准银河字母",
+    "topicGroup": "game-scripts",
+    "summary": "标准银河字母将 26 个英文字母映射为图形，点阵、近似字符和私用区记号是三种不同的转录形式。",
+    "aliases": [
+      "SGA",
+      "Standard Galactic Alphabet",
+      "附魔台",
+      "附魔文字",
+      "我的世界",
+      "Commander Keen"
+    ],
+    "sources": [
+      {
+        "id": "chart",
+        "title": "Standard Galactic Alphabet",
+        "publisher": "Minecraft Wiki",
+        "url": "https://minecraft.wiki/w/Standard_Galactic_Alphabet",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Alphabet 与游戏中的书写用途"
+      },
+      {
+        "id": "pua",
+        "title": "SGA Encoder",
+        "publisher": "Standard Galactic",
+        "url": "https://github.com/standardgalactic/sga-encoder",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "私用区编码约定"
+      },
+      {
+        "id": "table",
+        "title": "Minecraft 标准银河字母 · tables/glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/vendor/puzzle-codecs/tables/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "runes、zu、galactic 与 moves 字形表"
+      },
+      {
+        "id": "impl",
+        "title": "Minecraft 标准银河字母 · glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "similar、privateUse 与 glyphCodec"
+      },
+      {
+        "id": "game",
+        "title": "Minecraft 标准银河字母 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "标准银河字母常缩写为 SGA。它在《Commander Keen》系列和《Minecraft》的附魔界面中使用图形来代替英文字母。转写可以还原字母顺序，文字的实际含义仍要结合所在作品和场景理解。"
+        ],
+        "sourceIds": [
+          "chart",
+          "pua"
+        ]
+      },
+      {
+        "title": "字形与格子",
+        "paragraphs": [
+          "字母位置从 A 到 Z 固定不变。这里的点阵把每枚符号放入七列七行的格子，实点和空点分别记作 1、0。图案按格子排列，单词中的空格也留出一格。格子是本工具的制图约定，不要求原游戏使用同一字号。"
+        ],
+        "sourceIds": [
+          "chart",
+          "table",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "首字母的点阵",
+            "input": "A",
+            "output": "0011100\n0100010\n0100010\n0100000\n0100000\n0100000\n1100000",
+            "explanation": "先核对上方的弧形，再看向左下方伸出的笔画。外边留白保留了符号相对位置。"
+          }
+        ]
+      },
+      {
+        "title": "相似字符",
+        "paragraphs": [
+          "常见的文字版会借用多个文字系统中的近似符号。某些字母需要连续两个字符合写。反向转录时按整张对应表拆分，避免把一个图形中的两个部分当成两个字母。"
+        ],
+        "sourceIds": [
+          "impl",
+          "table"
+        ],
+        "examples": [
+          {
+            "label": "词的转写",
+            "input": "MIST",
+            "output": "ᒲ╎ᓭℸ",
+            "explanation": "依次查 M、I、S、T 的近似书写。字体改变会影响外观，码点序列仍由这里所选的表决定。"
+          }
+        ]
+      },
+      {
+        "title": "私用区表示",
+        "paragraphs": [
+          "另一种做法将 26 个字母依次放入 Unicode 私用区。采用 U+EB40 为起点时，把从零开始的字母序号加到这个数上即可。私用区的具体字形由配套字体决定。"
+        ],
+        "sourceIds": [
+          "pua",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "区间边界",
+            "input": "A 和 Z",
+            "output": "U+EB40 和 U+EB59",
+            "explanation": "Z 的序号是十进制 25，也就是十六进制 19。EB40 加 19 等于 EB59。"
+          }
+        ]
+      },
+      {
+        "title": "图形转录与使用范围",
+        "paragraphs": [
+          "截图中的符号适合对照字形逐一录入，已复制的文字则要先辨认它属于近似字符还是私用区。点阵或导出的图案可以脱离配套字体查看。附魔界面的文字和最终物品效果没有逐字对应的关系。"
+        ],
+        "sourceIds": [
+          "chart",
+          "impl",
+          "game"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "近似字形来自借用的字符，其原语言读音与银河字母无关。",
+      "方框或空白可能表示缺少私用字体，不能直接判作空格。",
+      "字母大小写在转写后合并，附魔台文字也不能用于推算物品效果。"
+    ]
+  },
+  {
+    "id": "function-native:noita-eyes",
+    "capabilityIds": [
+      "native:noita-eyes"
+    ],
+    "relatedIds": [
+      "native:noita-eyes"
+    ],
+    "title": "Noita 眼睛谜题",
+    "topicGroup": "game-scripts",
+    "summary": "交错的眼睛每三只组成一个编号。相同的眼睛组出现在不同位置时，可能表示不同字符。",
+    "aliases": [
+      "Noita Eyes",
+      "诺伊塔",
+      "眼睛阵列",
+      "眼球谜题",
+      "女巫之眼",
+      "Eye Messages"
+    ],
+    "sources": [
+      {
+        "id": "deck",
+        "title": "Noita eye messages",
+        "publisher": "Amon0x",
+        "url": "https://github.com/Amon0x/noita-eyes/blob/0cf7ebf401bc13a7921bc226ffd2c1c6c142a9e4/solution.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Reading the triangles 与后续排列更新规则"
+      },
+      {
+        "id": "rows",
+        "title": "Nine eye messages",
+        "publisher": "Amon0x / Noita community",
+        "url": "https://github.com/Amon0x/noita-eyes/blob/0cf7ebf401bc13a7921bc226ffd2c1c6c142a9e4/eyes.txt",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "东、西两侧九组逐行方向记录"
+      },
+      {
+        "id": "review",
+        "title": "Noita eye messages",
+        "publisher": "David Oranchak",
+        "url": "https://doranchak.github.io/misc-crypto-mysteries/noita-eye-messages/",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "逐字符图示、原始消息和往返对照"
+      },
+      {
+        "id": "impl",
+        "title": "Noita 眼睛谜题 · eyes.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/eyes.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "splitEyes、drawRows、noitaEyes"
+      },
+      {
+        "id": "scan",
+        "title": "Noita 眼睛谜题 · eye-image.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/eye-image.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "pixelArrays、readEyeGrid 与 sampleCell"
+      },
+      {
+        "id": "captures",
+        "title": "Eye Messages",
+        "publisher": "Noita Wiki",
+        "url": "https://noita.wiki.gg/wiki/Eye_Messages",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "East1.png、1x-eyes-east.png 与 1x-eyes-west.png"
+      },
+      {
+        "id": "game",
+        "title": "Noita 眼睛谜题 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《Noita》的眼睛谜题由九段向不同方向注视的眼睛组成。东侧五段、西侧四段，共 86 行、3,108 只眼睛。每三只对应一个字符，因此九段合计 1,036 个字符。普通符文有固定的字母对照，眼睛谜题还要跟踪每个字符出现时的排列。"
+        ],
+        "sourceIds": [
+          "deck",
+          "rows",
+          "review"
+        ]
+      },
+      {
+        "title": "五种方向与交错分行",
+        "paragraphs": [
+          "中心、上、右、下、左依次记作 0、1、2、3、4。把相邻上下两行看成一组，下行向右错开半格。每组三列中，上行记作 a b f，下行记作 c e d。正三角形的读序是 a b c，倒三角形的读序是 d e f。若末尾只有一个正三角形，上行比下行多一只。"
+        ],
+        "sourceIds": [
+          "rows",
+          "deck",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "第一组三角形",
+            "input": "上行 201，下行 032",
+            "output": "200、231 → 50、66",
+            "explanation": "先取上行 2 和 0，再取下行 0。第二个三角形从下行最右的 2 开始，依次取 3、1。"
+          }
+        ]
+      },
+      {
+        "title": "三角形的编号",
+        "paragraphs": [
+          "三位方向按五进制读成 25a + 5b + c。理论上有 125 个数值，这套游戏记录只用 0～82。抄录过程中若出现 83 或更大的编号，可以先检查正倒三角形的读序与附近的换行。编号和字符位置是两个量。"
+        ],
+        "sourceIds": [
+          "deck",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "单个正三角形",
+            "input": "上行 30，下行 0",
+            "output": "三位 300，编号 75，单独成段时读 A",
+            "explanation": "3 × 25 + 0 × 5 + 0 = 75。初始表中的这个编号恰好位于大写 A 所在的位置。"
+          }
+        ]
+      },
+      {
+        "title": "段内排列的更新",
+        "paragraphs": [
+          "每一段从相同的 83 项次序开始。读出当前编号所在位置对应的字符后，把最后一项移入该位置，原来处在该位置及其后的项随之移动。再把次序分为前 41 项和后 42 项，先取后半的第一项，再取前半的第一项，依次交替取完。段内换行仅改变图形的摆放。"
+        ],
+        "sourceIds": [
+          "deck",
+          "review",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "两次取位",
+            "input": "三角形编号 75 82",
+            "output": "Ab",
+            "explanation": "首项读 A 后先更新次序，第二项才落在小写 b 的位置。把 82 另起一段读，会失去第一步带来的状态。"
+          }
+        ]
+      },
+      {
+        "title": "可逆排版与空格",
+        "paragraphs": [
+          "转写时按字符位置取出当前编号，换成三位五进制，再按正倒三角形的顺序排回两行。英文大小写、数字、空格、句点、逗号和问号有各自的位置。未确认位置不分配替代文字。第四段末尾有一个空格，复制时删去它会少三只眼睛。"
+        ],
+        "sourceIds": [
+          "rows",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "末尾空格",
+            "input": "大写 A 后接一个空格",
+            "output": "75 66",
+            "explanation": "空格也消耗一步。若只取第一个编号，反向生成的图案会比原图短。"
+          }
+        ]
+      },
+      {
+        "title": "截图与逐行校对",
+        "paragraphs": [
+          "东侧和西侧的原尺寸阵列图中，一只眼睛占 11 × 7 个像素，同一行相邻中心间隔 12 像素，下一行中心向右错开 6 像素。上缘中央连续三个像素和两端眼角可以确定外框，方向由框内十字形瞳孔相对于中心的偏移确定。按外框定位与按已知原文对照是两步独立的操作。",
+          "规则阵列可以根据每行长度和行距划格，以瞳孔相对中心的位置判方向。游戏像素阵列与本站绘制的圆形瞳孔使用不同的采样位置。边框、缩放、背景纹理和裁切都会影响结果。识别不清的位置保留问号，适合先逐行对照，再查看三角形与位置记录。"
+        ],
+        "sourceIds": [
+          "captures",
+          "scan",
+          "impl",
+          "game"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "下行的半格偏移决定三角形的顶点，直接连读两行会改变编号。",
+      "段落边界才重置顺序，按每行重新开始会改变后续文字。",
+      "合法编号并不保证抄录正确。前面一个方向错误也能影响后面许多字符。",
+      "普通符文与眼睛阵列的读法不能互换。"
+    ]
+  },
+  {
+    "id": "function-native:noita-runes",
+    "capabilityIds": [
+      "native:noita-runes"
+    ],
+    "relatedIds": [
+      "native:noita-runes"
+    ],
+    "title": "Noita 普通符文",
+    "topicGroup": "game-scripts",
+    "summary": "Noita 普通符文按固定字表转写。字形可以拆成等宽点阵，数字和标点也占据各自的格子。",
+    "aliases": [
+      "Noita Alphabet",
+      "Noita Runes",
+      "诺伊塔符文",
+      "Noita 文字"
+    ],
+    "sources": [
+      {
+        "id": "chart",
+        "title": "Noita Alphabet",
+        "publisher": "dCode.fr",
+        "url": "https://www.dcode.fr/noita-alphabet",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Noita 对照表、数字和标点，CC BY"
+      },
+      {
+        "id": "table",
+        "title": "Noita 普通符文 · tables/glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/vendor/puzzle-codecs/tables/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "runes、zu、galactic 与 moves 字形表"
+      },
+      {
+        "id": "impl",
+        "title": "Noita 普通符文 · glyphs.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/glyphs.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "glyphTable、matrixRows 与 parseMatrix"
+      },
+      {
+        "id": "game",
+        "title": "Noita 普通符文 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《Noita》的常规文字可以用固定的符号表与拉丁字母相互转写。这里按 dCode.fr 的 Noita Alphabet 对照图重新记录了 26 个字母、10 个数字和 23 个标点符号。图中的一枚符号单独对应一个位置，前一个符号不会改变后一个符号的含义。"
+        ],
+        "sourceIds": [
+          "chart",
+          "table"
+        ]
+      },
+      {
+        "title": "单格的读法",
+        "paragraphs": [
+          "每格宽五列、高六行。实点用 █ 或 1 表示，空点用 · 或 0 表示。每行从左向右取五个值，再从上到下排列六行。将各行连成 30 位的序列，便能与字表逐格比较。"
+        ],
+        "sourceIds": [
+          "table",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "字母 A",
+            "input": "A",
+            "output": "█·█··\n··█··\n█·█··\n··█·█\n··█··\n··█·█",
+            "explanation": "第一行的两个实点在第 1 和第 3 列，第二行只有第 3 列。六行一起决定字形。"
+          }
+        ]
+      },
+      {
+        "title": "字母与排版",
+        "paragraphs": [
+          "这一套字母没有独立的小写字形。英文字母先统一为大写。相邻符号横向排列，格间的分隔空白不属于笔画。一个全空的五列格子用来记录词间空格。超过指定的每行符号数后另起六行点阵。"
+        ],
+        "sourceIds": [
+          "chart",
+          "impl",
+          "game"
+        ],
+        "examples": [
+          {
+            "label": "用数字转录一格",
+            "input": "11111\n10001\n10001\n10010\n10100\n10000",
+            "output": "N",
+            "explanation": "前一行填满，后五行左边都保留实点。右侧逐步向左移的笔画使它与其他字形区分开。"
+          }
+        ]
+      },
+      {
+        "title": "数字与标点",
+        "paragraphs": [
+          "数字也有独立字形。辨认短横线时，横线所在行和长度都是记录的一部分。裁去空行、把字形压缩到最小外接矩形，都会丢失原本可用于区分数字和标点的信息。"
+        ],
+        "sourceIds": [
+          "chart",
+          "table"
+        ],
+        "examples": [
+          {
+            "label": "零的横线",
+            "input": "0",
+            "output": "·····\n·····\n·····\n█████\n·····\n·····",
+            "explanation": "零的五个实点在第 4 行。保留上下空白才能确定横线的相对位置。"
+          }
+        ]
+      },
+      {
+        "title": "解谜中的转录",
+        "paragraphs": [
+          "题图只给出图案时，可以先按完整的格子边界逐个点选。题图中若有连续几个相同符号，它们转换后的字母也应相同。遇到查不到的形状，可以先记录行、列，再检查格子是否少了一列或把两个字的空隙当成笔画。"
+        ],
+        "sourceIds": [
+          "impl",
+          "game"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "小写转入符文后无法从字形恢复原来大小写。",
+      "点阵中的整行空点有定位作用，不能随意删去。",
+      "普通符文使用固定查表，五方向眼睛另有一套分组规则。"
+    ]
+  },
+  {
+    "id": "function-native:trunic",
+    "capabilityIds": [
+      "native:trunic"
+    ],
+    "relatedIds": [
+      "native:trunic"
+    ],
+    "title": "TUNIC 符文",
+    "topicGroup": "game-scripts",
+    "summary": "Trunic 以英语音素作为书写单位，一枚符文由外框、内线及可选的底圈组成。",
+    "aliases": [
+      "Trunic",
+      "Tunic 文字",
+      "小狐狸",
+      "音素拼字",
+      "TUNIC 音标"
+    ],
+    "sources": [
+      {
+        "id": "lang",
+        "title": "Trunic",
+        "publisher": "TUNIC Wiki",
+        "url": "https://tunic.wiki/books/secrets/page/trunic",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "音素组合、外框与阅读次序"
+      },
+      {
+        "id": "kt",
+        "title": "Trunic and Tuneic converter",
+        "publisher": "KonoTyran",
+        "url": "https://konotyran.github.io/tunic/tuneic.html",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "音素、笔画与音程对照"
+      },
+      {
+        "id": "masks",
+        "title": "TUNIC 符文 · trunic.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/trunic.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "vowels、consonants 与 parsePhonemes"
+      },
+      {
+        "id": "game",
+        "title": "TUNIC 符文 · drawing.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/drawing.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "drawing，图案坐标与点阵绘制"
+      },
+      {
+        "id": "tune",
+        "title": "TUNIC · Tuneic",
+        "publisher": "TUNIC Wiki / Bunkle",
+        "url": "https://tunic.wiki/books/secrets/page/tuneic",
+        "language": "en",
+        "kind": "official-doc",
+        "locator": "Arpeggios 与 Tuneic reference sheet"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《TUNIC》的 Trunic 按声音组织文字。字母组合 sh 通常读作一个辅音 /ʃ/，一个字母也可能随单词读出不同的元音。将音标转换为图形和从图形还原音标，都需要先找到实际发音。这里的表包含 24 个辅音和 18 个元音。"
+        ],
+        "sourceIds": [
+          "lang",
+          "kt",
+          "masks"
+        ]
+      },
+      {
+        "title": "外框与内线",
+        "paragraphs": [
+          "横线作为书写基线。外部轮廓有五段可选线，表示元音。内部有六段可选线，表示辅音。为便于在纯文本中交换，六位辅音掩码和五位元音掩码用句点隔开，最右一位代表各自的第一笔，1 表示该笔出现。"
+        ],
+        "sourceIds": [
+          "lang",
+          "kt",
+          "game",
+          "masks"
+        ],
+        "examples": [
+          {
+            "label": "两个音合写",
+            "input": "mɪ",
+            "output": "⟦101000.11000⟧",
+            "explanation": "/m/ 取内线第 4、6 位，/ɪ/ 取外框第 4、5 位。两组线段画在同一格中。"
+          }
+        ]
+      },
+      {
+        "title": "发音次序",
+        "paragraphs": [
+          "同格同时有辅音和元音时，通常先读辅音。底部的小圆圈表示两者次序对调。转录用 ° 记录底圈。圈只作用于所属的那一枚符文，相邻符文的先后次序不变。",
+          "同一串音标可能有两种分法。例如 ɪɹ 可以整体记成一个带卷舌音色的元音，也可以将 ɪ 与 ɹ 分开记录。转录时用 ɪ+ɹ 明确指定后者。此时外框写 ɪ，内线写 ɹ，并用底圈表示先读元音。"
+        ],
+        "sourceIds": [
+          "lang",
+          "masks",
+          "game"
+        ],
+        "examples": [
+          {
+            "label": "相同笔画的两种读音",
+            "input": "⟦101000.11000°⟧",
+            "output": "ɪm",
+            "explanation": "内外两部分仍分别表示 /m/ 和 /ɪ/。圈把元音调到前面，读音相当于英语 him 去掉开头的 h。"
+          }
+        ]
+      },
+      {
+        "title": "连续音素的分组",
+        "paragraphs": [
+          "相邻的辅音与元音可以配成一格，连续的两个辅音各占位置。/tʃ/、/dʒ/ 和 /aɪ/ 等由多个字符写出的音素需要整体读取。空格可以显式结束一格，斜线标出词界。"
+        ],
+        "sourceIds": [
+          "kt",
+          "masks"
+        ],
+        "examples": [
+          {
+            "label": "连续辅音",
+            "input": "mɪst",
+            "output": "⟦101000.11000⟧ ⟦011011.00000⟧ ⟦010101.00000⟧",
+            "explanation": "第一格读 /mɪ/。后面的 /s/ 与 /t/ 都没有外部元音笔画，各自成格。"
+          }
+        ]
+      },
+      {
+        "title": "符文与旋律的对应",
+        "paragraphs": [
+          "相同的音素还可以表示成 Tuneic 琶音。图形中的内外笔画分别查表，得到两个音区中的音级，再按有无底圈确定上行或下行。图形里相邻的两条笔画并不一定对应相邻音高，两套表的编号不能直接互换。"
+        ],
+        "sourceIds": [
+          "tune",
+          "masks"
+        ]
+      },
+      {
+        "title": "从读音还原词义",
+        "paragraphs": [
+          "读出音标后，词界、语音习惯和上下文会进一步限制拼写。英语中的同音词可以写成相同图案。音标表中的例词用于说明发音，例如 bit 的元音是 /ɪ/，bee 的元音是 /iː/，两者的外框不同。"
+        ],
+        "sourceIds": [
+          "lang",
+          "masks"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "英语拼写与音素不一一对应，直接把字母逐个代入会改变读音。",
+      "底圈改变同一格的先后次序，不会把整行倒读。",
+      "列出的笔画组合有实际字表限制，任选五条外线并不一定对应一个元音。"
+    ]
+  },
+  {
+    "id": "function-native:tuneic",
+    "capabilityIds": [
+      "native:tuneic"
+    ],
+    "relatedIds": [
+      "native:tuneic"
+    ],
+    "title": "TUNIC 音乐语言",
+    "topicGroup": "game-scripts",
+    "summary": "Tuneic 将 Trunic 的音素映射到不同音区的五声音阶琶音，音程关系与演奏方向共同记录读音。",
+    "aliases": [
+      "Tuneic",
+      "TUNIC 琶音",
+      "TUNIC 旋律",
+      "音乐音素"
+    ],
+    "sources": [
+      {
+        "id": "tune",
+        "title": "TUNIC · Tuneic",
+        "publisher": "TUNIC Wiki / Bunkle",
+        "url": "https://tunic.wiki/books/secrets/page/tuneic",
+        "language": "en",
+        "kind": "official-doc",
+        "locator": "Arpeggios 与 Tuneic reference sheet"
+      },
+      {
+        "id": "kt",
+        "title": "Trunic and Tuneic converter",
+        "publisher": "KonoTyran",
+        "url": "https://konotyran.github.io/tunic/tuneic.html",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "音素、笔画与音程对照"
+      },
+      {
+        "id": "masks",
+        "title": "TUNIC 音乐语言 · trunic.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/trunic.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "vowels、consonants 与 parsePhonemes"
+      },
+      {
+        "id": "music",
+        "title": "TUNIC 音乐语言 · music.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/music.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "noteName 与 midiNote，带八度的音名"
+      },
+      {
+        "id": "audio",
+        "title": "音符与波形合成 · playback.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/playback.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "melodyBytes，音高与播放频率的换算"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "《TUNIC》中的一部分旋律使用与书写系统相同的音素。一个琶音由若干个依次奏出的音组成。比较这些音相对于组内最低音的位置，可以查到相应的辅音和元音。每组音的分界和升降方向都需要保留。"
+        ],
+        "sourceIds": [
+          "tune",
+          "kt"
+        ]
+      },
+      {
+        "title": "相对音级和半音距离",
+        "paragraphs": [
+          "以组内最低音为 1，第一层的 1、2、3、5、6、8 分别高出 0、2、4、7、9、12 个半音。更高一层的 2′、3′、5′、6′、8′ 分别高出 14、16、19、21、24 个半音。输入时可用半角撇号标记高音区。"
+        ],
+        "sourceIds": [
+          "tune",
+          "masks",
+          "music"
+        ],
+        "examples": [
+          {
+            "label": "相同的相对音程",
+            "input": "C4 D4 或 D4 E4",
+            "output": "s",
+            "explanation": "两组最低音相差两个半音，组内也都相差两个半音。两者都是音级 1、2，读作 /s/。"
+          }
+        ]
+      },
+      {
+        "title": "两个音区",
+        "paragraphs": [
+          "最低音为共同参照。较低音区决定辅音，较高音区记录元音。单独的元音仍需要保留最低参照音。只有低音区出现额外音时，可能表示独立辅音。"
+        ],
+        "sourceIds": [
+          "tune",
+          "kt",
+          "masks"
+        ],
+        "examples": [
+          {
+            "label": "音素配对",
+            "input": "mɪ，最低音 C4",
+            "output": "C4 G4 E5 C6",
+            "explanation": "/m/ 的音级为 1、5，/ɪ/ 加入高音区的 3′、8′。相对于 C4 的距离依次是 0、7、16、24 个半音。"
+          }
+        ]
+      },
+      {
+        "title": "琶音的方向",
+        "paragraphs": [
+          "上行琶音先读辅音再读元音。下行琶音对应符文下方的小圆圈，先读元音。把一组音从低到高排序有助于核对音程，但必须另记原本的演奏方向。"
+        ],
+        "sourceIds": [
+          "tune",
+          "masks"
+        ],
+        "examples": [
+          {
+            "label": "逆向琶音",
+            "input": "C6 E5 G4 C4",
+            "output": "ɪm",
+            "explanation": "最低音仍为 C4，两个音区的音级没有变化。此组从高往低播放，因而读作 /ɪm/。"
+          }
+        ]
+      },
+      {
+        "title": "分组和变音",
+        "paragraphs": [
+          "以竖线分开相邻琶音，斜线分词，避免将多个音素连成一条过长的音阶。部分音在图表中允许低半音，非八度目标音可按此约定匹配。严格检查时关闭该选项。起音与八度本身不按这条容差移动。"
+        ],
+        "sourceIds": [
+          "tune",
+          "masks",
+          "music"
+        ],
+        "examples": [
+          {
+            "label": "连续三组",
+            "input": "C4 G4 E5 C6 | C4 D4 | C4 E4 A4",
+            "output": "mɪ s t",
+            "explanation": "按竖线依次读出带元音的 /mɪ/ 和两个独立辅音 /s/、/t/。"
+          }
+        ]
+      },
+      {
+        "title": "试听与转录",
+        "paragraphs": [
+          "音名由字母、升降号和八度组成。以 A4 为 440 Hz 时，向上 n 个半音的频率是 440 × 2^(n/12) Hz。录入的音程可以从选定起音重新演奏，统一的节拍和音色便于比对。若线索还包含节奏和乐器变化，需要另行记录。"
+        ],
+        "sourceIds": [
+          "masks",
+          "music",
+          "audio"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "只按音名的字母比较会漏掉八度，C4 与 C5 相差十二个半音。",
+      "同一组内改变演奏方向会改变读音次序。",
+      "重建的旋律用统一的基准音和节拍，不能据此恢复原配乐的全部细节。"
+    ]
+  },
+  {
     "id": "function-native:geology",
     "capabilityIds": [
       "native:geology"
@@ -61801,6 +63068,2481 @@ export const markdownArticles = freeze([
     ]
   },
   {
+    "id": "function-native:base-padding",
+    "capabilityIds": [
+      "native:base-padding"
+    ],
+    "relatedIds": [
+      "native:base-padding"
+    ],
+    "title": "Base64／Base32 填充位检查",
+    "topicGroup": "special-encoding",
+    "summary": "Base64 和 Base32 最后一个数据字符可能含未用低位。逐段读出这些位，可以检查编码是否规范。",
+    "aliases": [
+      "Base64 隐写",
+      "Base32 隐写",
+      "补位",
+      "填充位提取",
+      "pad bits",
+      "Steg64"
+    ],
+    "sources": [
+      {
+        "id": "rules",
+        "title": "RFC 4648 · Base-N Encodings",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc4648",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3–§8，字表、补位和示例"
+      },
+      {
+        "id": "impl",
+        "title": "Base64／Base32 填充位检查 · padding.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/padding.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "inspectPadding、paddingReport 与 embedPadding"
+      },
+      {
+        "id": "bits",
+        "title": "Base64／Base32 填充位检查 · bits.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/bits.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "groups、unpack 与 readFixed"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base64 以六位表示一个数据字符，Base32 以五位表示一个数据字符。原始数据按整字节计数，末组有时用不满最后一个字符。RFC 4648 第 3.5 节要求规范编码将未使用的位设为零。宽松解码器可能舍弃这些位，于是两种不同的字符串可以还原出相同字节。"
+        ],
+        "sourceIds": [
+          "rules",
+          "impl"
+        ]
+      },
+      {
+        "title": "等号和空余位",
+        "paragraphs": [
+          "末尾的等号负责把整个编码补到完整的字符块。可以额外取出的位位于最后一个非等号字符的低位。设数据字符数为 n，每个字符宽 k 位，则未用位数为 nk 除以 8 的余数，前提是 n 符合完整字节的分组长度。"
+        ],
+        "sourceIds": [
+          "rules",
+          "bits",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "相同的明文",
+            "input": "TQ== 和 TR==",
+            "output": "两段的普通字节都是 4D，即 M。低四位依次为 0000 和 0001。",
+            "explanation": "T 是 010011，Q 是 010000，R 是 010001。取前八位都得到 01001101。规范形式均为 TQ==。"
+          }
+        ]
+      },
+      {
+        "title": "Base32 的末组",
+        "paragraphs": [
+          "Base32 的完整块包含五个字节、八个字符。剩余一、二、三、四个字节时，非等号字符分别为二、四、五、七个，未使用位依次为二、四、一、三位。切换成 Base32 Hex 后，宽度相同，字表顺序不同。"
+        ],
+        "sourceIds": [
+          "rules",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "两位容量",
+            "input": "IE====== 与 IF======",
+            "output": "都还原为 A。末两位依次是 00 和 01。",
+            "explanation": "I 的下标是 8，二进制 01000。E 和 F 对应 00100、00101。拼接后前八位为 01000001。"
+          }
+        ]
+      },
+      {
+        "title": "逐段拼接",
+        "paragraphs": [
+          "每个独立编码段各自计算剩余位数。按段落顺序从左到右连接低位，保留所有零。满八位的部分可以转为字节，不足八位的部分单独记录。仅用于排版的折行需要先合为同一段。"
+        ],
+        "sourceIds": [
+          "rules",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "提取一个字节",
+            "input": "TU==\nTR==",
+            "output": "0100 0001 → 41 → A",
+            "explanation": "第一段的 U 是 010100，低四位为 0100。第二段的 R 贡献 0001。两段各自的规范形式仍为 TQ==。"
+          }
+        ]
+      },
+      {
+        "title": "容量与规范化",
+        "paragraphs": [
+          "给定多段载体，总容量等于各段未用位数之和。写入时先保留每个末字符中属于原文的高位，再放入附加位串。未用完的容量补零。将载体正常解码后再规范编码，这些额外位就会消失。异常补位也可能来自不规范的实现，需结合题目验证。"
+        ],
+        "sourceIds": [
+          "rules",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "等号的数量不等于可以提取的位数。",
+      "整块编码没有额外容量，强行取末位会读到原文。",
+      "尾部的零可能是有效数据，缺少长度信息时不能自动去掉。"
+    ]
+  },
+  {
+    "id": "function-native:base122",
+    "capabilityIds": [
+      "native:base122"
+    ],
+    "relatedIds": [
+      "native:base122"
+    ],
+    "title": "Base122",
+    "topicGroup": "special-encoding",
+    "summary": "Base122 以七位读取字节流，用额外的 UTF-8 字符表示六种特殊值和它们的后续分组。",
+    "aliases": [
+      "Base 122",
+      "七位转义编码"
+    ],
+    "sources": [
+      {
+        "id": "source",
+        "title": "Base122 implementation",
+        "publisher": "Kevin Albs",
+        "url": "https://github.com/kevinAlbs/Base122/blob/b62945c2733fa4da8792a1071e40a8b326e8dd1b/base122.js",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "kIllegals、kShortened、encode 与 decode"
+      },
+      {
+        "id": "utf8",
+        "title": "RFC 3629 · UTF-8",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3629",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 与 §4，UTF-8 字节序列"
+      },
+      {
+        "id": "impl",
+        "title": "Base122 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "illegal122、escaped7 与 base122"
+      },
+      {
+        "id": "conv",
+        "title": "Base122 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base122 的名称来自 128 个七位值中有 122 个可以直接写出。其余六种值需要经过特殊处理。与对 122 取余的整体进制转换不同，这种规则从头到尾按七位切分，输出以 UTF-8 保存。"
+        ],
+        "sourceIds": [
+          "source",
+          "utf8"
+        ]
+      },
+      {
+        "title": "七位与六个特殊值",
+        "paragraphs": [
+          "从最高位开始取七位，最后不足七位时在右侧补零。值 0、10、13、34、38、92 分别对应空字符、换行、回车、双引号、与号和反斜杠。其他值直接作为相应的 ASCII 字符。"
+        ],
+        "sourceIds": [
+          "source",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "前导空格",
+            "input": "A",
+            "output": "两个字符，码点为 U+0020、U+0040。",
+            "explanation": "01000001 切出 0100000 和 1。后者补零后为 1000000。十进制 32 是空格，64 是 @，开头空格不能删去。"
+          }
+        ]
+      },
+      {
+        "title": "合并相邻分组",
+        "paragraphs": [
+          "遇到特殊值时，先记下它在六项表中的序号 i。若还有下一组七位值 x，就把两组装入一个码点，数值为 (2i + 1) × 128 + x。这个码点保存为两个 UTF-8 字节，接收方据此还原两个七位组。"
+        ],
+        "sourceIds": [
+          "source",
+          "impl",
+          "utf8"
+        ],
+        "examples": [
+          {
+            "label": "两个零组",
+            "input": "十六进制 00",
+            "output": "U+0080，保存为 C2 80。",
+            "explanation": "第一个零在特殊表中的序号为 0，第二个七位值也为 0。因此码点等于 128。"
+          }
+        ]
+      },
+      {
+        "title": "单独的特殊尾组",
+        "paragraphs": [
+          "如果特殊值恰好位于最后，已没有下一组可合并，就用 15 × 128 加该特殊值作为短尾码点。反向时它只贡献一个七位组。对恢复出的位串再按八位组装，舍去合法的末端补零。"
+        ],
+        "sourceIds": [
+          "source",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "三组零",
+            "input": "十六进制 00 00",
+            "output": "U+0080、U+0780",
+            "explanation": "十六位产生三个七位组。前两组合并为 U+0080，第三组单独以 U+0780 表示。"
+          }
+        ]
+      },
+      {
+        "title": "文本传输的边界",
+        "paragraphs": [
+          "七位取值中还有其他控制字符。空格、制表符及看不见的码点在不同聊天窗口中可能被删除。对照编码文件的十六进制视图可以核实第一项是否仍在、特殊值是否保持为同一个 UTF-8 序列。"
+        ],
+        "sourceIds": [
+          "source",
+          "conv"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "名称中的 122 不能用作整体整数转换的除数。",
+      "开头的空格可能属于数据。",
+      "每个可见符号携带的七位组数不同，无法按字符数直接估算原字节数。"
+    ]
+  },
+  {
+    "id": "function-native:base128",
+    "capabilityIds": [
+      "native:base128"
+    ],
+    "relatedIds": [
+      "native:base128"
+    ],
+    "title": "Base128",
+    "topicGroup": "special-encoding",
+    "summary": "Base128 的基本单位是七位。不同项目在尾组、字表和转义上的约定决定了数据能否互通。",
+    "aliases": [
+      "Base 128",
+      "rpuntaie",
+      "bddjr",
+      "code4fukui",
+      "7位编码"
+    ],
+    "sources": [
+      {
+        "id": "r",
+        "title": "base128 · Python implementation",
+        "publisher": "Roland Puntaier",
+        "url": "https://github.com/rpuntaie/base128/blob/11adfaf80a913bbf6959c05e0700417e1d036384/base128/base128.py",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "utf8859、_encode_chunk、encode 与 --chunksize"
+      },
+      {
+        "id": "f",
+        "title": "Base128.js",
+        "publisher": "code4fukui",
+        "url": "https://github.com/code4fukui/Base128/blob/a75829e90ede9625942211baff03abbb6307f51f/Base128.js",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "escapechr、encode、decode"
+      },
+      {
+        "id": "b",
+        "title": "base128-ascii · Pure JS",
+        "publisher": "bddjr",
+        "url": "https://github.com/bddjr/base128/blob/5d2c673cc406e383f776c6d8aa61d119e692a6d3/src/pure.mjs",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "encode、toJSTemplateLiterals、parseJSTemplateLiterals"
+      },
+      {
+        "id": "impl",
+        "title": "Base128 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "base128 与 escaped7"
+      },
+      {
+        "id": "literal",
+        "title": "Base128 · template.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/template.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "packLiteral 与 unpackLiteral"
+      },
+      {
+        "id": "conv",
+        "title": "Base128 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "一个七位数可以表示 0～127。输入为八位字节时，七个字节共 56 位，恰好切成八个七位数。Base128 这一名称描述了字表容量，但没有指定字表次序、末组计数和特殊字符的保存办法。相同的一段数据因而有多种互不通用的写法。"
+        ],
+        "sourceIds": [
+          "r",
+          "f",
+          "b"
+        ]
+      },
+      {
+        "title": "分块与尾数",
+        "paragraphs": [
+          "rpuntaie 的实现把字节流从高位依次切开，最后不足七位的数直接按已有位数取值。末尾另写原始字节数除以块长所得的余数。块长取小于 128 的正七倍数，库默认值为 7，命令行默认值为 70。拉丁表开头是数字、英文字母，随后才是扩展字符。",
+          "命令行生成分块文件时，文件头可声明 ISO-8859-1、5 或 7。写入数据的字节表使用同一份 defaultchars。将这些字节送给不同的字符集显示，与直接按公开的西里尔或希腊字符表选字并不总是一致。遇到无法显示的字节，应保留原文件，避免文本编辑器以替代字符覆盖原值。"
+        ],
+        "sourceIds": [
+          "r",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "拉丁表的短组",
+            "input": "A，块长 7",
+            "output": "W11",
+            "explanation": "A 的字节为 01000001，前七位 0100000 等于 32，对应 W。余下的一位为 1，最后再写原始长度余数 1。"
+          },
+          {
+            "label": "完整的七字节",
+            "input": "MISTARG，拉丁表，块长 7",
+            "output": "cÏgrY5aÄ0",
+            "explanation": "56 位产生八个数据字符，最后的 0 表示原始长度是块长的整数倍。在块长 70 的约定下，最后一位会是 7。"
+          }
+        ]
+      },
+      {
+        "title": "七位直写和转义",
+        "paragraphs": [
+          "bddjr 的 ASCII 形式把最后一组缺失的低位补零，再将每个七位数作为 ASCII 值写出。code4fukui 会把空字符、制表、换行等指定值与下一个七位数组合，用扩展字符记录。只有特殊值且末组不完整时，使用单独的短尾标记。"
+        ],
+        "sourceIds": [
+          "f",
+          "b",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "一个零字节",
+            "input": "十六进制 00",
+            "output": "bddjr 为 00 00 两个字节，code4fukui 为 U+0080，rpuntaie 拉丁表为 001。",
+            "explanation": "两组零在直写时各占一个字节。转义形式合并这两组，拉丁表还会增加长度字符。"
+          }
+        ]
+      },
+      {
+        "title": "模板字面量",
+        "paragraphs": [
+          "原始 ASCII 中可能出现回车、反斜杠、反引号和零值。模板形式额外加上定界符，并按规则转义可能改变文本含义的部分。解读时只还原字符转义。带插值表达式或其他脚本的输入不属于这种数据格式。"
+        ],
+        "sourceIds": [
+          "b",
+          "literal"
+        ]
+      },
+      {
+        "title": "格式判断",
+        "paragraphs": [
+          "自动比较会按不同规则检查字表范围、尾组和补位。多个实现能给出完全相同的字节时，可以合并显示；若给出不同字节，则需要保留全部读法。自定义表需要知道 128 个字符的准确顺序。原值中有回车或空字节时，文件比复制框更能保留细节。"
+        ],
+        "sourceIds": [
+          "conv",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "Atom128 是替换字母表的 Base64，单组仍为六位。",
+      "块长用于解释结尾的长度信息，不能仅看主体字符确定。",
+      "七位直写仍可能含控制字符。文本框中的可见字数不能代替字节长度。"
+    ]
+  },
+  {
+    "id": "function-native:base16384",
+    "capabilityIds": [
+      "native:base16384"
+    ],
+    "relatedIds": [
+      "native:base16384"
+    ],
+    "title": "Base16384",
+    "topicGroup": "special-encoding",
+    "summary": "Base16384 以十四位为一组映射连续汉字，利用末尾的长度标记区分不足七字节的数据。",
+    "aliases": [
+      "Base 16384",
+      "Base14bits",
+      "汉字编码",
+      "一万六千三百八十四"
+    ],
+    "sources": [
+      {
+        "id": "f",
+        "title": "base16384",
+        "publisher": "fumiama",
+        "url": "https://github.com/fumiama/base16384/blob/81898adfb76a451fd461b2098385b71ae3db1787/README.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "十四位分组及偏移范围"
+      },
+      {
+        "id": "utf8",
+        "title": "RFC 3629 · UTF-8",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3629",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 与 §4，UTF-8 字节序列"
+      },
+      {
+        "id": "impl",
+        "title": "Base16384 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "base16384，长度标记和范围检查"
+      },
+      {
+        "id": "s",
+        "title": "base16384.js",
+        "publisher": "shigma",
+        "url": "https://github.com/shigma/base16384.js",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "整组结尾与长度字符"
+      },
+      {
+        "id": "bits",
+        "title": "Base16384 · bits.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/bits.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "groups、unpack 与 readFixed"
+      },
+      {
+        "id": "conv",
+        "title": "Base16384 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base16384 利用一段连续的汉字码点记录字节。每个主表字符可以表示 16,384 种取值，即 14 位。七个原始字节恰好组成四个主表字符。若原文是中文，先确定其字节编码，再按十四位分组，汉字之间没有逐字替换关系。"
+        ],
+        "sourceIds": [
+          "f",
+          "utf8"
+        ]
+      },
+      {
+        "title": "主字表范围",
+        "paragraphs": [
+          "把输入按从高到低的顺序连接，每 14 位读成非负整数 n。主字符的码点等于 U+4E00 加 n，最大为 U+8DFF。末组不满十四位时在低位补零。遇到不足整组的字节数，还要在最后留下长度信息。"
+        ],
+        "sourceIds": [
+          "f",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "最小取值",
+            "input": "单个字节 00",
+            "output": "一㴁",
+            "explanation": "零位补齐后仍为 0，首个主字符是 U+4E00。末尾 U+3D01 表示七字节块内实际只有一字节。"
+          }
+        ]
+      },
+      {
+        "title": "末尾的有效字节",
+        "paragraphs": [
+          "设原字节数除以 7 的余数为 r。非零时，在主字符之后写 U+3D00 + r。整除时，常用写法省略标记，另一种实现保留 U+3D00。解读时将标记与主字表分开，以免把它当成额外内容。"
+        ],
+        "sourceIds": [
+          "f",
+          "s",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "单字母",
+            "input": "A",
+            "output": "幀㴁",
+            "explanation": "01000001 补六个 0 得到 0x1040。0x4E00 + 0x1040 = 0x5E40，对应幀。长度标记使解读时只取一个字节。"
+          }
+        ]
+      },
+      {
+        "title": "完整分组",
+        "paragraphs": [
+          "反向时逐个减去 0x4E00，每个数恢复成十四位，不能省略左侧的零。四个主字符合成 56 位。最后一块的有效字节数与主字符数量必须匹配，补入的低位也应全部为零。"
+        ],
+        "sourceIds": [
+          "bits",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "不带长度标记的整组",
+            "input": "MISTARG",
+            "output": "慒挵弅恇",
+            "explanation": "原文七个英文字母各占一字节，恰好用四个汉字记录。保留整组标记时，末尾再增加 㴀。"
+          }
+        ]
+      },
+      {
+        "title": "汉字线索的判断",
+        "paragraphs": [
+          "主表覆盖大量常用汉字。普通中文也可能全部落在这个范围。明显的长度标记、分组长度、还原出的完整可读字节以及反向转换结果能提供进一步依据。仅仅看到生僻字或四字短语，仍不足以断言使用了这种编码。"
+        ],
+        "sourceIds": [
+          "impl",
+          "conv"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "一字十四位指的是承载的数据量，UTF-8 保存一个主表字通常需要三个字节。",
+      "结尾的 㴁 等字符可能记录实际长度，删去会丢失信息。",
+      "分组以原始字节为单位，不能先按中文字符数取余。"
+    ]
+  },
+  {
+    "id": "function-native:base2048",
+    "capabilityIds": [
+      "native:base2048"
+    ],
+    "relatedIds": [
+      "native:base2048"
+    ],
+    "title": "Base2048",
+    "topicGroup": "special-encoding",
+    "summary": "Base2048 将十一位的数据映射到多文字系统的字符，最后三位以内的短组有独立字表。",
+    "aliases": [
+      "Base 2048",
+      "11位编码"
+    ],
+    "sources": [
+      {
+        "id": "spec",
+        "title": "Base2048",
+        "publisher": "qntm",
+        "url": "https://github.com/qntm/base2048/blob/1c820643a29f341e57b85a880fe5345b1621bb9d/README.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Encoding、示例与使用范围"
+      },
+      {
+        "id": "code",
+        "title": "base2048 · index.js",
+        "publisher": "qntm",
+        "url": "https://github.com/qntm/base2048/blob/1c820643a29f341e57b85a880fe5345b1621bb9d/src/index.js",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "pairStrings、encode 与 decode"
+      },
+      {
+        "id": "impl",
+        "title": "Base2048 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "repertoire 与 wideBase"
+      },
+      {
+        "id": "bits",
+        "title": "Base2048 · bits.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/bits.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "groups、unpack 与 readFixed"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base2048 使用一张含 2,048 个字符的有序表，每个主表字符携带十一位数据。字符来自多种书写系统。编码的目的在于用较少的文字位置传输字节，保存为 UTF-8 文件时，字符数量和文件大小是不同的指标。"
+        ],
+        "sourceIds": [
+          "spec",
+          "code"
+        ]
+      },
+      {
+        "title": "分组方式",
+        "paragraphs": [
+          "从第一个字节的高位开始取位。八个主表字符共 88 位，正好对应十一个字节。末组不足十一位时，用 1 补到合适的长度，再以补齐后的整数作字表下标。字表由多段区间依次展开，整个码表并不连续。"
+        ],
+        "sourceIds": [
+          "code",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "零字节",
+            "input": "十六进制 00",
+            "output": "F",
+            "explanation": "八个 0 后面补上三个 1，得到 00000000111，十进制为 7。主表从 0 开始计数，下标 7 的字符为 F。"
+          }
+        ]
+      },
+      {
+        "title": "短尾字表",
+        "paragraphs": [
+          "最后只剩一至三位时，补到三位即可，使用另一张只有八个字符的短表。它使接收方知道这个位置只能提供三位。有四至十位剩余时则补到十一位，仍用主表。短表符号只允许出现在最后。"
+        ],
+        "sourceIds": [
+          "code",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "三字节短尾",
+            "input": "十六进制 00 00 41",
+            "output": "8O3",
+            "explanation": "24 位先取两个十一位组，余两位 01 补成 011，最后按短表写出 3。前两个字符分别为数字 8 和大写字母 O。"
+          }
+        ]
+      },
+      {
+        "title": "完整字节的还原",
+        "paragraphs": [
+          "反向查表时，主表每项恢复十一位，短表末项恢复三位。将完整字节依次读出，剩下的位数必须小于八且全为 1。若本应出现短尾的符号位于中间，或补位里出现 0，说明记录与格式不符。"
+        ],
+        "sourceIds": [
+          "code",
+          "bits"
+        ],
+        "examples": [
+          {
+            "label": "单字母对照",
+            "input": "A",
+            "output": "ҵ",
+            "explanation": "0x41 的八位是 01000001，右补 111 得 01000001111。按下标 527 取字符。"
+          }
+        ]
+      },
+      {
+        "title": "混合文字记录",
+        "paragraphs": [
+          "不同语言中的相似字形可能有不同的码点。精确复制原字符可以避免通过肉眼选错。若材料只有一段普通英文或一两个数字，单凭字表归属就无法可靠判断。手工选择格式后还可以查看还原的十六进制字节。"
+        ],
+        "sourceIds": [
+          "spec",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "末尾出现数字可能是短字表的正常取值。",
+      "填充位使用 1，沿用 Base64 的补零规则会改变末字。",
+      "不能按各字符的 Unicode 数值直接相减得到整张表的序号。"
+    ]
+  },
+  {
+    "id": "function-native:base256emoji",
+    "capabilityIds": [
+      "native:base256emoji"
+    ],
+    "relatedIds": [
+      "native:base256emoji"
+    ],
+    "title": "Base256Emoji",
+    "topicGroup": "special-encoding",
+    "summary": "Base256Emoji 将每个字节独立替换为一个表情，外层 Multibase 的火箭前缀需要单独识别。",
+    "aliases": [
+      "Base 256 Emoji",
+      "Emoji 字节",
+      "表情符号编码"
+    ],
+    "sources": [
+      {
+        "id": "table256",
+        "title": "Base256Emoji · base256emoji.ts",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/js-multiformats/blob/aeec6f760f2c2c539093651833cc7a3fa4beef14/src/bases/base256emoji.ts",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "alphabet 与 prefix"
+      },
+      {
+        "id": "mb",
+        "title": "Multibase Table",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/multibase.csv",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "字符、格式名称与登记状态"
+      },
+      {
+        "id": "impl",
+        "title": "Base256Emoji · emoji.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/emoji.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "base256 与 emoji256"
+      },
+      {
+        "id": "conv",
+        "title": "Base256Emoji · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base256Emoji 的 256 个表情与字节 0 到 255 一一对应。独立字节之间没有进位，也没有跨越相邻表情的位拼接。Multibase 还为这种形式指定了一个前缀。逐字节编码和前缀封装因而可能相差一枚表情。"
+        ],
+        "sourceIds": [
+          "table256",
+          "mb"
+        ]
+      },
+      {
+        "title": "单字节查表",
+        "paragraphs": [
+          "先将文字转换为字节。每个字节的无符号数值直接用作从零开始的下标。例如英文字母通常占一个 UTF-8 字节，多字节文字就会产生多枚表情。转回时，每枚表情也只产生一个字节。"
+        ],
+        "sourceIds": [
+          "table256",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "相邻两个字节",
+            "input": "AB",
+            "output": "💗💚",
+            "explanation": "A、B 分别为十六进制 41、42，即下标 65 和 66。两枚表情按相同的先后顺序写出。"
+          }
+        ]
+      },
+      {
+        "title": "前导零和火箭",
+        "paragraphs": [
+          "表中第一项是 🚀。原始字节为零时，这枚表情本身就是有效数据。连续的零会被逐个写出，反向转换必须保留它们。"
+        ],
+        "sourceIds": [
+          "table256",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "零值前缀",
+            "input": "十六进制 00 41",
+            "output": "🚀💗",
+            "explanation": "直接映射时第一枚火箭对应 00，后面的心形对应 41。若错误地去掉火箭，会少一个零字节。"
+          }
+        ]
+      },
+      {
+        "title": "Multibase 形式",
+        "paragraphs": [
+          "Multibase 通过首字符声明后续字表。在这种确定有外层封装的材料中，首枚火箭用于分派规则，从第二枚开始才是数据。对没有上下文的材料，两种解释都有可能。"
+        ],
+        "sourceIds": [
+          "mb",
+          "table256",
+          "conv"
+        ],
+        "examples": [
+          {
+            "label": "带外层标记",
+            "input": "MISTARG，用 Multibase 的 Base256Emoji",
+            "output": "🚀🙈😀😜💋💗❣🤩",
+            "explanation": "首字符只说明格式，剩余七枚对应七个字节。直接在逐字节表中编码相同原文，只会得到后七枚。"
+          }
+        ]
+      },
+      {
+        "title": "码点和显示差异",
+        "paragraphs": [
+          "屏幕上看起来相同的表情可能包含不同数量的 Unicode 码点。多出的变体选择符或拼接符没有自己的字节对应。保留原文、核对码点比逐个在系统表情键盘中重新选择更可靠。"
+        ],
+        "sourceIds": [
+          "impl",
+          "table256"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "一枚数据表情对应一个字节，不必追加等号。",
+      "只有确定外层使用 Multibase，才应移除第一枚火箭。",
+      "不能按 JavaScript 字符串的单个 UTF-16 码元切开表情。"
+    ]
+  },
+  {
+    "id": "function-native:base32768",
+    "capabilityIds": [
+      "native:base32768"
+    ],
+    "relatedIds": [
+      "native:base32768"
+    ],
+    "title": "Base32768",
+    "topicGroup": "special-encoding",
+    "summary": "Base32768 每个主表字符记录十五位，末组在七位及以下时使用单独的短字符表。",
+    "aliases": [
+      "Base 32768",
+      "15位编码"
+    ],
+    "sources": [
+      {
+        "id": "spec",
+        "title": "Base32768",
+        "publisher": "qntm",
+        "url": "https://github.com/qntm/base32768/blob/61f7546b66a3080d8379ccbc597b354051022328/README.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Encoding 与 UTF-16 使用场景"
+      },
+      {
+        "id": "code",
+        "title": "base32768 · index.js",
+        "publisher": "qntm",
+        "url": "https://github.com/qntm/base32768/blob/61f7546b66a3080d8379ccbc597b354051022328/src/index.js",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "pairStrings、encode 与 decode"
+      },
+      {
+        "id": "impl",
+        "title": "Base32768 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "wideBase，主表和七位尾表"
+      },
+      {
+        "id": "bits",
+        "title": "Base32768 · bits.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/bits.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "groups、unpack 与 readFixed"
+      },
+      {
+        "id": "conv",
+        "title": "Base32768 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base32768 用 32,768 个主表字符记录十五位数。它选择可在一个 UTF-16 码元中表示的符号，使一个码元的十六位空间能承载十五位数据。字表按规定的区间展开，包含汉字和其他符号。"
+        ],
+        "sourceIds": [
+          "spec",
+          "code"
+        ]
+      },
+      {
+        "title": "十五位分组",
+        "paragraphs": [
+          "从高位开始连续取十五位。十五个原始字节是 120 位，能写成八个主表字符。原文很短时，末组有八至十四位就向右补 1 到十五位。每一组按整数下标查表。"
+        ],
+        "sourceIds": [
+          "code",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "首组全是零",
+            "input": "十六进制 00",
+            "output": "ڿ",
+            "explanation": "一个字节有八位，超出七位短表的容量，补七个 1 得到下标 127。编码结果只占一个主表位置。"
+          }
+        ]
+      },
+      {
+        "title": "短尾的判定",
+        "paragraphs": [
+          "只余一至七位时，尾组改按七位编码，仍在右边补 1。短表和主表的字符互不重叠。接收方只需查末项属于哪一张表，就能确定是再接七位还是十五位。"
+        ],
+        "sourceIds": [
+          "code",
+          "bits",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "零值末位",
+            "input": "十六进制 00 00",
+            "output": "Ҡɟ",
+            "explanation": "前十五位都是 0，主表下标为 0。剩下一个 0 补成 0111111，短表下标为 63。"
+          }
+        ]
+      },
+      {
+        "title": "反向读取",
+        "paragraphs": [
+          "解码按原来的组宽恢复前导零，然后每八位取一个字节。最后未用的位全部为 1 才符合格式。如果将短尾误放在中间，后续分组对齐会失效，应在该处停止。"
+        ],
+        "sourceIds": [
+          "code",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "英文字母的尾位",
+            "input": "AB",
+            "output": "䛡ɟ",
+            "explanation": "0x41 42 的十六位是 0100000101000010。最后一位同样为 0，所以这一例的末字符和两个零字节相同。"
+          }
+        ]
+      },
+      {
+        "title": "长度和显示",
+        "paragraphs": [
+          "记录七个 ASCII 字母 MISTARG 需要 56 位，可以写作 䳤笵◊䪿。中间的 ◊ 是字表成员。用某些输入法重新键入时，类似的菱形字符可能被替换，逐字符比较码点有助于定位差异。"
+        ],
+        "sourceIds": [
+          "spec",
+          "conv"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "字符个数变少不等于 UTF-8 文件一定更小。",
+      "看起来像装饰的符号也可能承载十五位数据。",
+      "短尾只有七位，按主表宽度读取会多出一个字节。"
+    ]
+  },
+  {
+    "id": "function-native:base36-bytes",
+    "capabilityIds": [
+      "native:base36-bytes"
+    ],
+    "relatedIds": [
+      "native:base36-bytes"
+    ],
+    "title": "Base36 字节编码",
+    "topicGroup": "special-encoding",
+    "summary": "Base36 字节编码把字节流的有效部分视为大端整数，并为每个前导零字节保留一个独立零字符。",
+    "aliases": [
+      "Base36",
+      "Base 36",
+      "36进制字节",
+      "保留前导零"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "base-x",
+        "publisher": "CryptoCoinJS",
+        "url": "https://github.com/cryptocoinjs/base-x",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Algorithm 与 leading zeroes"
+      },
+      {
+        "id": "mb",
+        "title": "Multibase Table",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/multibase.csv",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "字符、格式名称与登记状态"
+      },
+      {
+        "id": "impl",
+        "title": "Base36 字节编码 · multibase.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/multibase.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "base36、integerCodec 与 k、K 前缀"
+      },
+      {
+        "id": "radix",
+        "title": "Base36 字节编码 · radix.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/radix.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "radixDigits 与 radixBytes"
+      },
+      {
+        "id": "conv",
+        "title": "Base36 字节编码 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Base36 使用十个数字和二十六个英文字母。字节形式既要表示大小，还要区分前导零。它约定把字节流的有效部分转成三十六进制，同时把开头每个值为 0 的字节写成字符 0。"
+        ],
+        "sourceIds": [
+          "ref",
+          "mb"
+        ]
+      },
+      {
+        "title": "字表和整数",
+        "paragraphs": [
+          "数字 0～9 的值不变，a～z 依次对应 10～35。原始序列按大端方式合成整数，即每读入一个字节，就将已有值乘以 256 再加新字节。之后反复除以 36，将余数倒序写成字符。"
+        ],
+        "sourceIds": [
+          "impl",
+          "radix"
+        ],
+        "examples": [
+          {
+            "label": "单字节",
+            "input": "A",
+            "output": "1t",
+            "explanation": "A 的字节值是 65。65 = 1 × 36 + 29，下标 29 对应 t。"
+          }
+        ]
+      },
+      {
+        "title": "保留长度信息",
+        "paragraphs": [
+          "普通整数中的前导零不会改变数值，但原始文件 41、00 41 与 00 00 41 的长度不同。将零字节独立计数后，即使有效整数相同也能在解码时恢复各自的长度。"
+        ],
+        "sourceIds": [
+          "ref",
+          "radix"
+        ],
+        "examples": [
+          {
+            "label": "带零字节",
+            "input": "十六进制 00 00 41",
+            "output": "001t",
+            "explanation": "开头有两个完整的零字节，余额 41 转为 1t。转回时先写两个 00，再接 41。"
+          }
+        ]
+      },
+      {
+        "title": "反向读取",
+        "paragraphs": [
+          "先取出所有前导零。余下各字符按 36 倍累加得到整数，把整数按最少需要的字节数拆回大端序列。若全部都是零字符，原始数据就只有对应数量的零字节，无需另加一个数值零。"
+        ],
+        "sourceIds": [
+          "impl",
+          "radix"
+        ],
+        "examples": [
+          {
+            "label": "两个连续字节",
+            "input": "cw2",
+            "output": "41 42，即 AB。",
+            "explanation": "c、w、2 分别表示 12、32、2。12 × 36² + 32 × 36 + 2 = 16706，分成两个字节恰为 65、66。"
+          }
+        ]
+      },
+      {
+        "title": "区分数据来源",
+        "paragraphs": [
+          "将十进制数 65 换成三十六进制，得到 1t。若输入的是两个可见字符 6、5，对应的 UTF-8 字节却是 36 35，不能按十进制 65 理解。Multibase 另加 k 或 K 标明 Base36 格式，独立字节形式不使用这个标识。"
+        ],
+        "sourceIds": [
+          "mb",
+          "conv",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "单个 0 代表一个完整零字节，不能按一位二进制零处理。",
+      "同一数值的字节序与十进制数字字符串通常产生不同结果。",
+      "大写和小写在这张表中表示相同数值，不能把它当成区分大小写的 Base62。"
+    ]
+  },
+  {
+    "id": "function-native:ccc-cipher",
+    "capabilityIds": [
+      "native:ccc-cipher"
+    ],
+    "relatedIds": [
+      "native:ccc-cipher"
+    ],
+    "title": "中文电码字符编码",
+    "topicGroup": "special-encoding",
+    "summary": "ccc-cipher 将相邻的 Base32 数码组合成索引，再借中文电码表中的汉字保存这些索引。",
+    "aliases": [
+      "ccc-cipher",
+      "Base32CJK",
+      "电码转汉字编码",
+      "CJK编码"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "Base32CJK.py",
+        "publisher": "mondain-dev",
+        "url": "https://github.com/mondain-dev/ccc-cipher/blob/c7fb1327db5505f4f5e0a2226fa622877b18d747/Base32CJK.py",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "Base32ToCodePoint、CodePointToCJK 和 CJKToCodePoint"
+      },
+      {
+        "id": "ccc",
+        "title": "CCC_Unicode.csv",
+        "publisher": "mondain-dev",
+        "url": "https://github.com/mondain-dev/ccc-cipher/blob/c7fb1327db5505f4f5e0a2226fa622877b18d747/CCC_Unicode.csv",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "中文电码、Unicode 码点及同码字"
+      },
+      {
+        "id": "rules",
+        "title": "RFC 4648 · Base-N Encodings",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc4648",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3–§8，字表、补位和示例"
+      },
+      {
+        "id": "impl",
+        "title": "中文电码字符编码 · zh.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/zh.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "codeTables 与 telegraph"
+      },
+      {
+        "id": "conv",
+        "title": "中文电码字符编码 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "中文电码原本用数字标识汉字。ccc-cipher 的字符转换层借用这张表，把 Base32 的数码组合映射成汉字。原始材料可以是一串字节，也可以是已写好的 Base32 字符。两种起点相差一次 Base32 转换。"
+        ],
+        "sourceIds": [
+          "ref",
+          "ccc",
+          "rules"
+        ]
+      },
+      {
+        "title": "两个数码合并",
+        "paragraphs": [
+          "Base32 字表从 A 到 Z，再从 2 到 7，共 32 项。除去末尾填充后，依次取相邻两个字符的下标 a 和 b，得到 32a + b。两位合起来覆盖 0 到 1023。最后单剩一位时用另一个区间记录。"
+        ],
+        "sourceIds": [
+          "ref",
+          "rules"
+        ],
+        "examples": [
+          {
+            "label": "两个数码",
+            "input": "直接输入 Base32 字符 IE",
+            "output": "偶",
+            "explanation": "I 和 E 的下标为 8 和 4，8 × 32 + 4 = 260。电码 0260 对应偶。"
+          }
+        ]
+      },
+      {
+        "title": "单字符尾组",
+        "paragraphs": [
+          "若只剩一个下标 a，就用 1024 + a 表示。因此单字符索引从 1024 到 1055。反向时先判断是否已经进入这个区间，再决定恢复一个字符还是两个字符。"
+        ],
+        "sourceIds": [
+          "ref",
+          "ccc",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "单独一个数码",
+            "input": "直接输入 Base32 字符 A",
+            "output": "堃",
+            "explanation": "A 的下标为 0，单个数码的索引是 1024。表中电码 1024 的字是堃。这里只交换数码，没有把单字符误读成完整字节。"
+          }
+        ]
+      },
+      {
+        "title": "从索引查电码",
+        "paragraphs": [
+          "两种索引合计 1,056 项。查表从原索引开始，若该电码没有汉字，就依次增加 1,056，直到找到有记录的电码。还原时用电码除以 1,056 的余数取回索引。相同电码下还可能有几种不同的写法。"
+        ],
+        "sourceIds": [
+          "ref",
+          "ccc",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "索引为零",
+            "input": "直接输入 Base32 字符 AA",
+            "output": "洳",
+            "explanation": "两个 A 的下标均为 0。在收录的表中先找到电码 3168，3168 = 3 × 1056，反向取余仍得 0。"
+          }
+        ]
+      },
+      {
+        "title": "完整字节与数码的区别",
+        "paragraphs": [
+          "原始字节模式先把 A 写成 Base32 的 IE======，移除填充后得到 IE，再映射为偶。直接读写数码时，字母 A 本身就是一位，结果为堃。反向读出数据后核对 Base32 的有效位数，可区分这两种情况。"
+        ],
+        "sourceIds": [
+          "rules",
+          "impl",
+          "conv"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "相同的一个字母作为原文或作为 Base32 数码，结果可能不同。",
+      "直接把汉字转成四位十进制电报码，还没有完成取余和拆组。",
+      "同码字可能有多个，逐字保存转写形式与保存还原字节是不同需求。"
+    ]
+  },
+  {
+    "id": "function-native:core-values",
+    "capabilityIds": [
+      "native:core-values"
+    ],
+    "relatedIds": [
+      "native:core-values"
+    ],
+    "title": "核心价值观编码",
+    "topicGroup": "special-encoding",
+    "summary": "核心价值观编码将每个字节分成两个十六进制位，再借十二个双字词组记录各位的数值。",
+    "aliases": [
+      "社会主义核心价值观",
+      "富强民主文明和谐",
+      "Core Values"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "Core Values Encoder",
+        "publisher": "sym233",
+        "url": "https://github.com/sym233/core-values-encoder",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "十六进制与双字词组之间的转换"
+      },
+      {
+        "id": "impl",
+        "title": "核心价值观编码 · zh.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/zh.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "valueWords 与 coreValues"
+      },
+      {
+        "id": "utf8",
+        "title": "RFC 3629 · UTF-8",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3629",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 与 §4，UTF-8 字节序列"
+      },
+      {
+        "id": "conv",
+        "title": "核心价值观编码 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "核心价值观编码从固定顺序的十二个词组中取值。富强、民主、文明、和谐、自由、平等、公正、法治、爱国、敬业依次代表 0 到 9。诚信与友善分别承担两条扩展规则，负责表示十六进制的 A 到 F。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ]
+      },
+      {
+        "title": "原始字节的拆分",
+        "paragraphs": [
+          "每一个字节都能写成两个十六进制位，先读高四位再读低四位。两位都落在 0 到 9 时，只要依次查表即可。一个零字节仍有两个半字节，不能把开头的零略去。"
+        ],
+        "sourceIds": [
+          "utf8",
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "数字范围内的两位",
+            "input": "A",
+            "output": "自由民主",
+            "explanation": "A 的字节是 0x41。高四位等于 4，对应自由；低四位等于 1，对应民主。"
+          }
+        ]
+      },
+      {
+        "title": "扩展值的两种写法",
+        "paragraphs": [
+          "对于数值 n 为 10 到 15 的半字节，一种写法先写诚信，再写 n−10 所在的词。另一种写法先写友善，再写 n−6 所在的词。前一种余数为 0 到 5，后一种为 4 到 9。两者还原的数值相同。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "两种前缀",
+            "input": "十六进制 AF",
+            "output": "诚信富强诚信平等，或友善自由友善敬业。",
+            "explanation": "A 等于 10，余数可以是 0 或 4。F 等于 15，余数可以是 5 或 9。逐位选取不同前缀还会得到其他等价表示。"
+          }
+        ]
+      },
+      {
+        "title": "逐词读回",
+        "paragraphs": [
+          "反向时先按两字一组切分。读到扩展词就继续取下一词，判断余数是否在允许范围内，再合并为一个十六进制位。每两个有效数位才构成一个原始字节。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "相邻两个字节",
+            "input": "自由民主自由文明",
+            "output": "AB",
+            "explanation": "自由民主还原 41，自由文明还原 42。两个字节按 UTF-8 读取得到 A 与 B。"
+          }
+        ]
+      },
+      {
+        "title": "识别与复核",
+        "paragraphs": [
+          "连续多个词恰好来自固定表、扩展位置合法、合并后位数为偶数，是判断这种格式的初步依据。常见标语也会使用相同词组。若得到不完整的文字，应保留原始字节查看，避免直接用替代字符覆盖。"
+        ],
+        "sourceIds": [
+          "impl",
+          "conv"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "诚信和友善都要求后面再有一个余数词。",
+      "随机选择前缀会改变输出的外观，却不会改变还原的字节。",
+      "每一对双字词不一定都是一个字节，扩展词会增加长度。"
+    ]
+  },
+  {
+    "id": "function-native:custom-base",
+    "capabilityIds": [
+      "native:custom-base"
+    ],
+    "relatedIds": [
+      "native:custom-base"
+    ],
+    "title": "自定义 Base-N 编码",
+    "topicGroup": "special-encoding",
+    "summary": "自定义字表给每个符号指定数值。固定位分组、整体进制转换和逐字节映射分别采用不同的运算单位。",
+    "aliases": [
+      "自定义字表",
+      "自定义编码",
+      "字表提取",
+      "BaseX",
+      "Base-N",
+      "词组编码",
+      "自定义进制",
+      "表情字表"
+    ],
+    "sources": [
+      {
+        "id": "rules",
+        "title": "RFC 4648 · Base-N Encodings",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc4648",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3–§8，字表、补位和示例"
+      },
+      {
+        "id": "basex",
+        "title": "base-x",
+        "publisher": "CryptoCoinJS",
+        "url": "https://github.com/cryptocoinjs/base-x",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Algorithm，整体进制与前导零"
+      },
+      {
+        "id": "extract",
+        "title": "自定义 Base-N 编码 · radix.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/radix.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "extractAlphabet、tokenize 与 customCodec"
+      },
+      {
+        "id": "us",
+        "title": "Unicode Standard Annex #29",
+        "publisher": "Unicode Consortium",
+        "url": "https://www.unicode.org/reports/tr29/",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 Grapheme Cluster Boundaries"
+      },
+      {
+        "id": "bits",
+        "title": "自定义 Base-N 编码 · bits.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/bits.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "groups、unpack 与 readFixed"
+      },
+      {
+        "id": "radix",
+        "title": "自定义 Base-N 编码 · radix.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/radix.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "radixDigits 与 radixBytes"
+      },
+      {
+        "id": "char",
+        "title": "自定义 Base-N 编码 · charset.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/charset.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "encodeText 和 decodeText"
+      },
+      {
+        "id": "conv",
+        "title": "自定义 Base-N 编码 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "一张有序字表同时给出了进制和数值的对应次序。表长为 N，第一项对应 0，最后一项对应 N−1。相同一张表可以配合不同运算规则使用。把原始字节按位切分，和先把它们合成一个大整数，所得的符号序列往往不同。"
+        ],
+        "sourceIds": [
+          "rules",
+          "basex",
+          "extract"
+        ]
+      },
+      {
+        "title": "字表单位和频数",
+        "paragraphs": [
+          "单字符模式按 Unicode 码点分开。Emoji 模式按扩展字素簇划分，将带肤色、连接符或组合标记的图形视为一个单位。词组模式以每行一项给出符号，分隔符另行指定。提取字表时可以按首次出现、出现频数或码点排序。频数相同的多个符号可能有多种次序。"
+        ],
+        "sourceIds": [
+          "us",
+          "extract"
+        ],
+        "examples": [
+          {
+            "label": "提取出现次序",
+            "input": "春夏春秋夏春",
+            "output": "春 3 次、夏 2 次、秋 1 次。",
+            "explanation": "实际出现三种符号并不能证明字表只有三项。某个未出现的符号也可能占用一个数值。"
+          }
+        ]
+      },
+      {
+        "title": "固定位数和位序",
+        "paragraphs": [
+          "当 N = 2^k 时，每个符号可以记录 k 位。高位优先从字节左端取位，低位优先从右端取位。最后不足一组时补零。若选择显式填充，就把符号总数补到一个完整块的倍数。每组宽于八位时，同样的末组可能对应不同字节数，这时还需要原始长度。"
+        ],
+        "sourceIds": [
+          "bits",
+          "rules",
+          "extract"
+        ],
+        "examples": [
+          {
+            "label": "位序对比",
+            "input": "B，字表春夏秋冬",
+            "output": "高位优先为夏春春秋，低位优先为秋春春夏。",
+            "explanation": "B 是 01000010。按两位一组，高位在前依次为 1、0、0、2，低位在前则为 2、0、0、1。"
+          },
+          {
+            "label": "三位一组",
+            "input": "A，字表天地玄黄宇宙洪荒，高位优先，自动填充",
+            "output": "玄天玄=====",
+            "explanation": "01000001 切成 010、000、01。最后补成 010，三项的序号为 2、0、2。八个符号正好对应三个字节，故再补五个等号。"
+          }
+        ]
+      },
+      {
+        "title": "整体进制与原始零字节",
+        "paragraphs": [
+          "整体进制把非零开头的字节序列按大端方式读为整数，重复除以 N 取得各位余数。每一个原始前导零字节再独立写成一枚零号符号。这个约定使整数值相同、字节长度不同的材料仍能区分。"
+        ],
+        "sourceIds": [
+          "basex",
+          "radix"
+        ],
+        "examples": [
+          {
+            "label": "十进制汉字表",
+            "input": "十六进制 00 41，字表零壹贰叁肆伍陆柒捌玖",
+            "output": "零陆伍",
+            "explanation": "0x41 是十进制 65。高位还有一个零字节，需在陆伍之前写一枚零。"
+          }
+        ]
+      },
+      {
+        "title": "逐字节替换与原文",
+        "paragraphs": [
+          "逐字节映射要求恰好 256 个不同符号。一个字节只查一次表，因此换用 UTF-8、GBK 或 UTF-16 会直接改变符号序列。对文件采用原始字节可以绕过字符集转换。反向查表后，十六进制、二进制和 Base64 只是同一组字节的不同显示方式。"
+        ],
+        "sourceIds": [
+          "char",
+          "extract",
+          "conv"
+        ]
+      },
+      {
+        "title": "解谜中的歧义",
+        "paragraphs": [
+          "若“天”和“天地”同时是词组，缺少分隔符时很难确定第一个词应在何处结束。显式分隔能保留这种字表。分隔符自身不能成为词的一部分，填充符也必须和数据符号区分开。按原次序回写一小段已知内容，能检验所选规则是否适合当前材料。"
+        ],
+        "sourceIds": [
+          "extract",
+          "us"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "按出现频率排序只给出观察顺序，不会自动还原出题人的排列。",
+      "逆序字表改变的是符号与数值的关系，低位优先改变的是取位方向。",
+      "相邻 Emoji 可能组成复合字素。复合符号宜用明确的词组和分隔符。"
+    ]
+  },
+  {
+    "id": "function-native:ecoji",
+    "capabilityIds": [
+      "native:ecoji"
+    ],
+    "relatedIds": [
+      "native:ecoji"
+    ],
+    "title": "Ecoji",
+    "topicGroup": "special-encoding",
+    "summary": "Ecoji 让四个表情承载五个字节。V1 与 V2 在部分字表和末组的写法上不同。",
+    "aliases": [
+      "Ecoji V1",
+      "Ecoji V2",
+      "表情编码",
+      "Emoji 1024"
+    ],
+    "sources": [
+      {
+        "id": "spec",
+        "title": "Ecoji encoding standard",
+        "publisher": "Keith Turner",
+        "url": "https://github.com/keith-turner/ecoji/blob/4fa89caba4061009a0398db6916fadf4ace3b109/docs/encoding.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Encoding、New lines 与兼容性"
+      },
+      {
+        "id": "enc",
+        "title": "Ecoji v2 · encode.go",
+        "publisher": "Keith Turner",
+        "url": "https://github.com/keith-turner/ecoji/blob/4fa89caba4061009a0398db6916fadf4ace3b109/v2/encode.go",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "末组编码与四字节尾符"
+      },
+      {
+        "id": "impl",
+        "title": "Ecoji · emoji.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/emoji.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "encodeEcoji、ecoGroup 与 decodeEcoji"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Ecoji 用 1,024 种表情表示十位数。五个字节等于四十位，刚好可以分成四组。两版均以这个大小为完整块，另有一个咖啡杯和四个用于表示特定末尾的符号。读取时要按 Unicode 码点确定表情的序号。"
+        ],
+        "sourceIds": [
+          "spec",
+          "enc"
+        ]
+      },
+      {
+        "title": "整组对照",
+        "paragraphs": [
+          "把五个字节按高位在前连成一串，每十位取一个值，分别查当前版本的字表。表情的外观和名称都不参与数值计算。V1 与 V2 有部分表情相同且位置一致，但两个版本的完整表并不相同。"
+        ],
+        "sourceIds": [
+          "spec",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "五字节整块",
+            "input": "ABCDE",
+            "output": "V1 为 🏓🇹🎞🌋，V2 为 🏓🛕🧆🌋。",
+            "explanation": "开头和末尾的十位数在两版中映射到相同表情，中间两项的表情不同。"
+          }
+        ]
+      },
+      {
+        "title": "不足四字节的尾组",
+        "paragraphs": [
+          "剩下一至三个字节时，以 0 补足所需的十位组。V1 把末组剩余位置全部填成 ☕，V2 只写一个 ☕。解码必须同时看数据表情数和咖啡杯数。"
+        ],
+        "sourceIds": [
+          "enc",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "一个字节",
+            "input": "A",
+            "output": "V1 为 🏒☕☕☕，V2 为 🏒☕。",
+            "explanation": "0x41 后补两位 0，得到序号 260。只需一枚数据表情即可容纳这八位。"
+          }
+        ]
+      },
+      {
+        "title": "四字节的末两位",
+        "paragraphs": [
+          "四个字节共有三十二位。先按正常字表记录三十位，最后两位共四种取值，用四个特殊尾符之一记录。它们表示的仍是有效数据，不能像普通的填充字符一样直接去掉。"
+        ],
+        "sourceIds": [
+          "enc",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "尾数为零",
+            "input": "ABCD，V2",
+            "output": "🏓🛕🧆🥷",
+            "explanation": "D 的字节为 0x44，最低两位是 00，第四位因此写为 V2 这组尾符中的第一项。"
+          }
+        ]
+      },
+      {
+        "title": "换行与版本",
+        "paragraphs": [
+          "换行可用于长串排版。按组核对时，每一组内的表情和尾符必须来自一套相容的规则。拼接了多段完整编码的材料可以逐组读回。若聊天软件额外插入了选择符，目测数量可能与实际码点数量不同。"
+        ],
+        "sourceIds": [
+          "spec",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "咖啡杯的个数与版本有关，统一删掉会破坏末组长度。",
+      "四字节的第四枚符号保存两位数据。",
+      "同样是一串表情，Ecoji 和逐字节的 Base256Emoji 使用不同字表和组宽。"
+    ]
+  },
+  {
+    "id": "function-native:emoji-variation",
+    "capabilityIds": [
+      "native:emoji-variation"
+    ],
+    "relatedIds": [
+      "native:emoji-variation"
+    ],
+    "title": "Emoji 变体选择符编码",
+    "topicGroup": "special-encoding",
+    "summary": "Unicode 变体选择符共有两段连续码位。借用这两段码位，可以在载体字符后逐个记录字节。",
+    "aliases": [
+      "Emoji 隐形编码",
+      "表情隐写",
+      "表情藏字",
+      "VS16",
+      "Variation Selectors",
+      "隐形文字"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "Smuggling arbitrary data through an emoji",
+        "publisher": "Paul Butler",
+        "url": "https://paulbutler.org/2025/smuggling-arbitrary-data-through-an-emoji/",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Variation selectors 与字节映射"
+      },
+      {
+        "id": "enc",
+        "title": "Emoji encoder · encoding.ts",
+        "publisher": "Paul Butler",
+        "url": "https://github.com/paulgb/emoji-encoder/blob/495fa23c979ed8f8ada66f5432ebd50fceed5cc2/app/encoding.ts",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "变体选择符转换函数"
+      },
+      {
+        "id": "impl",
+        "title": "Emoji 变体选择符编码 · emoji.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/emoji.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "variationByte、variationRuns 和 variation"
+      },
+      {
+        "id": "utf8",
+        "title": "RFC 3629 · UTF-8",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3629",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 与 §4，UTF-8 字节序列"
+      },
+      {
+        "id": "conv",
+        "title": "Emoji 变体选择符编码 · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "变体选择符用来请求同一字符的不同显示形式。某些渲染器会忽略没有对应字形的额外选择符。把这些码点依次排在一个看得见的字符之后，就可以在外观变化很小的情况下记录一段字节。显示相同的文字，底层码点序列可能完全不同。"
+        ],
+        "sourceIds": [
+          "ref",
+          "enc"
+        ]
+      },
+      {
+        "title": "两段码位的编号",
+        "paragraphs": [
+          "字节 0～15 对应 U+FE00～U+FE0F。其余 240 个值从 U+E0100 起连续排列，字节 b 的码点为 0xE0100 + b − 16。反向时根据所在区间恢复数值。两个区间合计 256 个码点，正好表示整个字节范围。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "跨过区间边界",
+            "input": "十六进制 0F 10 FF",
+            "output": "U+FE0F、U+E0100、U+E01EF",
+            "explanation": "第一个值为 15，是基本区间末项。16 落在补充区间首项。255 减去 16 后得到 239，对应最后一项。"
+          }
+        ]
+      },
+      {
+        "title": "文字的字节展开",
+        "paragraphs": [
+          "载体本身不参与原始字节的转换。若需要记录文字，先按约定的字符集得到字节，再把每一项写成选择符。选择符的数量等于字节数，与屏幕上能看到的字符数量没有固定比例。"
+        ],
+        "sourceIds": [
+          "utf8",
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "一个字母",
+            "input": "载体 🌫，原文 A",
+            "output": "U+1F32B 后跟 U+E0131",
+            "explanation": "A 的 UTF-8 字节是 65，减去 16 得到 49，即十六进制 31。把它加到 0xE0100 上即可。"
+          }
+        ]
+      },
+      {
+        "title": "分段读取",
+        "paragraphs": [
+          "两个选择符区间之外的任何码点都会结束一段连续记录。对照文字中每段的起始位置和长度，能区分散落的样式标记与一段较长的数据。合并多段时按原文的先后顺序连接各段字节。"
+        ],
+        "sourceIds": [
+          "impl",
+          "conv"
+        ],
+        "examples": [
+          {
+            "label": "分开的两段",
+            "input": "U+0041 U+E0131 U+0042 U+E0132",
+            "output": "第一段读 A，第二段读 B，合并读 AB。",
+            "explanation": "两个可见字母在这里充当载体。只有它们后面的选择符贡献了 41 和 42 两个字节。"
+          }
+        ]
+      },
+      {
+        "title": "正常排版和隐藏数据",
+        "paragraphs": [
+          "单个 U+FE0F 常用于请求表情样式，按字节表读出 0F 也不能说明存在隐藏消息。载体原先就带有选择符时，可能需要跳过已知的样式标记。跨平台转发还可能丢失部分码点，原始纯文本文件能保留更多核对依据。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "选择符与零宽空格使用不同的码点和规则。",
+      "一个看起来没变化的 Emoji 可能包含多个码点。",
+      "多个分散的单独选择符可能完全来自正常排版，直接拼接会产生误读。"
+    ]
+  },
+  {
+    "id": "function-native:family-names",
+    "capabilityIds": [
+      "native:family-names"
+    ],
+    "relatedIds": [
+      "native:family-names"
+    ],
+    "title": "百家姓编码",
+    "topicGroup": "special-encoding",
+    "summary": "百家姓编码用固定顺序的姓氏表示数字、英文字母和部分符号，原始字表与百分号转义应分开处理。",
+    "aliases": [
+      "百家姓",
+      "赵钱孙李",
+      "姓氏编码"
+    ],
+    "sources": [
+      {
+        "id": "ref",
+        "title": "百家姓加密解密 demo · baijiaxing_test.py",
+        "publisher": "RockmanJim",
+        "url": "https://gist.github.com/RockmanJim/e9b3705557c1519331fb5de16300bf1e",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "姓氏与字符的双向对应表"
+      },
+      {
+        "id": "impl",
+        "title": "百家姓编码 · zh.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/zh.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "surnames、asciiNames 与 familyNames"
+      },
+      {
+        "id": "pct",
+        "title": "RFC 3986 · URI Generic Syntax",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3986",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§2.1 Percent-Encoding"
+      },
+      {
+        "id": "utf8",
+        "title": "RFC 3629 · UTF-8",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc3629",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3 与 §4，UTF-8 字节序列"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "百家姓编码取一组常见姓氏充当符号表，按固定次序对应十进制数字、小写字母、大写字母和少数标点。完整表有 73 项。每个被替换的 ASCII 字符只占一个姓氏，姓氏读音和实际人口分布都不参与换算。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ]
+      },
+      {
+        "title": "数字与大小写",
+        "paragraphs": [
+          "表的前十项从赵到陈，对应 0 到 9。随后是两段各 26 项的英文字母表。大写字母和小写字母的下标相差 26，因此直接把原文整体变成一种大小写会改变转写结果。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "分段边界",
+            "input": "012aAzZ",
+            "output": "赵钱孙褚福喻罗",
+            "explanation": "前面三项对应 0、1、2。褚和福分别是 a、A，喻和罗分别是 z、Z。"
+          }
+        ]
+      },
+      {
+        "title": "直接映射",
+        "paragraphs": [
+          "剩余十一项按 . - _ + = / ? # % & * 的顺序对应。直接映射保留这些字符原来的含义，遇到冒号、空格或其他表外字符时不能继续逐项查找。"
+        ],
+        "sourceIds": [
+          "ref",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "大写字母",
+            "input": "AB",
+            "output": "福水",
+            "explanation": "A、B 在大写段中相邻，对应福、水。反向时逐个查询姓氏即可，无需拆分拼音。"
+          }
+        ]
+      },
+      {
+        "title": "百分号转义",
+        "paragraphs": [
+          "为了记录字表以外的文字，可以先把 UTF-8 字节写成百分号和两位十六进制数，再按相同的姓氏表转写。此处将其作为额外的可选步骤。反向时先恢复百分号文本，再将合法序列读回。"
+        ],
+        "sourceIds": [
+          "pct",
+          "impl",
+          "utf8"
+        ],
+        "examples": [
+          {
+            "label": "汉字的间接写法",
+            "input": "迷，启用百分号转义",
+            "output": "尹云冯尹水苏尹水王",
+            "explanation": "迷的 UTF-8 字节为 E8 BF B7。%E8%BF%B7 共有九个 ASCII 字符，因而映射成九个姓氏。"
+          }
+        ]
+      },
+      {
+        "title": "判断可读结果",
+        "paragraphs": [
+          "材料中若本就含有百分号，应先保留直接映射得到的字符串，再判断是否需要百分号解读。普通姓氏名单也能满足局部查表条件。能够还原出连续的字母、符合结构的网址片段或已知题面词组，才提供进一步的判断依据。"
+        ],
+        "sourceIds": [
+          "impl",
+          "pct"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "同一姓氏在其他排序的字表中可能表示不同字符。",
+      "不能把所有汉字都当成姓氏表的成员。",
+      "原文中已经存在百分号时，多做一次反转义会改变内容。"
+    ]
+  },
+  {
+    "id": "function-native:hexagram-codec",
+    "capabilityIds": [
+      "native:hexagram-codec"
+    ],
+    "relatedIds": [
+      "native:hexagram-codec"
+    ],
+    "title": "六十四卦编码",
+    "topicGroup": "special-encoding",
+    "summary": "六十四个卦象可以表示六位数。卦序决定了每个数对应的图案，卦名也能用来转录同一序列。",
+    "aliases": [
+      "易经编码",
+      "卦象",
+      "Hexagram",
+      "卦名编码",
+      "八卦编码"
+    ],
+    "sources": [
+      {
+        "id": "q",
+        "title": "hexagram-encode",
+        "publisher": "qntm",
+        "url": "https://github.com/qntm/hexagram-encode/blob/808ffd1853dfb83f4350450167f8f9c937fc9a4d/src/index.js",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "alphabet 与 Base64 字符替换"
+      },
+      {
+        "id": "k",
+        "title": "Hexagram.kt",
+        "publisher": "wuyr",
+        "url": "https://github.com/wuyr/HexagramDecoder/blob/6f6c957fabc49be4d6501ab3c9d7f1943b4c465d/app/src/main/java/com/wuyr/hexagram/Hexagram.kt",
+        "language": "en",
+        "kind": "implementation",
+        "locator": "卦象表和卦名互转"
+      },
+      {
+        "id": "rules",
+        "title": "RFC 4648 · Base-N Encodings",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc4648",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3–§8，字表、补位和示例"
+      },
+      {
+        "id": "impl",
+        "title": "六十四卦编码 · wide.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/wide.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "hexagram、parseNames 和异体卦名"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "六位二进制数共有 64 种可能，恰与六十四卦的数量相同。把三个字节的二十四位分成四组，即可用四个卦象写出。卦象在这里充当数码。不同编码者选取的卦序会改变每一项的数值。"
+        ],
+        "sourceIds": [
+          "q",
+          "k",
+          "rules"
+        ]
+      },
+      {
+        "title": "爻位次序",
+        "paragraphs": [
+          "qntm 表的开头是 ䷁、䷗、䷆、䷒，末项为 ䷀。输入从高位开始分组，末组不足六位时向右补零。需要补齐四个位置的部分用 ☯ 标出，与 Base64 中等号所处的位置相同。"
+        ],
+        "sourceIds": [
+          "q",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "全零字节",
+            "input": "十六进制 00",
+            "output": "䷁䷁☯☯",
+            "explanation": "前六位是零，剩余两位补四个零，仍为下标 0。两项都是坤，余下两格为填充。"
+          }
+        ]
+      },
+      {
+        "title": "文王卦序",
+        "paragraphs": [
+          "按文王卦序排列时，乾、坤、屯、蒙位于开头。相同下标因此可能对应完全不同的卦象。按这一顺序书写的材料可以省去等号，必要的尾长信息通过分组长度推定。"
+        ],
+        "sourceIds": [
+          "k",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "同一字节的两套卦序",
+            "input": "A",
+            "output": "爻位表 ䷇䷇☯☯，文王卦序的简体卦名为随随。",
+            "explanation": "01000001 分为 010000 和 01，第二组补零后也是 010000。两次查下标 16，在两套表里分别得到比与随。"
+          }
+        ]
+      },
+      {
+        "title": "卦名的切分",
+        "paragraphs": [
+          "有些卦名占一个汉字，有些占两个。先识别完整名称再换成卦象。例如“小畜”占一个六位组。繁简写法和部分项目沿用的字形，如復、复、複，也可指向同一个卦象。"
+        ],
+        "sourceIds": [
+          "k",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "三个卦名",
+            "input": "随噬嗑小畜，文王卦序",
+            "output": "AB",
+            "explanation": "逐项查下标得到 16、20、8，恢复 010000 010100 001000，去掉最后两个补零位得到 41 42。"
+          }
+        ]
+      },
+      {
+        "title": "对照与复算",
+        "paragraphs": [
+          "三字节整组无需填充。只剩一个或两个原始字节时分别需要两个或三个数据卦。原文 MISTARG 共七字节，按爻位表得到 ䷻䷦䷕䷻䷾䷎䷣䷜䷂䷓☯☯。材料中有阴阳符号时，可把它作为格式依据，再检查还原出的字节与题意是否吻合。"
+        ],
+        "sourceIds": [
+          "rules",
+          "q",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "同一卦象在两套字表中的下标可能不同。",
+      "卦名的字数和数据组数不能直接画等号。",
+      "末尾只有一个六位数据组无法组成完整字节。"
+    ]
+  },
+  {
+    "id": "function-native:multibase",
+    "capabilityIds": [
+      "native:multibase"
+    ],
+    "relatedIds": [
+      "native:multibase"
+    ],
+    "title": "Multibase",
+    "topicGroup": "special-encoding",
+    "summary": "Multibase 用开头的字符声明后续内容采用的编码，读取时先确定前缀，再按对应字表与填充规则还原。",
+    "aliases": [
+      "多进制前缀",
+      "多基编码",
+      "多重基数"
+    ],
+    "sources": [
+      {
+        "id": "spec",
+        "title": "Multibase protocol",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/README.md",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Protocol、Prefix 与 Examples"
+      },
+      {
+        "id": "mb",
+        "title": "Multibase Table",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/multibase.csv",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "字符、格式名称与登记状态"
+      },
+      {
+        "id": "rules",
+        "title": "RFC 4648 · Base-N Encodings",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc4648",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3–§8，字表、补位和示例"
+      },
+      {
+        "id": "impl",
+        "title": "Multibase · multibase.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/multibase.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "multiFormats 与 multi"
+      },
+      {
+        "id": "r45",
+        "title": "RFC 9285 · The Base45 Data Encoding",
+        "publisher": "IETF",
+        "url": "https://www.rfc-editor.org/rfc/rfc9285",
+        "language": "en",
+        "kind": "standard",
+        "locator": "§3，Base45 字表、字节组和算例"
+      },
+      {
+        "id": "radix",
+        "title": "Multibase · radix.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/radix.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "radixDigits 与 radixBytes"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "不同字节编码可能共用大量字符。Multibase 约定在数据前放一个标识，用以确定后续解读方式。它本身保留原有编码的规则，解码时先分离标识，再处理剩余符号。注册表中的项目有不同成熟度，保留字符没有可直接执行的映射。"
+        ],
+        "sourceIds": [
+          "spec",
+          "mb"
+        ]
+      },
+      {
+        "title": "大小写与填充",
+        "paragraphs": [
+          "例如 f 和 F 都表示十六进制，编码时分别选择小写和大写。b 表示小写无填充 Base32，c 表示带填充的写法。m 和 M 则分别表示无填充和有填充的标准 Base64。前缀本身区分大小写，不能统一转成小写后再判断。",
+          "登记表允许部分 Base32 和 Base36 读入器忽略正文大小写。为发现抄写错误，本站对十六进制、Base32、Base32hex 和 Base36 的成对前缀使用严格校验。以 f486a 和 F486A 为例，两种写法均表示字节 48 6A，交叉写成 f486A 或 F486a 时会提示大小写不符。"
+        ],
+        "sourceIds": [
+          "mb",
+          "rules",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "同一字节的两种 Base32 表示",
+            "input": "A",
+            "output": "bie 或 cie======",
+            "explanation": "0x41 对应的 Base32 为 IE======。去掉等号并使用小写后加 b，保留等号时则加 c。"
+          }
+        ]
+      },
+      {
+        "title": "十六进制的外层标记",
+        "paragraphs": [
+          "前缀是独立的一项，不应当和正文一起按两位十六进制拆分。若已确定格式为 Multibase，可以利用后续偶数位长度检查十六进制数据是否缺失。"
+        ],
+        "sourceIds": [
+          "mb",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "七个原始字节",
+            "input": "f4d495354415247",
+            "output": "MISTARG",
+            "explanation": "先去掉首字符 f，再将 4d、49、53、54、41、52、47 恢复为字节。"
+          }
+        ]
+      },
+      {
+        "title": "特殊前缀",
+        "paragraphs": [
+          "Base256Emoji 的标识为 🚀，即一个 Unicode 码点。Proquint 的登记字符为 p，所用形式以 pro- 开始。Base45 的标识 R 后面可能有空格，因为空格本身就在它的 45 项字表中。自动去掉首尾空白会改变一些记录。"
+        ],
+        "sourceIds": [
+          "mb",
+          "impl",
+          "r45"
+        ],
+        "examples": [
+          {
+            "label": "两字节的 Base45",
+            "input": "RBB8",
+            "output": "AB",
+            "explanation": "去掉 R，B、B、8 的下标分别为 11、11、8。11 + 45 × 11 + 45² × 8 = 16706，对应十六进制 4142。"
+          }
+        ]
+      },
+      {
+        "title": "前导零与反向核对",
+        "paragraphs": [
+          "Base36、Base58 等整串转换还要记录原始前导零。按选定格式复算时，先核对正文的原始字节，再核对前缀大小写和填充规则。自然语言里许多单词恰好以 b、f、m 等字母开头，孤立的第一个字符不足以证明使用了这种封装。"
+        ],
+        "sourceIds": [
+          "mb",
+          "radix",
+          "impl"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "前缀并非统一的一个 UTF-16 码元，火箭需要完整读取。",
+      "z 和 Z 分别选择 Bitcoin 和 Flickr 两套 Base58 字表。",
+      "注册表中的保留项没有对应的可用字表，不能退回某种默认解码。"
+    ]
+  },
+  {
+    "id": "function-native:proquint",
+    "capabilityIds": [
+      "native:proquint"
+    ],
+    "relatedIds": [
+      "native:proquint"
+    ],
+    "title": "Proquint",
+    "topicGroup": "special-encoding",
+    "summary": "Proquint 每五个字母记录十六位数据，以辅音和元音交替的方式书写整数、地址或字节。",
+    "aliases": [
+      "五字母编码",
+      "可读整数",
+      "lusab-babad"
+    ],
+    "sources": [
+      {
+        "id": "spec",
+        "title": "A Proposal for Proquints · Identifiers that are Readable, Spellable, and Pronounceable",
+        "publisher": "Daniel S. Wilkerson",
+        "url": "https://arxiv.org/html/0901.4016",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Design、字母表及 IPv4 示例"
+      },
+      {
+        "id": "impl",
+        "title": "Proquint · multibase.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/multibase.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "proquint 与 multibase 的 pro- 前缀"
+      },
+      {
+        "id": "conv",
+        "title": "Proquint · conversion.js",
+        "publisher": "迷雾工具箱",
+        "url": "/puzzle-codecs/conversion.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "convertBytes、decodeOutput 与字节视图"
+      },
+      {
+        "id": "mb",
+        "title": "Multibase Table",
+        "publisher": "Multiformats",
+        "url": "https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/multibase.csv",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "字符、格式名称与登记状态"
+      }
+    ],
+    "sections": [
+      {
+        "title": "介绍",
+        "paragraphs": [
+          "Proquint 将二进制数转成容易拼读的五字母组。每组使用三个辅音和两个元音，顺序固定为辅音、元音、辅音、元音、辅音。长标识符可以分组听写，再用连字符标明组与组的边界。"
+        ],
+        "sourceIds": [
+          "spec"
+        ]
+      },
+      {
+        "title": "音节和位宽",
+        "paragraphs": [
+          "辅音表 b d f g h j k l m n p r s t v z 有十六项，每项占四位。元音表 a i o u 有四项，每项占两位。依次按 4、2、4、2、4 切分，合计十六位，恰好表示两个字节。"
+        ],
+        "sourceIds": [
+          "spec",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "最小与最大值",
+            "input": "十六进制 00 00 和 FF FF",
+            "output": "babab 和 zuzuz",
+            "explanation": "全零时每个位置都取各自字表的首项。全一时辅音取下标 15 的 z，元音取下标 3 的 u。"
+          }
+        ]
+      },
+      {
+        "title": "由两个字节构词",
+        "paragraphs": [
+          "一组中的第一个字节为高八位，第二个字节为低八位。中间的辅音横跨两个字节，必须在合并后按位取出。逆向时各位置按自身位宽补足前导零，再从左到右合并。"
+        ],
+        "sourceIds": [
+          "spec",
+          "impl"
+        ],
+        "examples": [
+          {
+            "label": "字母转成字节",
+            "input": "AB",
+            "output": "hajaf",
+            "explanation": "0x4142 写成 0100 00 0101 00 0010，分别取下标 4、0、5、0、2，得到 h、a、j、a、f。"
+          }
+        ]
+      },
+      {
+        "title": "四字节地址",
+        "paragraphs": [
+          "IPv4 的四个十进制字段各占八位。相邻两段组成一个十六位数，于是一个完整地址由两个 Proquint 词表示。反向恢复地址时，要保留第二组高位的零。"
+        ],
+        "sourceIds": [
+          "spec",
+          "conv"
+        ],
+        "examples": [
+          {
+            "label": "回环地址",
+            "input": "127.0.0.1",
+            "output": "lusab-babad",
+            "explanation": "7F 00 得到 lusab，00 01 得到 babad。十进制整体值为 2130706433。"
+          }
+        ]
+      },
+      {
+        "title": "数值和字节长度",
+        "paragraphs": [
+          "十进制非负整数按最少的完整十六位组展开。原始字节模式要求长度为偶数，能保留开头为零的整个词组。Multibase 的 Proquint 写法在首组前加 pro-，独立转换时只需要五字母组本身。"
+        ],
+        "sourceIds": [
+          "impl",
+          "conv",
+          "mb"
+        ]
+      }
+    ],
+    "misconceptions": [
+      "并非所有英文字母都在两张字表中。",
+      "一个五字母组只表示十六位，不能自动表示任意长度的单词。",
+      "十进制值不记录额外的前导零。需要逐字节还原时应保留完整词组。"
+    ]
+  },
+  {
     "id": "function-native:it-domains",
     "capabilityIds": [
       "native:it-domains"
@@ -73114,4 +76856,4 @@ export const markdownArticles = freeze([
     ]
   }
 ]);
-export const markdownCompleteIds = Object.freeze(["native:audio-spectrum","op:Extract%20Audio%20Metadata","op:Extract%20ID3","native:audio-play","native:morse-audio","native:audio-music","native:score","native:spectral-images","native:forensics-spectrogram","native:audio-sstv","op:Argon2%20compare","op:Argon2","op:Ascon%20MAC","op:Bcrypt%20compare","op:Bcrypt%20parse","op:Bcrypt","op:CMAC","op:Generate%20ECDSA%20Key%20Pair","op:ECDSA%20Sign","op:ECDSA%20Verify","op:Derive%20EVP%20key","pair:Fernet%20Encrypt","op:Flask%20Session%20Decode","op:Flask%20Session%20Sign","op:Flask%20Session%20Verify","op:GOST%20Verify","op:GOST%20Sign","op:Derive%20HKDF%20key","op:HMAC","op:Generate%20HOTP","pair:JWK%20to%20PEM","op:JWT%20Decode","op:JWT%20Sign","op:JWT%20Verify","pair:Hex%20to%20Object%20Identifier","op:Parse%20ASN.1%20hex%20string","op:Parse%20CSR","op:Parse%20SSH%20Host%20Key","op:Parse%20X.509%20certificate","op:Parse%20X.509%20CRL","op:Derive%20PBKDF2%20key","pair:Hex%20to%20PEM","op:Parse%20PGP%20Key","op:PGP%20Sign","op:PGP%20Verify","op:Public%20Key%20from%20Certificate","op:Public%20Key%20from%20Private%20Key","op:RSA%20Sign","op:RSA%20Verify","op:Scrypt","op:Generate%20TOTP","native:chess","native:go","native:timezones","native:calendar","native:character-tables","native:marine","native:marine-signals","native:unicode","native:a1z26","native:ascii","pair:To%20BCD","pair:To%20Binary","pair:To%20Charcode","native:codepoint","pair:To%20Decimal","pair:To%20Hex","pair:To%20Hexdump","pair:To%20Float","native:invisible-clean","native:invisible","native:keyboard-extra","pair:To%20Octal","native:keyboard-qwerty","pair:To%20Base","native:radix","native:roman","op:Escape%20Smart%20Characters","pair:To%20Hex%20Content","native:keyboard-ninekey","pair:Encode%20text","op:Text%20Encoding%20Brute%20Force","op:Text-Integer%20Conversion","native:utf8","op:Chi%20Square","op:Magic","op:Entropy","op:Frequency%20distribution","op:Index%20of%20Coincidence","native:substitution","native:cipher-detect","native:classical-adfgvx","native:classical-adfgx","pair:Affine%20Cipher%20Encode","op:Atbash%20Cipher","native:classical-autokey","pair:Bacon%20Cipher%20Encode","native:classical-beaufort","pair:Bifid%20Cipher%20Encode","op:Bombe","op:Caesar%20Box%20Cipher","op:Substitute","op:Colossus","native:classical-columnar","op:Enigma","op:Lorenz","pair:LS47%20Encrypt","op:Multiple%20Bombe","native:classical-nihilist","native:classical-playfair","pair:Rail%20Fence%20Cipher%20Encode","op:ROT13%20Brute%20Force","op:ROT13","op:ROT47%20Brute%20Force","op:ROT47","op:ROT8000","op:SIGABA","native:classical-trifid","op:Typex","pair:Vigen%C3%A8re%20Encode","native:colors","native:baudot","pair:To%20Braille","pair:Cetacean%20Cipher%20Encode","native:color-codes","native:gs8","pair:To%20Morse%20Code","native:morse","native:braille-languages","native:pigpen","native:polybius","native:prussian","native:nato","native:semaphore-batch","native:semaphore","native:seven-segment","native:braille","native:tapcode","native:age","op:Convert%20co-ordinate%20format","native:coordinates","native:countdown","native:date-difference","native:date-shift","op:DateTime%20Delta","native:geo-distance","op:Haversine%20distance","native:iso-week","native:meeting","op:Parse%20ObjectID%20timestamp","op:Parse%20DateTime","op:Translate%20DateTime%20Format","pair:UNIX%20Timestamp%20to%20Windows%20Filetime","pair:To%20UNIX%20Timestamp","native:pokewiki","pair:To%20Base32","pair:To%20Base45","pair:To%20Base58","pair:To%20Base62","op:Show%20Base64%20offsets","pair:To%20Base64","pair:To%20Base85","pair:To%20Base92","native:beast-codec","pair:To%20Bech32","op:Caret%2FM-decode","pair:Citrix%20CTX1%20Encode","pair:To%20COBS","native:escape-hex","native:escape-html","native:escape-unicode","native:escape-url","native:byte-codecs","op:MIME%20Decoding","pair:To%20Modhex","pair:Encode%20NetBIOS%20Name","pair:To%20Punycode","pair:To%20Quoted%20Printable","native:buddha-codec","native:integer-codecs","pair:VarInt%20Encode","native:text-steganography","op:Adler-32%20Checksum","op:Analyse%20hash","op:Disassemble%20ARM","op:Ascon%20Hash","native:file","native:forensics-strings","native:forensics-binwalk","op:BLAKE2b","op:BLAKE2s","op:BLAKE3","pair:Bzip2%20Compress","op:Compare%20CTPH%20hashes","op:Compare%20SSDEEP%20hashes","op:CRC%20Checksum","op:CTPH","op:Detect%20File%20Type","op:Drop%20bytes","op:Drop%20nth%20bytes","op:ELF%20Info","native:forensics-exiftool","op:Extract%20Files","native:file-batch","native:forensics-file","native:file-versions","op:Fletcher-16%20Checksum","op:Fletcher-32%20Checksum","op:Fletcher-64%20Checksum","op:Fletcher-8%20Checksum","native:forensics-foremost","op:Generate%20all%20hashes","op:Generate%20all%20checksums","op:GOST%20Hash","pair:Gzip","op:HAS-160","native:hex-editor","op:Keccak","op:LM%20Hash","op:Luhn%20Checksum","pair:LZ4%20Compress","pair:LZMA%20Compress","op:LZNT1%20Decompress","pair:LZString%20Compress","op:MD2","op:MD4","op:MD5","op:MD6","op:MurmurHash3","op:NT%20Hash","op:Offset%20checker","op:Parity%20Bit","op:File%20Tree","native:forensics-pdfid","native:forensics-pdfinfo","pair:Raw%20Deflate","op:Remove%20null%20bytes","op:Render%20PDF","native:file-image","op:RIPEMD","op:Scan%20for%20Embedded%20Files","native:screen-drop","op:SHA0","op:SHA1","op:SHA2","op:SHA3","op:Shake","op:SM3","op:Snefru","op:SSDEEP","native:forensics-steghide","op:Streebog","op:Swap%20endianness","op:Take%20bytes","op:Take%20nth%20bytes","pair:Tar","op:Parse%20UNIX%20file%20permissions","op:Whirlpool","op:Disassemble%20x86","op:XOR%20Checksum","op:XPRESS%20LZ77%2BHuffman%20Decompress","op:XPRESS%20Decompress","op:Zip","op:Unzip","pair:Zlib%20Deflate","pair:AMF%20Encode","op:Analyse%20UUID","op:Avro%20to%20JSON","pair:BSON%20serialise","pair:CBOR%20Encode","op:CSS%20Beautify","op:CSS%20selector","pair:CSV%20to%20JSON","op:Generic%20Code%20Beautify","op:Heatmap%20chart","op:Hex%20Density%20chart","op:HTML%20To%20Text","op:JavaScript%20Beautify","op:JavaScript%20Parser","op:Jq","op:JSON%20Beautify","pair:JSON%20to%20YAML","op:Jsonata%20Query","op:JPath%20expression","op:Render%20Markdown","pair:To%20MessagePack","op:Microsoft%20Script%20Decoder","pair:PHP%20Serialize","op:P-list%20Viewer","pair:Protobuf%20Encode","pair:Rison%20Encode","op:Scatter%20chart","op:Series%20chart","op:SQL%20Beautify","op:Strip%20HTML%20tags","op:Parse%20TLV","op:To%20Table","op:XML%20Beautify","op:XPath%20expression","native:fragments","native:geology","op:Add%20Text%20To%20Image","native:image-stereo","native:barcode-generate","native:image-barcode","native:image-planes","op:Blur%20Image","op:Contain%20Image","op:Convert%20Image%20Format","op:Cover%20Image","op:Crop%20Image","op:Dither%20Image","op:Extract%20EXIF","op:Extract%20LSB","op:Extract%20RGBA","op:Flip%20Image","op:Generate%20Image","op:Generate%20QR%20Code","op:Image%20Brightness%20%2F%20Contrast","native:image-compare","native:image","op:Image%20Filter","native:forensics-image-survey","op:Image%20Hue%2FSaturation%2FLightness","native:forensics-identify","native:image-exif","op:Image%20Opacity","native:image-steg","op:Invert%20Image","native:forensics-jpseek","native:forensics-jsteg","op:Normalise%20Image","native:forensics-openstego","native:forensics-outguess","op:Parse%20colour%20code","op:Parse%20QR%20Code","native:pic-scramble","native:image-color","native:image-png","native:forensics-pcrt","native:forensics-pngcheck","native:image-qr","op:Randomize%20Colour%20Palette","op:Remove%20EXIF","op:Render%20Image","op:Resize%20Image","op:Rotate%20Image","op:Sharpen%20Image","op:Split%20Colour%20Channels","native:forensics-stegoveritas","op:View%20Bit%20Plane","native:visual-crypto","native:forensics-zsteg","native:paper-akari","native:paper-nurikabe","native:paper-slitherlink","native:paper","native:hunt-constraints-drop","native:hunt-constraints-magicSquare","native:hunt-constraints-mine","native:hunt-constraints-nonogram","native:hunt-constraints-sudoku","native:altitude-pressure","native:battery-runtime","native:bmi","native:dew-point","native:electricity-cost","native:function-plot","native:geometry","native:heating-time","native:number-integer","native:interest-growth","native:loan-payment","native:qalculate","native:solution-dilution","native:stopping-distance","native:trip-cost","native:trip-pace","native:water-boiling","native:water-mixing","native:sequence","native:birds","native:cod","native:element-spelling","native:chemistry","native:chemistry-formula","native:pubchem","native:chemistry-molecule","native:model","pair:AES%20Encrypt","pair:Ascon%20Encrypt","op:XOR","pair:Blowfish%20Encrypt","op:ChaCha","pair:CipherSaber2%20Encrypt","pair:DES%20Encrypt","pair:GOST%20Encrypt","pair:PGP%20Encrypt%20and%20Sign","pair:PGP%20Encrypt","op:Generate%20PGP%20Key%20Pair","pair:PRESENT%20Encrypt","op:Rabbit","pair:RC2%20Encrypt","op:RC4%20Drop","op:RC4","pair:RC6%20Encrypt","pair:RSA%20Encrypt","op:Generate%20RSA%20Key%20Pair","op:Salsa20","pair:SM2%20Encrypt","pair:SM4%20Encrypt","pair:TEA%20Encrypt","pair:Triple%20DES%20Encrypt","pair:Twofish%20Encrypt","op:XOR%20Brute%20Force","op:XSalsa20","pair:XTEA%20Encrypt","pair:XXTEA%20Encrypt","native:classical-music","op:DNS%20over%20HTTPS","op:HTTP%20request","op:Change%20IP%20format","op:Parse%20IPv6%20address","op:Parse%20URI","op:Parse%20User%20Agent","native:cyberchef","native:code-bash","native:code-befunge","native:code","native:code-c","native:code-cpp","native:code-csharp","native:code-dart","native:code-deadfish","native:code-go","native:code-java","native:code-javascript","native:code-kotlin","native:code-lua","native:code-malbolge","native:code-ook","native:code-perl","native:code-php","native:code-powershell","native:code-python","native:code-r","native:code-ruby","native:code-rust","native:code-scala","native:code-sql","native:code-swift","native:turing","native:code-typescript","native:code-whitespace","native:sequence-processing","native:oeis","native:cube","native:life","native:origami","native:astronomy","native:constellations","native:sky","native:eclipses","native:it-domains","native:it-formats","native:it-http","native:it-ports","op:Add%20line%20numbers","op:Alternating%20Caps","op:Count%20occurrences","op:Diff","op:Extract%20dates","op:Extract%20domains","op:Extract%20email%20addresses","op:Extract%20file%20paths","native:extract-first","op:Extract%20hashes","native:extract-indices","op:Extract%20IP%20addresses","native:extract-last","op:Extract%20MAC%20addresses","native:extract-position","native:extract-transpose","op:Extract%20URLs","op:Filter","op:Find%20%2F%20Replace","op:Fuzzy%20Match","op:Hamming%20Distance","op:Head","op:Convert%20Leet%20Speak","op:Levenshtein%20Distance","op:To%20Lower%20case","native:virtual-keyboard","op:Convert%20to%20NATO%20alphabet","op:Pad%20lines","op:Strings","op:RAKE","op:Regular%20expression","op:Remove%20ANSI%20Escape%20Codes","op:Remove%20Diacritics","op:Remove%20line%20numbers","op:Remove%20whitespace","op:Reverse","op:Shuffle","op:Sort","op:Split","op:Swap%20case","op:Tail","op:Normalise%20Unicode","op:Unicode%20Text%20Format","op:Unique","op:To%20Upper%20case","op:Wrap","native:iching","native:tarot","native:units-chemistry","native:units-currency","native:units-electromagnetic","native:units-everyday","native:units-information","native:units-light","native:units-mechanics","native:units-thermal","op:Play%20Media","native:video-animation","native:video-capabilities","native:video-channels","native:video-clip","native:video-concat","native:video-native","native:video-crop","native:video-detect","native:video-audio","native:video","native:video-frames","native:video-gif","native:video-inspect","native:video-mute","native:video-replace-audio","native:video-resize","native:video-reverse","native:video-rotate","native:video-segments","native:video-speed","native:video-subtitle","native:video-sync","native:airports","native:countries","native:currencies","native:placenames","native:ports"]);
+export const markdownCompleteIds = Object.freeze(["native:audio-spectrum","op:Extract%20Audio%20Metadata","op:Extract%20ID3","native:audio-play","native:morse-audio","native:audio-music","native:score","native:spectral-images","native:forensics-spectrogram","native:audio-sstv","op:Argon2%20compare","op:Argon2","op:Ascon%20MAC","op:Bcrypt%20compare","op:Bcrypt%20parse","op:Bcrypt","op:CMAC","op:Generate%20ECDSA%20Key%20Pair","op:ECDSA%20Sign","op:ECDSA%20Verify","op:Derive%20EVP%20key","pair:Fernet%20Encrypt","op:Flask%20Session%20Decode","op:Flask%20Session%20Sign","op:Flask%20Session%20Verify","op:GOST%20Verify","op:GOST%20Sign","op:Derive%20HKDF%20key","op:HMAC","op:Generate%20HOTP","pair:JWK%20to%20PEM","op:JWT%20Decode","op:JWT%20Sign","op:JWT%20Verify","pair:Hex%20to%20Object%20Identifier","op:Parse%20ASN.1%20hex%20string","op:Parse%20CSR","op:Parse%20SSH%20Host%20Key","op:Parse%20X.509%20certificate","op:Parse%20X.509%20CRL","op:Derive%20PBKDF2%20key","pair:Hex%20to%20PEM","op:Parse%20PGP%20Key","op:PGP%20Sign","op:PGP%20Verify","op:Public%20Key%20from%20Certificate","op:Public%20Key%20from%20Private%20Key","op:RSA%20Sign","op:RSA%20Verify","op:Scrypt","op:Generate%20TOTP","native:chess","native:go","native:timezones","native:calendar","native:character-tables","native:marine","native:marine-signals","native:unicode","native:a1z26","native:ascii","pair:To%20BCD","pair:To%20Binary","pair:To%20Charcode","native:codepoint","pair:To%20Decimal","pair:To%20Hex","pair:To%20Hexdump","pair:To%20Float","native:invisible-clean","native:invisible","native:keyboard-extra","pair:To%20Octal","native:keyboard-qwerty","pair:To%20Base","native:radix","native:roman","op:Escape%20Smart%20Characters","pair:To%20Hex%20Content","native:keyboard-ninekey","pair:Encode%20text","op:Text%20Encoding%20Brute%20Force","op:Text-Integer%20Conversion","native:utf8","op:Chi%20Square","op:Magic","op:Entropy","op:Frequency%20distribution","op:Index%20of%20Coincidence","native:substitution","native:cipher-detect","native:classical-adfgvx","native:classical-adfgx","pair:Affine%20Cipher%20Encode","op:Atbash%20Cipher","native:classical-autokey","pair:Bacon%20Cipher%20Encode","native:classical-beaufort","pair:Bifid%20Cipher%20Encode","op:Bombe","op:Caesar%20Box%20Cipher","op:Substitute","op:Colossus","native:classical-columnar","op:Enigma","op:Lorenz","pair:LS47%20Encrypt","op:Multiple%20Bombe","native:classical-nihilist","native:classical-playfair","pair:Rail%20Fence%20Cipher%20Encode","op:ROT13%20Brute%20Force","op:ROT13","op:ROT47%20Brute%20Force","op:ROT47","op:ROT8000","op:SIGABA","native:classical-trifid","op:Typex","pair:Vigen%C3%A8re%20Encode","native:colors","native:baudot","pair:To%20Braille","pair:Cetacean%20Cipher%20Encode","native:color-codes","native:gs8","pair:To%20Morse%20Code","native:morse","native:braille-languages","native:pigpen","native:polybius","native:prussian","native:nato","native:semaphore-batch","native:semaphore","native:seven-segment","native:braille","native:tapcode","native:age","op:Convert%20co-ordinate%20format","native:coordinates","native:countdown","native:date-difference","native:date-shift","op:DateTime%20Delta","native:geo-distance","op:Haversine%20distance","native:iso-week","native:meeting","op:Parse%20ObjectID%20timestamp","op:Parse%20DateTime","op:Translate%20DateTime%20Format","pair:UNIX%20Timestamp%20to%20Windows%20Filetime","pair:To%20UNIX%20Timestamp","native:pokewiki","pair:To%20Base32","pair:To%20Base45","pair:To%20Base58","pair:To%20Base62","op:Show%20Base64%20offsets","pair:To%20Base64","pair:To%20Base85","pair:To%20Base92","native:beast-codec","pair:To%20Bech32","op:Caret%2FM-decode","pair:Citrix%20CTX1%20Encode","pair:To%20COBS","native:escape-hex","native:escape-html","native:escape-unicode","native:escape-url","native:byte-codecs","op:MIME%20Decoding","pair:To%20Modhex","pair:Encode%20NetBIOS%20Name","pair:To%20Punycode","pair:To%20Quoted%20Printable","native:buddha-codec","native:integer-codecs","pair:VarInt%20Encode","native:text-steganography","op:Adler-32%20Checksum","op:Analyse%20hash","op:Disassemble%20ARM","op:Ascon%20Hash","native:file","native:forensics-strings","native:forensics-binwalk","op:BLAKE2b","op:BLAKE2s","op:BLAKE3","pair:Bzip2%20Compress","op:Compare%20CTPH%20hashes","op:Compare%20SSDEEP%20hashes","op:CRC%20Checksum","op:CTPH","op:Detect%20File%20Type","op:Drop%20bytes","op:Drop%20nth%20bytes","op:ELF%20Info","native:forensics-exiftool","op:Extract%20Files","native:file-batch","native:forensics-file","native:file-versions","op:Fletcher-16%20Checksum","op:Fletcher-32%20Checksum","op:Fletcher-64%20Checksum","op:Fletcher-8%20Checksum","native:forensics-foremost","op:Generate%20all%20hashes","op:Generate%20all%20checksums","op:GOST%20Hash","pair:Gzip","op:HAS-160","native:hex-editor","op:Keccak","op:LM%20Hash","op:Luhn%20Checksum","pair:LZ4%20Compress","pair:LZMA%20Compress","op:LZNT1%20Decompress","pair:LZString%20Compress","op:MD2","op:MD4","op:MD5","op:MD6","op:MurmurHash3","op:NT%20Hash","op:Offset%20checker","op:Parity%20Bit","op:File%20Tree","native:forensics-pdfid","native:forensics-pdfinfo","pair:Raw%20Deflate","op:Remove%20null%20bytes","op:Render%20PDF","native:file-image","op:RIPEMD","op:Scan%20for%20Embedded%20Files","native:screen-drop","op:SHA0","op:SHA1","op:SHA2","op:SHA3","op:Shake","op:SM3","op:Snefru","op:SSDEEP","native:forensics-steghide","op:Streebog","op:Swap%20endianness","op:Take%20bytes","op:Take%20nth%20bytes","pair:Tar","op:Parse%20UNIX%20file%20permissions","op:Whirlpool","op:Disassemble%20x86","op:XOR%20Checksum","op:XPRESS%20LZ77%2BHuffman%20Decompress","op:XPRESS%20Decompress","op:Zip","op:Unzip","pair:Zlib%20Deflate","pair:AMF%20Encode","op:Analyse%20UUID","op:Avro%20to%20JSON","pair:BSON%20serialise","pair:CBOR%20Encode","op:CSS%20Beautify","op:CSS%20selector","pair:CSV%20to%20JSON","op:Generic%20Code%20Beautify","op:Heatmap%20chart","op:Hex%20Density%20chart","op:HTML%20To%20Text","op:JavaScript%20Beautify","op:JavaScript%20Parser","op:Jq","op:JSON%20Beautify","pair:JSON%20to%20YAML","op:Jsonata%20Query","op:JPath%20expression","op:Render%20Markdown","pair:To%20MessagePack","op:Microsoft%20Script%20Decoder","pair:PHP%20Serialize","op:P-list%20Viewer","pair:Protobuf%20Encode","pair:Rison%20Encode","op:Scatter%20chart","op:Series%20chart","op:SQL%20Beautify","op:Strip%20HTML%20tags","op:Parse%20TLV","op:To%20Table","op:XML%20Beautify","op:XPath%20expression","native:fragments","native:animal-flute","native:dni","native:fez","native:galactic","native:noita-eyes","native:noita-runes","native:trunic","native:tuneic","native:geology","op:Add%20Text%20To%20Image","native:image-stereo","native:barcode-generate","native:image-barcode","native:image-planes","op:Blur%20Image","op:Contain%20Image","op:Convert%20Image%20Format","op:Cover%20Image","op:Crop%20Image","op:Dither%20Image","op:Extract%20EXIF","op:Extract%20LSB","op:Extract%20RGBA","op:Flip%20Image","op:Generate%20Image","op:Generate%20QR%20Code","op:Image%20Brightness%20%2F%20Contrast","native:image-compare","native:image","op:Image%20Filter","native:forensics-image-survey","op:Image%20Hue%2FSaturation%2FLightness","native:forensics-identify","native:image-exif","op:Image%20Opacity","native:image-steg","op:Invert%20Image","native:forensics-jpseek","native:forensics-jsteg","op:Normalise%20Image","native:forensics-openstego","native:forensics-outguess","op:Parse%20colour%20code","op:Parse%20QR%20Code","native:pic-scramble","native:image-color","native:image-png","native:forensics-pcrt","native:forensics-pngcheck","native:image-qr","op:Randomize%20Colour%20Palette","op:Remove%20EXIF","op:Render%20Image","op:Resize%20Image","op:Rotate%20Image","op:Sharpen%20Image","op:Split%20Colour%20Channels","native:forensics-stegoveritas","op:View%20Bit%20Plane","native:visual-crypto","native:forensics-zsteg","native:paper-akari","native:paper-nurikabe","native:paper-slitherlink","native:paper","native:hunt-constraints-drop","native:hunt-constraints-magicSquare","native:hunt-constraints-mine","native:hunt-constraints-nonogram","native:hunt-constraints-sudoku","native:altitude-pressure","native:battery-runtime","native:bmi","native:dew-point","native:electricity-cost","native:function-plot","native:geometry","native:heating-time","native:number-integer","native:interest-growth","native:loan-payment","native:qalculate","native:solution-dilution","native:stopping-distance","native:trip-cost","native:trip-pace","native:water-boiling","native:water-mixing","native:sequence","native:birds","native:cod","native:element-spelling","native:chemistry","native:chemistry-formula","native:pubchem","native:chemistry-molecule","native:model","pair:AES%20Encrypt","pair:Ascon%20Encrypt","op:XOR","pair:Blowfish%20Encrypt","op:ChaCha","pair:CipherSaber2%20Encrypt","pair:DES%20Encrypt","pair:GOST%20Encrypt","pair:PGP%20Encrypt%20and%20Sign","pair:PGP%20Encrypt","op:Generate%20PGP%20Key%20Pair","pair:PRESENT%20Encrypt","op:Rabbit","pair:RC2%20Encrypt","op:RC4%20Drop","op:RC4","pair:RC6%20Encrypt","pair:RSA%20Encrypt","op:Generate%20RSA%20Key%20Pair","op:Salsa20","pair:SM2%20Encrypt","pair:SM4%20Encrypt","pair:TEA%20Encrypt","pair:Triple%20DES%20Encrypt","pair:Twofish%20Encrypt","op:XOR%20Brute%20Force","op:XSalsa20","pair:XTEA%20Encrypt","pair:XXTEA%20Encrypt","native:classical-music","op:DNS%20over%20HTTPS","op:HTTP%20request","op:Change%20IP%20format","op:Parse%20IPv6%20address","op:Parse%20URI","op:Parse%20User%20Agent","native:cyberchef","native:code-bash","native:code-befunge","native:code","native:code-c","native:code-cpp","native:code-csharp","native:code-dart","native:code-deadfish","native:code-go","native:code-java","native:code-javascript","native:code-kotlin","native:code-lua","native:code-malbolge","native:code-ook","native:code-perl","native:code-php","native:code-powershell","native:code-python","native:code-r","native:code-ruby","native:code-rust","native:code-scala","native:code-sql","native:code-swift","native:turing","native:code-typescript","native:code-whitespace","native:sequence-processing","native:oeis","native:cube","native:life","native:origami","native:astronomy","native:constellations","native:sky","native:eclipses","native:base-padding","native:base122","native:base128","native:base16384","native:base2048","native:base256emoji","native:base32768","native:base36-bytes","native:ccc-cipher","native:core-values","native:custom-base","native:ecoji","native:emoji-variation","native:family-names","native:hexagram-codec","native:multibase","native:proquint","native:it-domains","native:it-formats","native:it-http","native:it-ports","op:Add%20line%20numbers","op:Alternating%20Caps","op:Count%20occurrences","op:Diff","op:Extract%20dates","op:Extract%20domains","op:Extract%20email%20addresses","op:Extract%20file%20paths","native:extract-first","op:Extract%20hashes","native:extract-indices","op:Extract%20IP%20addresses","native:extract-last","op:Extract%20MAC%20addresses","native:extract-position","native:extract-transpose","op:Extract%20URLs","op:Filter","op:Find%20%2F%20Replace","op:Fuzzy%20Match","op:Hamming%20Distance","op:Head","op:Convert%20Leet%20Speak","op:Levenshtein%20Distance","op:To%20Lower%20case","native:virtual-keyboard","op:Convert%20to%20NATO%20alphabet","op:Pad%20lines","op:Strings","op:RAKE","op:Regular%20expression","op:Remove%20ANSI%20Escape%20Codes","op:Remove%20Diacritics","op:Remove%20line%20numbers","op:Remove%20whitespace","op:Reverse","op:Shuffle","op:Sort","op:Split","op:Swap%20case","op:Tail","op:Normalise%20Unicode","op:Unicode%20Text%20Format","op:Unique","op:To%20Upper%20case","op:Wrap","native:iching","native:tarot","native:units-chemistry","native:units-currency","native:units-electromagnetic","native:units-everyday","native:units-information","native:units-light","native:units-mechanics","native:units-thermal","op:Play%20Media","native:video-animation","native:video-capabilities","native:video-channels","native:video-clip","native:video-concat","native:video-native","native:video-crop","native:video-detect","native:video-audio","native:video","native:video-frames","native:video-gif","native:video-inspect","native:video-mute","native:video-replace-audio","native:video-resize","native:video-reverse","native:video-rotate","native:video-segments","native:video-speed","native:video-subtitle","native:video-sync","native:airports","native:countries","native:currencies","native:placenames","native:ports"]);

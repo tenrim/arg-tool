@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "snapshot": "v2.5-b56c47b423f9",
-  "description": "V2.5 固定第三方源码、引擎、数据和字体。",
+  "snapshot": "v2.6-48d81bde4a09",
+  "description": "V2.6 固定第三方源码、引擎、数据、字表和字体。",
   "files": [
     {
       "path": "public/fonts/Inter-OFL.txt",
@@ -264257,11 +264257,41 @@
       "path": "upstream/turing/sources/turing-machine-viz/src/tape/Tape.js",
       "size": 2226,
       "sha256": "56d6ee978c03055cfb428ca0d8d8d3957176f2dedd88b8c74139c96abd0a0754"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/ccc.js",
+      "size": 32525,
+      "sha256": "1e35d2af9f4f9b3a9416a4fb181fd891a5a4f47b059d0990e14d287ee3b867ff"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/emoji.js",
+      "size": 9403,
+      "sha256": "4cf71d5ed8cf42b7ca4adad770efed9aa6e23ff2c5677da90ecb02d4c6942eb4"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/eyes.js",
+      "size": 3533,
+      "sha256": "357614ce3ad6cf3663380fffadb360f8fc6a04a3b73929342ccd7fd4ec1273b0"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/glyphs.js",
+      "size": 5838,
+      "sha256": "0d01c5daa6eab3f0b4e090cac2dae700e0f1efc26864341b45ceaa9c25cb6275"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/qntm.js",
+      "size": 1920,
+      "sha256": "eb58f056af685fa344ffc7d093d9388fe9525b6ad5b348abf292390835482a5b"
+    },
+    {
+      "path": "public/vendor/puzzle-codecs/tables/r128.js",
+      "size": 769,
+      "sha256": "9875cbc241a66290b9b70dd759260350c70f0680b8bc534276249dc96ed1bdae"
     }
   ],
   "bundle": {
-    "url": "https://github.com/tenrim/arg-tool/releases/download/dependencies-v2.5-b56c47b423f9/arg-tool-dependencies.zip",
-    "size": 645798228,
-    "sha256": "b56c47b423f9c874a22215354c1d739edae2a351f030d24ee45180dbc17c6dfa"
+    "url": "https://github.com/tenrim/arg-tool/releases/download/dependencies-v2.6-48d81bde4a09/arg-tool-dependencies.zip",
+    "size": 645828080,
+    "sha256": "48d81bde4a096ac1032a2726fa85fb20cbace47a54d454aa6ce9c9ebaca0ba42"
   }
 }

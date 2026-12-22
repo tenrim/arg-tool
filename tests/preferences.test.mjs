@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { canRememberSource } from '../public/tool-preferences.js';
 import {
   DEFAULT_PREFERENCES,
   THEMES,
@@ -13,6 +14,17 @@ import {
   getRecent,
   clearRecent,
 } from '../public/preferences.js';
+test('文件输入只属于当前页面；文字、字节表现形式及普通选项仍能记忆', () => {
+  const codec = { id: 'base2048-source', matches: () => false };
+  const chef = { id: '', matches: (s) => s === '.ct-source' };
+  for (const source of [codec, chef]) {
+    assert.equal(canRememberSource(source, 'file'), false);
+    for (const mode of ['text', 'hex', 'base64']) assert.ok(canRememberSource(source, mode));
+  }
+  assert.equal(canRememberSource(chef, 'result'), false);
+  assert.equal(canRememberSource(codec, 'bits'), true);
+  assert.equal(canRememberSource({ ...codec, id: 'another-option' }, 'file'), true);
+});
 test('theme labels preserve backup keys, custom styles and scanline defaults', () => {
   assert.deepEqual(THEMES, {
     chronicle: '迷雾',

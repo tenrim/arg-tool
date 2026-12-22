@@ -12,6 +12,7 @@ import { rankCapabilities } from './search.js';
 export { literalSearchEvidence } from './search.js';
 import { FILE_TASKS } from '../file-workbench/catalog.js';
 import { FUN_TASKS } from '../fun-tools/catalog.js';
+import { CODEC_TASKS } from '../puzzle-codecs/catalog.js';
 import { FORENSICS_TASKS } from '../forensics/catalog.js';
 import { PRACTICAL_TASKS } from '../practical/catalog.js';
 import { UNIT_DISCIPLINES } from './unit-catalog.js';
@@ -68,15 +69,22 @@ const operationGroups = {
 import { CHEF_OPERATION_PAIRS } from './operation-pairs.js';
 export { CHEF_OPERATION_PAIRS } from './operation-pairs.js';
 
+const standaloneTasks = [
+  ...PRACTICAL_TASKS,
+  ...FILE_TASKS,
+  ...FORENSICS_TASKS,
+  ...FUN_TASKS,
+  ...CODEC_TASKS,
+];
 const nativeDefinitions = [
-  ...[...PRACTICAL_TASKS, ...FILE_TASKS, ...FORENSICS_TASKS, ...FUN_TASKS].map((t) => [
+  ...standaloneTasks.map((t) => [
     t.id,
     t.title,
     t.group,
     [t.id],
     'generic',
     '',
-    false,
+    CODEC_TASKS.includes(t) && t.id !== 'base-padding',
     t.aliases,
   ]),
   ...UNIT_DISCIPLINES.map((d) => [
@@ -1352,6 +1360,20 @@ for (const [id, puzzle] of Object.entries(TYPES)) {
 }
 
 export const representativePreferences = {
+  'game-scripts': [
+    'native:noita-eyes',
+    'native:trunic',
+    'native:fez',
+    'native:noita-runes',
+    'native:tuneic',
+  ],
+  'special-encoding': [
+    'native:custom-base',
+    'native:base128',
+    'native:base16384',
+    'native:hexagram-codec',
+    'native:emoji-variation',
+  ],
   'cipher-analysis': [
     'native:cipher-detect',
     'native:substitution',
@@ -1535,7 +1557,7 @@ const playerAliases = {
 const control = (selector, value, event = 'change') => ({ selector, value, event });
 const nativeTargets = {
   ...Object.fromEntries(
-    [...PRACTICAL_TASKS, ...FILE_TASKS, ...FORENSICS_TASKS, ...FUN_TASKS].map((t) => [
+    standaloneTasks.map((t) => [
       t.id,
       { route: t.id, ...(t.directions ? { nativeDirections: t.directions } : {}) },
     ]),

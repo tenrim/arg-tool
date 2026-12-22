@@ -1,0 +1,7 @@
+Noita Alphabet on dCode.fr
+https://www.dcode.fr/noita-alphabet
+Retrieved 2026-12-21. The article states CC-BY for its contents, with attribution to dCode.fr. It does not specify a license version.
+Creative Commons Attribution (CC BY), license family: https://creativecommons.org/share-your-work/cclicenses/
+CC BY deed for reference only: https://creativecommons.org/licenses/by/4.0/
+The link illustrates attribution. It does not assign version 4.0 to the source.
+Adaptation by 迷雾工具箱: transcribed the published correspondences into row-major masks and rendered them with an independent local drawing engine. No web code, original images, fonts or game files are bundled.

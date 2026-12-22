@@ -1,9 +1,11 @@
 // Pinned project licenses, verified against the bundled notices and THIRD_PARTY.md.
 import { FORENSICS_LICENSES } from './forensics/sources.js';
 import { FUN_LICENSES } from './fun-tools/sources.js';
+import { CODEC_LICENSES } from './puzzle-codecs/sources.js';
 import { CODE_RUNNER_LICENSES } from './coderunner/sources.js';
 export const PROJECT_LICENSES = [
   ...FUN_LICENSES,
+  ...CODEC_LICENSES,
   ...CODE_RUNNER_LICENSES,
   ...FORENSICS_LICENSES,
   {

@@ -28,10 +28,12 @@ import { PUZZLE_PROFILES } from '../clue-analysis/puzzle-profiles.js';
 import { analysisConditions } from './analysis-conditions.js';
 import { ANALYSIS_SOURCES } from '../clue-analysis/sources.js';
 import { projectLicense } from '../project-licenses.js';
+import { CODEC_TASKS } from '../puzzle-codecs/catalog.js';
 
-const puzzleNames = Object.fromEntries(
-  PUZZLE_PROFILES.map((profile) => ['puzzle/' + profile.id, profile.title]),
-);
+const puzzleNames = Object.fromEntries([
+  ...PUZZLE_PROFILES.map((profile) => ['puzzle/' + profile.id, profile.title]),
+  ...CODEC_TASKS.map((task) => ['codec/' + task.id, task.title]),
+]);
 
 const names = (edge) =>
   edge.step.adapter === 'cyberchef'
@@ -52,7 +54,7 @@ const names = (edge) =>
           edge.step.adapter;
 const pathName = (candidate) => candidate.path.map(names).join(' → ');
 
-export function initAnalysis() {
+export function initAnalysis(openClueCodec) {
   const view = ConversionWorkbench({
     id: 'analysis',
     inputLabel: '待分析文本',
@@ -225,6 +227,26 @@ export function initAnalysis() {
   });
   manual.prepend(conditions.root);
   panel.querySelector('.tool-provenance').before(manual);
+  function codecAction(edge) {
+    if (!edge.step.adapter.startsWith('codec/')) return [];
+    const source = currentReport?.nodes[edge.from]?.artifact;
+    const text = source?.type === 'text' ? source.text : edge.from === 0 ? view.input.value : null;
+    if (!text) return [];
+    const id = 'native:' + edge.step.adapter.slice(6);
+    return [
+      Button({
+        text: '进入具体功能',
+        attrs: { 'data-clue-open': id },
+        on: {
+          click: () =>
+            openClueCodec(id, {
+              text,
+              options: edge.resultEvidence?.options || edge.step.params.options,
+            }),
+        },
+      }),
+    ];
+  }
   function choose(candidate) {
     if (!session || panel.hidden) return;
     publish(candidate.text, '文本分析候选');
@@ -240,8 +262,11 @@ export function initAnalysis() {
           element('li', {
             children: [
               element('strong', { text: names(edge) }),
+              ...codecAction(edge),
               element('p', {
-                text: edge.evidence?.message || edge.resultEvidence?.message || '原工具已执行。',
+                text: edge.step.adapter.startsWith('codec/')
+                  ? [edge.evidence?.message, edge.resultEvidence?.message].filter(Boolean).join(' ')
+                  : edge.evidence?.message || edge.resultEvidence?.message || '原工具已执行。',
               }),
               Disclosure({
                 children: [
@@ -469,7 +494,9 @@ export function initAnalysis() {
         return;
       }
       const items = textCandidates(report);
-      if (seed && report.nodes[report.resultId]?.observation)
+      // A format explicitly supplied by the player owns the first result.
+      // Keep all subsequent suggestions, without letting a guess hide that step.
+      if (seed && report.resultId !== undefined)
         items.sort((a, b) => Number(b.id === report.resultId) - Number(a.id === report.resultId));
       list.finish(items);
       updateStatus(

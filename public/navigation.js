@@ -39,6 +39,7 @@ export const capabilityCategories = [
 ];
 import { FILE_TASKS } from './file-workbench/catalog.js';
 import { FUN_TASKS } from './fun-tools/catalog.js';
+import { CODEC_TASKS } from './puzzle-codecs/catalog.js';
 import { FORENSICS_TASKS } from './forensics/catalog.js';
 import { PRACTICAL_TASKS } from './practical/catalog.js';
 import { UNIT_DISCIPLINES } from './capabilities/unit-catalog.js';
@@ -91,6 +92,13 @@ const definitions = {
       ['crypto', '加解密'],
       ...taskLinks(['classical', 'machines']),
     ]),
+    section('game-scripts', '游戏文字与谜题', '符文、图案、数字和音乐语言', []),
+    section(
+      'special-encoding',
+      '特色编码与自定义字表',
+      '多语言字表、Emoji、填充位和自定义 Base-N',
+      [],
+    ),
     section('communication', '符号与通信编码', '摩斯、盲文、敲击码与打孔纸带', [
       ['symbols', '交互符号'],
       ['tapcode', '敲击码与坐标方阵'],
@@ -227,7 +235,7 @@ const definitions = {
     ]),
   ],
 };
-for (const task of FUN_TASKS)
+for (const task of [...FUN_TASKS, ...CODEC_TASKS])
   Object.values(definitions)
     .flat()
     .find((g) => g.id === task.group)
@@ -273,6 +281,8 @@ const groupIcons = {
   characters: 'basics',
   encoding: 'encoding',
   communication: 'symbols',
+  'game-scripts': 'symbols',
+  'special-encoding': 'encoding',
   classical: 'crypto',
   modern: 'crypto',
   authentication: 'crypto',

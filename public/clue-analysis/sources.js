@@ -1,5 +1,7 @@
 // Existing fixed implementations reused by the text analysis page; no new upstream bytes.
+import { CODEC_LICENSES } from '../puzzle-codecs/sources.js';
 export const ANALYSIS_SOURCES = Object.freeze([
+  ...CODEC_LICENSES.map((project) => project.url),
   'https://github.com/gchq/CyberChef',
   'https://github.com/pyodide/pyodide',
   'https://github.com/dkin-om/romanice',

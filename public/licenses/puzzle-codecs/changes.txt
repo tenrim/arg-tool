@@ -1,0 +1,18 @@
+谜题字表与符号适配说明
+
+Keith Turner, Ecoji (Apache-2.0). https://github.com/keith-turner/ecoji
+The V1 and V2 lists are represented as ordered strings. Encoding, decoding and UI are local implementations.
+
+wuyr, HexagramDecoder (Apache-2.0). https://github.com/wuyr/HexagramDecoder
+The name correspondence is expressed as alternative spellings alongside simplified and traditional Chinese. No Android code is bundled.
+
+Multiformats contributors, js-multiformats. https://github.com/multiformats/js-multiformats
+Base256Emoji alphabet represented as a code point sequence. This distribution selects Apache-2.0 from the upstream MIT OR Apache-2.0 offer. See Apache-2.0.txt for the full text and emoji256.txt for the upstream statement.
+
+Multiformats contributors, multibase. https://github.com/multiformats/multibase
+Prefix and name correspondences adapted from the documented registry (CC BY-SA 3.0). See multibase.txt and CC-BY-SA-3.0.txt. The strict payload case policy is a local convention.
+
+KonoTyran, Trunic and Tuneic correspondence, MIT. https://github.com/KonoTyran/KonoTyran.github.io
+Adapted as compact numerical masks and phonetic labels. The /ʒ/ arpeggio follows Bunkle's chart (https://tunic.wiki/books/secrets/page/tuneic). The 'car' sign is labelled /ɑɹ/ here; /ɑː/ remains an input alias.
+
+Noita eye numbers and fixed message-order facts are documented by Amon0x and the Noita community (https://github.com/Amon0x/noita-eyes and https://doranchak.github.io/misc-crypto-mysteries/noita-eye-messages/). Only public puzzle facts and transcriptions are used. Rewritten locally, without their code or artwork.

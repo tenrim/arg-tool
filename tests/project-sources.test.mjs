@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access } from 'node:fs/promises';
+import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { EXPANSION_TASKS } from '../public/expansion/catalog.js';
 import {
@@ -11,6 +11,27 @@ import {
 import { projectLicense } from '../public/project-licenses.js';
 import { LANGUAGES } from '../public/coderunner/catalog.js';
 
+test('Multibase 规范、Emoji 字表与 Noita 符文分别指向自己的授权依据', async () => {
+  const refs = TASK_PROJECT_SOURCES['native:multibase'].urls;
+  assert.deepEqual(refs, [
+    'https://github.com/multiformats/multibase',
+    'https://github.com/multiformats/js-multiformats',
+  ]);
+  const [spec, emoji] = refs.map(projectLicense);
+  assert.match(spec.license, /CC BY-SA 3\.0.*MIT/);
+  assert.equal(emoji.license, 'Apache-2.0');
+  const notice = (owner, name) => {
+    const path = 'licenses/puzzle-codecs/' + name + '.txt';
+    assert.ok(owner.notices.includes(path), path);
+    return readFile(resolve('public', path), 'utf8');
+  };
+  assert.match(await notice(spec, 'multibase'), /multiformats\/multibase/);
+  assert.match(await notice(spec, 'CC-BY-SA-3.0'), /Attribution-ShareAlike 3\.0/i);
+  assert.match(await notice(emoji, 'Apache-2.0'), /Apache License\s+Version 2\.0/);
+  assert.ok(!emoji.notices.some((path) => path.endsWith('ecoji.txt')));
+  const runes = projectLicense(TASK_PROJECT_SOURCES['native:noita-runes'].urls[0]);
+  assert.ok((await notice(runes, 'runes')).includes('https://creativecommons.org/licenses/by/'));
+});
 test('each code task declares only its actual language engine', () => {
   for (const language of Object.keys(LANGUAGES)) {
     const id = language === 'brainfuck' ? 'native:code' : 'native:code-' + language,

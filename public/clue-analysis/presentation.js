@@ -11,6 +11,23 @@ export const adapterNames = Object.freeze({
   'cipher-statistics': '密文统计',
 });
 
+// Charset trials can yield many unrelated printable strings from identical
+// bytes. Like the Latin score, this is a display hint, never an eligibility
+// check. Bound segmentation work independently of the full result length.
+let wordSegmenter;
+function hanReadability(sample) {
+  const excerpt = sample.slice(0, 256).join('');
+  if (!/\p{Script=Han}{2}/u.test(excerpt)) return 0;
+  const han = excerpt.replace(/[^\p{Script=Han}]/gu, '').length;
+  let words = 0;
+  if (typeof Intl.Segmenter === 'function') {
+    wordSegmenter ??= new Intl.Segmenter('zh', { granularity: 'word' });
+    for (const { segment, isWordLike } of wordSegmenter.segment(excerpt))
+      if (isWordLike && /^\p{Script=Han}{2,}$/u.test(segment)) words += segment.length;
+  }
+  return (10 * (han + words)) / excerpt.length;
+}
+
 export function textCandidates(report) {
   const paths = new Map([[0, []]]);
   // Relax shortest paths, retaining the actual edge objects, including defaults.
@@ -76,6 +93,8 @@ export function textCandidates(report) {
       (80 * unusual) / Math.max(1, sample.length);
     if (letters >= 3 && letters / sample.length > 0.6)
       result.rank += 20 / (1 + chi(result.text.slice(0, 4096)) / letters);
+    else if (result.path.at(-1)?.adapter === 'character-encodings')
+      result.rank += hanReadability(sample);
     if (/^[\d\s]+$/.test(result.text)) result.rank -= 8;
     if (result.observation) result.rank -= 20;
   }

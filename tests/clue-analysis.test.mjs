@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { gzipSync } from 'node:zlib';
 import {
   analysisLimits,
   errorRecord,
@@ -19,6 +20,11 @@ import { chefPuzzleAdapters } from '../public/clue-analysis/chef-puzzle-adapters
 import { localAdapters } from '../public/clue-analysis/local-adapters.js';
 import { CONDITIONAL_OPERATIONS } from '../public/clue-analysis/conditional-operations.js';
 import { puzzleAdapters } from '../public/clue-analysis/puzzle-adapters.js';
+import { codecAdapters } from '../public/clue-analysis/codec-adapters.js';
+import { readCodecClue } from '../public/puzzle-codecs/clue.js';
+import { detectCodecs } from '../public/puzzle-codecs/recognition.js';
+import { CODEC_TASKS } from '../public/puzzle-codecs/catalog.js';
+import { convertPuzzle } from '../public/puzzle-codecs/engine.js';
 const text = (value) => ({ type: 'text', text: value });
 const adapter = (id, run, suggest) => ({
   id,
@@ -188,6 +194,44 @@ test('format decodes precede statistical guesses and dictionary observations', (
     textCandidates(report).map((row) => row.id),
     [2, 1, 3],
   );
+});
+
+test('字节转文字的中文短语不被零散拉丁字符掩盖，全部试读仍保留并排在明确结果后', () => {
+  const report = {
+    nodes: [
+      { id: 0, artifact: text('fc4e3bac3') },
+      {
+        id: 1,
+        artifact: { type: 'bytes', bytes: Uint8Array.of(196, 227, 186, 195) },
+        hypothesis: true,
+      },
+      { id: 2, artifact: text('DT[C'), hypothesis: true },
+      { id: 3, artifact: text('你好'), hypothesis: true },
+      { id: 4, artifact: text('明确的结果') },
+      { id: 5, artifact: text('低挫'), hypothesis: true },
+    ],
+    edges: [
+      { from: 0, to: 1, adapter: 'codec/multibase' },
+      { from: 0, to: 4, adapter: 'test' },
+      ...[2, 3, 5].map((to) => ({ from: 1, to, adapter: 'character-encodings' })),
+    ].map((edge) => ({
+      ...edge,
+      status: 'completed',
+      step: { adapter: edge.adapter, params: {} },
+      evidence: { kind: 'hypothesis' },
+    })),
+  };
+  const items = textCandidates(report);
+  assert.equal(items[0].id, 4);
+  assert.equal(items.at(-1).id, 2);
+  assert.deepEqual(
+    items
+      .slice(1, 3)
+      .map((i) => i.id)
+      .sort(),
+    [3, 5],
+  );
+  assert.ok(items.slice(1).every((i) => i.hypothesis));
 });
 
 test('text-only public sessions reject bytes and files as initial inputs before engine execution', () => {
@@ -876,5 +920,286 @@ test('an observation sharing a format result cannot mark that result as terminal
     }).analyze(text('source'));
     assert.equal(report.nodes.find((n) => n.artifact.text === 'middle').observation, false);
     assert(report.nodes.some((n) => n.artifact.text === 'answer'));
+  }
+});
+
+function localCodecSession(depth = 1) {
+  const adapters = codecAdapters(async (url, { id, kind, text: source, params }, { signal }) => {
+    assert.match(url.pathname, /puzzle-codecs\/worker\.js$/);
+    assert.equal(kind, 'clue');
+    assert.equal(signal.aborted, false);
+    return readCodecClue(id, source, params);
+  });
+  return createAnalysisSession({ adapters, limits: { depth, attempts: 128, proposals: 32 } });
+}
+
+test('游戏文字与特殊编码接入原功能标识，23 种强特征样例都可保留真实结果', async () => {
+  const engine = localCodecSession();
+  const entries = engine.capabilities();
+  const samples = {
+    tuneic: 'mɪst',
+    trunic: 'mɪst',
+    dni: '2026',
+    'animal-flute': '12345678',
+    proquint: 'MIST',
+    'base-padding': 'TQ== TQ==',
+  };
+  const outputs = {
+    tuneic: 'mɪ s t',
+    trunic: 'mɪ s t',
+    'animal-flute': '1 2 3 4 5 6 7 8',
+    'base-padding': 'A',
+  };
+  for (const { id } of CODEC_TASKS) {
+    assert.equal(entries.find((a) => a.id === 'codec/' + id)?.capabilityId, 'native:' + id);
+    if (['custom-base', 'base36-bytes'].includes(id)) continue;
+    const material = samples[id] || 'MISTARG';
+    const encoded = await convertPuzzle({
+      id,
+      text: material,
+      options: { secret: 'A', format: 'base64', prefix: 'f', policy: 'eleven' },
+    });
+    const report = await engine.analyze(text(encoded.text));
+    const candidates = textCandidates(report);
+    const match = candidates.find((item) => item.text === (outputs[id] || material));
+    assert.ok(
+      match?.incoming.some((edge) => edge.step.adapter === 'codec/' + id),
+      id + ' ' + JSON.stringify(report.errors),
+    );
+    assert.deepEqual(report.errors, [], id);
+  }
+});
+test('四种编码自动分析逐字节保留 GBK 与 GZIP，允许下一层接手而非输出十六进制文字', async () => {
+  const engine = localCodecSession();
+  for (const id of ['base16384', 'base32768', 'ecoji', 'multibase']) {
+    for (const bytes of [Uint8Array.of(0xc4, 0xe3, 0xba, 0xc3), new Uint8Array(gzipSync('MIST'))]) {
+      const encoded = await convertPuzzle({ id, bytes });
+      const report = await engine.analyze(text(encoded.text));
+      assert.deepEqual(report.errors, [], id);
+      const step = report.edges.find((e) => e.adapter === 'codec/' + id);
+      assert.ok(step, id);
+      const node = report.nodes[step.to];
+      assert.deepEqual(node.artifact, { type: 'bytes', bytes }, id);
+      assert.ok(step.resultEvidence.message.includes('保留 ' + bytes.length + ' 个原始字节'));
+      assert.doesNotMatch(step.resultEvidence.message, /十六进制显示/);
+      assert.equal(node.expandable, true);
+      assert.equal(node.observation, false);
+    }
+  }
+});
+
+test('Base2048 主字表允许中间 ASCII，短中文保留两字词并过滤单字', async () => {
+  const engine = localCodecSession();
+  for (const source of [
+    'Hello ARG!',
+    'The quick brown fox jumps over the lazy dog',
+    '测试一下编码识别率',
+  ]) {
+    const { text: encoded } = await convertPuzzle({ id: 'base2048', text: source });
+    assert.ok(detectCodecs(encoded).has('base2048'), source);
+    const report = await engine.analyze(text(encoded));
+    assert.ok(
+      textCandidates(report).some((r) => r.text === source),
+      source,
+    );
+  }
+  for (const s of ['中文再见', 'hello中文', 'WelcomeHome', 'LatitudeÆx', 'ԋ0Ϡɲ']) {
+    assert.equal(detectCodecs(s).has('base2048'), false, s);
+  }
+  for (const id of ['ccc-cipher', 'base2048', 'base32768', 'base16384']) {
+    for (const s of ['迷雾', '迷']) {
+      const encoded = await convertPuzzle({ id, text: s });
+      const report = await engine.analyze(text(encoded.text));
+      assert.equal(
+        textCandidates(report).some((r) => r.text === s),
+        s === '迷雾',
+        id,
+      );
+    }
+  }
+});
+
+test('Multibase、Proquint 与 Base128 模板去掉粘贴空白后仍可完整读取，弱候选保留来源', async () => {
+  const engine = localCodecSession();
+  for (const [id, options] of [
+    ...['7', '9', 'R', 'b', 'h'].map((prefix) => ['multibase', { prefix }]),
+    ['proquint', {}],
+    ['base128', { variant: 'literal' }],
+  ]) {
+    const encoded = await convertPuzzle({ id, options, text: 'AAAB' });
+    const source = ' \n ' + encoded.text + ' \r\n';
+    const proposals = detectCodecs(source).get(id);
+    assert.ok(proposals?.length, encoded.text);
+    if (id === 'multibase') assert.ok(proposals[0].params.weak);
+    const report = await engine.analyze(text(source));
+    assert.ok(
+      textCandidates(report).some(
+        (c) => c.text === 'AAAB' && c.incoming.some((e) => e.step.adapter === 'codec/' + id),
+      ),
+      encoded.text,
+    );
+  }
+});
+
+test('短 Multibase 按实际编码分组而非统一长度识别，大小写冲突不进入试读', async () => {
+  const engine = localCodecSession();
+  for (const [encoded, plain] of [
+    ['bie', 'A'],
+    ['her', 'A'],
+    ['bifba', 'AB'],
+    ['hefby', 'AB'],
+    ['bifbeg', 'ABC'],
+    ['hefbrg', 'ABC'],
+    ['965', 'A'],
+  ]) {
+    const proposal = detectCodecs(encoded).get('multibase')?.[0];
+    assert.ok(proposal?.params.weak, encoded);
+    const report = await engine.analyze(text(encoded));
+    assert.ok(
+      textCandidates(report).some((item) => item.text === plain && item.hypothesis),
+      encoded,
+    );
+  }
+  for (const s of [
+    'bAAbbccdd',
+    'BaaBBCCDD',
+    'cIFBEG===',
+    'Cifbeg===',
+    'vAABBCCDD',
+    'VaaBBCCDD',
+    'tAABBCCDD',
+    'TaaBBCCDD',
+    'kABCD1234',
+    'Kabcd1234',
+    'b123456',
+    'babc',
+    'habc',
+  ])
+    assert.equal(detectCodecs(s).has('multibase'), false, s);
+});
+
+test('动物笛方向、横排 FEZ、Noita 纯箭头及 Tuneic 弯撇号在形状匹配与实际试读中保持一致', async () => {
+  const engine = localCodecSession();
+  for (const s of ['→ ↓ ← ↗ - ↑ ← ↓ →', '→️ ↓️ ←️ ↗️ - ↑️ ←️ ↓️ →️', 'R D L UR - U L D R']) {
+    const r = await engine.analyze(text(s));
+    assert.ok(textCandidates(r).some((c) => c.text === '1 3 5 8 - 7 5 3 1'));
+  }
+  for (const s of ['→ ← → ← → ← → ← -', '→ ↓ ← → ↓ ← → - -'])
+    assert(!detectCodecs(s).has('animal-flute'));
+  const fez = await convertPuzzle({ id: 'fez', text: 'MIST', options: { reading: 'row' } });
+  assert.equal(fez.text.split('\n').length, 5);
+  assert(
+    detectCodecs(fez.text)
+      .get('fez')
+      .some((x) => x.params.weak && x.params.options.reading === 'row'),
+  );
+  assert.ok(textCandidates(await engine.analyze(text(fez.text))).some((c) => c.text === 'MIST'));
+  const eyes = (await convertPuzzle({ id: 'noita-eyes', text: 'MISTARG' })).text.replace(
+    /[0-4]/g,
+    (n) => '●↑→↓←'[n],
+  );
+  assert.ok(detectCodecs(eyes.replaceAll('●', '↑')).has('noita-eyes'));
+  assert.ok(textCandidates(await engine.analyze(text(eyes))).some((c) => c.text === 'MISTARG'));
+  assert.ok(
+    textCandidates(await engine.analyze(text('1 3’ 6’ | 1 3’ 6’'))).some((c) => c.text === 'ɑɹ ɑɹ'),
+  );
+});
+
+test('皮肤色 Ecoji、混合补位 Base32 和带末尾长度的七位原值均进入正确分支', async () => {
+  const engine = localCodecSession();
+  const symbols = '🏻🀄🀄🆑';
+  const eco = await engine.analyze(text(symbols));
+  const e = eco.edges.find((x) => x.adapter === 'codec/ecoji');
+  assert.deepEqual(eco.nodes[e.to].artifact.bytes, Uint8Array.of(74, 128, 0, 0, 7));
+  for (const s of ['MZXW6YTB MZXW6YR=', 'MZXW6 MZXW6YR=']) {
+    assert.ok(
+      detectCodecs(s)
+        .get('base-padding')
+        .some((p) => p.params.options.format === 'base32'),
+    );
+    assert.ok(
+      textCandidates(await engine.analyze(text(s))).some(
+        (c) => c.observation && c.text.includes('非零补位'),
+      ),
+    );
+  }
+  for (const chunk of [7, 70]) {
+    const raw = await convertPuzzle({
+      id: 'base128',
+      text: 'Hello ARG!',
+      options: { variant: 'raw', chunk },
+    });
+    assert.ok(
+      detectCodecs(raw.text)
+        .get('base128')
+        .some((p) => p.params.options.variant === 'raw' && p.params.weak),
+    );
+    assert.ok(
+      textCandidates(await engine.analyze(text(raw.text))).some((c) => c.text === 'Hello ARG!'),
+    );
+  }
+});
+
+test('多层转写、指定字表、填充位提示和含二进制的手动结果互不混用', async () => {
+  const engine = localCodecSession(3);
+  const first = await convertPuzzle({ id: 'hexagram-codec', text: 'MIST' });
+  const next = await convertPuzzle({ id: 'emoji-variation', text: first.text });
+  const result = await engine.analyze(text(next.text));
+  assert.deepEqual(
+    textCandidates(result)
+      .find((x) => x.text === 'MIST')
+      .path.map((e) => e.step.adapter),
+    ['codec/emoji-variation', 'codec/hexagram-codec'],
+  );
+  const options = { alphabet: '春夏秋冬', mode: 'fixed' };
+  const coded = await convertPuzzle({ id: 'custom-base', text: '慒挵弅恇', options });
+  const report = await engine.analyze(text(coded.text), {
+    prefix: [{ adapter: 'codec/custom-base', params: { options } }],
+  });
+  assert.ok(textCandidates(report).some((x) => x.text === 'MISTARG'));
+  const binary = await engine.analyze(text('73'), { prefix: [{ adapter: 'codec/base36-bytes' }] });
+  const raw = binary.nodes[binary.resultId];
+  assert.deepEqual(raw.artifact, { type: 'bytes', bytes: Uint8Array.of(0xff) });
+  assert.equal(raw.observation, false);
+  assert.equal(raw.expandable, true);
+  const incomplete = await engine.analyze(text('TR=='));
+  const candidate = textCandidates(incomplete)[0];
+  assert.equal(candidate.observation, true);
+  assert.match(candidate.text, /0001/);
+  assert.equal(incomplete.nodes[candidate.id].expandable, false);
+});
+
+test('常见中文、正常词组、重复表情、VS16、数字和规范填充不能产生新增误报', async () => {
+  const engine = localCodecSession();
+  for (const s of [
+    '春夏秋冬',
+    '你好世界',
+    '迷雾工具箱',
+    '一二三四五六七八',
+    '赵钱孙李周吴郑王',
+    '富强民主文明和谐自由平等公正法治爱国敬业诚信友善',
+    '☺️',
+    '❤️❤️❤️',
+    '😃😃😃😃',
+    '🌫️🌦️🌤️',
+    'hello world',
+    'QUJDRA==',
+    '12345678',
+    '20261221',
+    '01010101',
+    '星期四晚八点，请到图书馆见。',
+  ]) {
+    const report = await engine.analyze(text(s));
+    assert.deepEqual(report.errors, [], s);
+    assert.deepEqual(textCandidates(report), [], s);
+    for (const edge of report.edges.filter(
+      (e) =>
+        e.status === 'completed' &&
+        e.step.params.weak &&
+        report.nodes[e.to].artifact.type === 'bytes',
+    )) {
+      assert.ok(report.nodes[edge.to].hypothesis, s);
+      assert.match(edge.resultEvidence.message, /普通文字也可能吻合/);
+    }
   }
 });

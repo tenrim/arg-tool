@@ -1,11 +1,13 @@
 import { PRACTICAL_HELP } from './practical/help.js';
 import { FUN_HELP } from './fun-tools/help.js';
+import { PUZZLE_HELP } from './puzzle-codecs/help.js';
 import { FORENSICS_HELP, pdfInfoHelp } from './forensics/catalog.js';
 import { element as uiElement, Button, ToolHelp, disclosureController } from './ui/index.js';
 import { EXPANSION_HELP } from './expansion/help.js';
 // Short, task-oriented guides. Keep labels in sync with the corresponding controls.
 export const guides = {
   ...FUN_HELP,
+  ...PUZZLE_HELP,
   ...FORENSICS_HELP,
   'file-versions': {
     steps: [
@@ -492,7 +494,7 @@ export const guides = {
       '粘贴解谜文字、编码或密文，点击“分析文本”。本机串联格式还原、扩展字节与整数编码、拼读字母、盲文、键盘映射、文字隐写、古典密码、查词和答案提取，最多 64 KB 输入。',
       '分析时按发现顺序追加候选，完成后按评分排序，保留手动选中的候选。点击候选查看完整内容、各步依据和实际参数。复制、下载、作为输入或加入笔记本均使用完整结果。',
       '“检查隐藏字符”列出位置和类别，不自动清理原文。“字频、凯撒与维吉尼亚试解”保留原统计、凯撒候选和密钥试解，最多 20,000 个字符。',
-      '已知文字密钥或提取索引可以直接填写。AES、RSA、密码机等在“已知算法、密钥或密码机设置”中补充原参数后执行，结果继续进入分析；不会猜造必需参数。',
+      '在“已知编码、游戏文字、算法或密钥设置”中指定字表、符号格式或算法参数。自定义 Base-N、无前缀的 Base36 等需要先指定条件。候选路径中的“进入具体功能”可带入该步原文和参数。',
       '在页面顶部的“分析深度”选择最多连续转换几次，可选 1 至 16 层，默认 3 层。“分析预算”默认最多尝试 8192 次、运行 10 分钟，也可切换为持续分析，直到完成或手动停止。两种模式均保留单项超时、结果数量与内存保护。默认每条分支只展开一层泛用移位、换位；持续模式允许在所选层数内继续组合。范围记录区分实际尝试、格式不匹配、缺条件及尚未检查；达到限额不算穷尽。停止会终止当前计算并保留已完成候选；修改输入、参数或离页才作废旧结果。',
       '下载分析记录保留完整文本节点和处理参数；非文本中间节点仅导出字节数及前 64 字节预览。图片、文件和自动联网查询不在本功能范围内。',
     ],

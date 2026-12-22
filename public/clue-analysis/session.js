@@ -186,9 +186,9 @@ export function createAnalysisSession({
             cached.artifact,
             pathDepth + cost,
             false,
-            !adapter.terminal,
+            !adapter.terminal && !cached.observation,
             !!(node.hypothesis || cached.hypothesis),
-            !!adapter.observation,
+            !!(adapter.observation || cached.observation),
           )
         ).node;
       }
@@ -228,11 +228,15 @@ export function createAnalysisSession({
           result.artifact,
           pathDepth + cost,
           false,
-          !adapter.terminal,
+          !adapter.terminal && !result.observation,
           !!(!executingPrefix && (ownHypothesis || node.hypothesis)),
-          !!adapter.observation,
+          !!(adapter.observation || result.observation),
         );
-        attempted.set(identity, { artifact: output.node.artifact, hypothesis: ownHypothesis });
+        attempted.set(identity, {
+          artifact: output.node.artifact,
+          hypothesis: ownHypothesis,
+          observation: result.observation,
+        });
         edge.to = output.node.id;
         edge.duplicate = output.duplicate;
         edge.status = 'completed';

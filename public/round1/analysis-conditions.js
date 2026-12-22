@@ -4,9 +4,12 @@ import { Box, Button, Disclosure, Field, FormGrid, Option, Select, element } fro
 import { CONDITIONAL_OPERATIONS } from '../clue-analysis/conditional-operations.js';
 import { defaults, renderParameters } from '../chef-tools/schema.js';
 import { operationName } from '../cyberchef-i18n.js';
+import { CODEC_TASKS } from '../puzzle-codecs/catalog.js';
+import { parameterForm } from '../puzzle-codecs/form.js';
 
 export function analysisConditions({ invalidate, run, showError }) {
   let definition,
+    codecForm,
     step,
     loading,
     disposed = false;
@@ -14,6 +17,7 @@ export function analysisConditions({ invalidate, run, showError }) {
     id: 'analysis-conditional-operation',
     children: [
       ...CLASSICAL_CIPHERS.map((cipher) => Option(cipher.label, 'native:' + cipher.id)),
+      ...CODEC_TASKS.map((task) => Option(task.title, 'codec/' + task.id)),
       ...CONDITIONAL_OPERATIONS.map((op) => Option(operationName(op), op)),
     ],
   });
@@ -44,6 +48,14 @@ export function analysisConditions({ invalidate, run, showError }) {
     disabled: true,
     on: {
       click: () => {
+        if (codecForm) {
+          try {
+            run([{ adapter: select.value, params: { options: codecForm.read() } }]);
+          } catch (error) {
+            showError(error.message);
+          }
+          return;
+        }
         const selectedStep = step.adapter
           ? step
           : step.op === 'XOR Brute Force'
@@ -82,23 +94,41 @@ export function analysisConditions({ invalidate, run, showError }) {
   });
   const root = Disclosure({
     children: [
-      element('summary', { text: '已知算法、密钥或密码机设置' }),
+      element('summary', { text: '已知编码、游戏文字、算法或密钥设置' }),
       element('p', {
-        text: '这些算法不能仅凭密文确定参数。选择题目给出的算法并填写条件，使用原引擎执行；结果会继续进入文字分析。这里不会猜造密钥、IV 或转子设置。',
+        text: '按题目给出的规则填写字表、符号格式或算法参数。得到原始字节后，可继续尝试字符集转换或解压。这里不会猜造密钥、IV 或转子设置。',
       }),
-      Field({ label: '已知算法', control: select }),
+      Field({ label: '已知编码或算法', control: select }),
       sourceField,
       fields,
       Box({ children: [execute] }),
     ],
   });
   async function refresh() {
+    codecForm?.dispose();
+    codecForm = null;
+    step = null;
+    fields.replaceChildren();
     invalidate();
     execute.disabled = true;
     execute.textContent =
       select.value === 'XOR Brute Force' ? '按条件列出试解结果' : '按这些条件解密并继续分析';
     sourceField.hidden = !binaryOps.includes(select.value);
     try {
+      if (select.value.startsWith('codec/')) {
+        codecForm = parameterForm({
+          parent: fields,
+          id: select.value.slice(6),
+          prefix: 'analysis-codec',
+          decode: true,
+          condition: true,
+          onChange: invalidate,
+        });
+        step = { adapter: select.value };
+        execute.textContent = '按这些条件解码并继续分析';
+        execute.disabled = false;
+        return;
+      }
       if (select.value.startsWith('native:')) {
         const cipher = CLASSICAL_CIPHERS.find((item) => 'native:' + item.id === select.value);
         step = { adapter: 'puzzle/classical:' + cipher.id, params: { options: {} } };
@@ -165,6 +195,7 @@ export function analysisConditions({ invalidate, run, showError }) {
     },
     dispose: () => {
       disposed = true;
+      codecForm?.dispose();
     },
   };
 }

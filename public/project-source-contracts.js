@@ -1,6 +1,7 @@
 import { FILE_TASKS } from './file-workbench/catalog.js';
 import { ANALYSIS_SOURCES } from './clue-analysis/sources.js';
 import { FUN_SOURCES } from './fun-tools/sources.js';
+import { CODEC_SOURCES } from './puzzle-codecs/sources.js';
 import { SERVER_LANGUAGES } from './coderunner/server-catalog.js';
 import { serverLanguageSources } from './coderunner/sources.js';
 import { FORENSICS_TASKS } from './forensics/catalog.js';
@@ -57,6 +58,7 @@ const codeProjects = {
 export const TASK_PROJECT_SOURCES = Object.freeze(
   Object.fromEntries([
     ...Object.entries(FUN_SOURCES).map(([id, urls]) => entry(id, id, urls)),
+    ...Object.entries(CODEC_SOURCES).map(([id, urls]) => entry(id, id, urls)),
     ...FORENSICS_TASKS.map((t) =>
       entry(t.id, t.id, forensicSources(t), {
         [APERI_SOURCE]: '固定版本的单项分析器与结果适配，不调用官网自动扫描。',

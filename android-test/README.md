@@ -41,7 +41,7 @@ Release 显示名称为“迷雾工具箱”，验收／测试包带对应后缀
 node --test --test-isolation=none android-test/network.test.mjs
 node --test --test-isolation=none android-test/runtime.test.mjs
 node --test --test-isolation=none android-test/storage.test.mjs
-./android-test/verify-package.ps1 -Apk outputs/apk-build/迷雾工具箱-V2.5.3-正式版.apk
+./android-test/verify-package.ps1 -Apk outputs/apk-build/迷雾工具箱-V2.6-正式版.apk
 ```
 
-最低可安装 Android 9（API 28），目标 API 35。运行需要新版 Android System WebView。安装包、源码及校验文件见 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.5.3-android-r1)。
+最低可安装 Android 9（API 28），目标 API 35。运行需要新版 Android System WebView。安装包、源码及校验文件见 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.6-android-r1)。

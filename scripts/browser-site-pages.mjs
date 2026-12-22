@@ -422,13 +422,16 @@ try {
     const versions = page.locator('#about-versions'),
       versionSummary = versions.locator(':scope>summary'),
       currentVersion = versions.locator(`[data-current-version="${APP_VERSION}"]`);
-    assert.equal(APP_VERSION, 'V2.5.3');
+    assert.equal(APP_VERSION, 'V2.6');
     assert.equal(await versions.getAttribute('open'), null, 'Version history starts collapsed');
     assert.equal(await versionSummary.textContent(), `版本更新 · ${APP_VERSION}`);
     assert.equal(await currentVersion.isVisible(), false);
     await versionSummary.click();
     await currentVersion.waitFor({ state: 'visible' });
-    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · 图片隐写综合分析升级`);
+    assert.equal(
+      await currentVersion.textContent(),
+      `${APP_VERSION} · 游戏文字与谜题、特色编码与自定义字表`,
+    );
     assert.equal(
       await versions.locator('[data-release-version="V1.0"]').count(),
       1,
@@ -448,6 +451,36 @@ try {
     assert.equal(await previousRelease.count(), 1, 'V1.2 保留为历史记录');
     assert.equal(await previousRelease.getAttribute('open'), null);
     const currentChanges = await versions.locator(':scope>ul').textContent();
+    const archive = await readFile('docs/releases/V2.6-更新日志.md', 'utf8');
+    assert.deepEqual(
+      await versions.locator(':scope>ul>li>p').allTextContents(),
+      archive
+        .split(/\r?\n/)
+        .filter((s) => s.startsWith('- '))
+        .map((s) => s.slice(2)),
+      '关于页与本站公告存档逐条一致',
+    );
+    for (const feature of [
+      '25 项工具',
+      'Noita 眼睛谜题',
+      '9 组原题',
+      'TUNIC',
+      '动物井动物笛',
+      'FEZ',
+      'Base128',
+      'Base2048',
+      '自定义 Base-N',
+      '填充位',
+      'Emoji',
+      'Multibase',
+      '已知条件',
+      '进入具体功能',
+      '原始换行',
+      'PNG、SVG',
+    ])
+      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+    const v253Changes = await versions.locator('[data-release-version="V2.5.3"]').textContent();
+    assert.match(v253Changes, /图片隐写综合分析升级/);
     for (const feature of [
       '仅本地检查（不上传）',
       '二维码和条形码',
@@ -467,7 +500,7 @@ try {
       '笔记',
       '单独部署可选服务',
     ])
-      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+      assert.ok(v253Changes.includes(feature), feature + ' 保留在 V2.5.3 历史记录');
     const v25Changes = await versions.locator('[data-release-version="V2.5"]').textContent();
     assert.match(v25Changes, /六套外观主题与工具修正/);
     for (const feature of [

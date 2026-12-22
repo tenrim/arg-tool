@@ -6,8 +6,8 @@ import { Dialog, dialogController } from './overlays.js';
 const alternateAnchors = new WeakMap();
 
 // A tool with a file input mode may keep its picker hidden until a file arrives.
-export function registerFileDropAnchor(input, visibleControl) {
-  alternateAnchors.set(input, visibleControl);
+export function registerFileDropAnchor(input, visibleControl, { fallbackFor } = {}) {
+  alternateAnchors.set(input, { visibleControl, fallbackFor });
 }
 
 function visible(node) {
@@ -24,7 +24,8 @@ function targets(scope) {
   return [...scope.querySelectorAll('input[type=file]:enabled:not([webkitdirectory])')].flatMap(
     (input) => {
       const label = [...input.labels].find(visible);
-      const anchor = label || (visible(input) ? input : alternateAnchors.get(input));
+      const anchor =
+        label || (visible(input) ? input : alternateAnchors.get(input)?.visibleControl);
       if (!visible(anchor)) return [];
       const name =
         input.getAttribute('aria-label') ||
@@ -144,7 +145,13 @@ export function mountPageFileDrop({ activePanel, openFromHome }) {
       }
       const all = targets(scope);
       const local = all.filter(({ input, anchor }) => anchor.contains(target) || target === input);
-      const candidates = (local.length ? local : all).filter(({ input }) => accepts(input, files));
+      const accepted = (local.length ? local : all).filter(({ input }) => accepts(input, files));
+      // Some generic pickers forward images to a dedicated picker. Resolve
+      // that alias only when the actual destination is visible and eligible.
+      const inputs = new Set(accepted.map(({ input }) => input));
+      const candidates = accepted.filter(
+        ({ input }) => !inputs.has(alternateAnchors.get(input)?.fallbackFor),
+      );
       if (!candidates.length) {
         announce(
           !all.length

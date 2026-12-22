@@ -61,3 +61,7 @@ Android WebView 容器、Android 网桥及 Windows Electron 容器的原创代�
 ## V2.5 同步（2026-12-17）
 
 固定依赖包增加文档处理组件，包含 PDF.js、pdf-lib、Papa Parse、fontkit、字符映射和标准字体。具体版本、来源和许可见 [第三方说明](THIRD_PARTY.md) 与依赖包中的 `public/vendor/document-tools/SOURCES.json`。两个客户端的下载地址见 [README](README.md)。
+
+## V2.6 同步（2026-12-22）
+
+游戏文字与特色编码的原创实现位于 `public/puzzle-codecs/`。六份固定字表由 `npm run setup` 安装至 `public/vendor/puzzle-codecs/tables/`，保持原始字节。详见[第三方说明](THIRD_PARTY.md)和[适配记录](public/licenses/puzzle-codecs/changes.txt)。

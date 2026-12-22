@@ -65,6 +65,12 @@ let active = null,
   installed = false,
   restoring = false;
 const restored = new Set();
+// Picker state belongs to the current page only. Apply the same rule to
+// snapshots and to old presets/backups, which may already contain "file".
+export function canRememberSource(control, value) {
+  if (control.matches('.ct-source')) return ['text', 'hex', 'base64'].includes(value);
+  return !(control.id.endsWith('-source') && value === 'file');
+}
 // Only parameter controls are eligible. Never inspect editor/file contents or
 // persist free-form text, credentials, result sources, record/query selectors.
 function parameter(control) {
@@ -92,8 +98,7 @@ function parameter(control) {
     )
   )
     return null;
-  if (control.matches('.ct-source') && !['text', 'hex', 'base64'].includes(control.value))
-    return null;
+  if (!canRememberSource(control, control.value)) return null;
   const key = control.matches('.ct-source')
     ? 'source'
     : field?.hasAttribute('data-arg')
@@ -206,7 +211,7 @@ export function applyParameters(values, { restoringAutomatically = false } = {})
         if (
           typeof value !== 'string' ||
           !Array.from(control.options).some((o) => o.value === value && !o.disabled) ||
-          (control.matches('.ct-source') && !['text', 'hex', 'base64'].includes(value))
+          !canRememberSource(control, value)
         )
           continue;
         control.value = value;

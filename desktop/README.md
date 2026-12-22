@@ -24,7 +24,7 @@ npm.cmd run dist --prefix desktop
 
 ```powershell
 npm.cmd ci --prefix test-tools --ignore-scripts
-./desktop/test-install.ps1 -Installer ./outputs/windows-offline/Mist-Toolbox-2.5.3-win-x64-setup.exe -Online
+./desktop/test-install.ps1 -Installer ./outputs/windows-offline/Mist-Toolbox-2.6-win-x64-setup.exe -Online
 ```
 
 验证脚本为安装器、已安装程序和独立联通性探针临时添加 Windows 出站阻断规则，只保留回环连接用于本地资源和自动化。断网测试进程同时禁用代理，避免经由本地代理外联。脚本先确认阻断前后的连接差异，再在独立目录安装、运行功能回归、逐文件比较安装后的网页资源与构建产物。带 `-Online` 时恢复测试应用的出站连接，沿用同一配置抽查在线功能。完成后卸载本轮测试实例并移除本轮防火墙规则。

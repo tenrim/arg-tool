@@ -5,6 +5,7 @@ import { AnalysisError } from './data.js';
 const reusableURLs = new Set([
   new URL('./worker.js', import.meta.url).href,
   new URL('./puzzle-worker.js', import.meta.url).href,
+  new URL('../puzzle-codecs/worker.js', import.meta.url).href,
   new URL('./hanzi-worker.js', import.meta.url).href,
   new URL('../hunt-worker.js', import.meta.url).href,
 ]);

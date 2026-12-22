@@ -27,6 +27,84 @@ const catalogue = JSON.parse(
   await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url), 'utf8'),
 );
 const registry = createRegistry(catalogue);
+test('两组新工具的真实目录、独立科普及双向搜索不会落到泛化能力', async () => {
+  const { CODEC_TASKS } = await import('../public/puzzle-codecs/catalog.js');
+  const { capabilityRoute } = await import('../public/capabilities/routes.js');
+  assert.equal(CODEC_TASKS.length, 25);
+  for (const task of CODEC_TASKS) {
+    const id = 'native:' + task.id;
+    const entry = registry.byId.get(id);
+    assert.equal(entry.group, task.group);
+    assert.equal(entry.category, 'codec');
+    assert.equal(entry.open.kind, 'native');
+    assert.equal(entry.open.panel, task.id);
+    assert.deepEqual(entry.learningIds, ['learn:function-' + id]);
+    for (const q of [task.title, task.aliases[0]])
+      assert.equal(searchEntries(registry, q)[0].id, id, q);
+    for (const direction of task.directions) {
+      const query = direction.aliases[0];
+      const result = searchEntries(registry, query)[0];
+      assert.equal(result.id, id, query);
+      assert.equal(result.preferredDirection, direction.id, query);
+      const params = new URLSearchParams(capabilityRoute(result).split('?')[1]);
+      assert.equal(params.get('task'), id);
+      assert.equal(params.get('dir'), direction.id);
+    }
+  }
+  for (const [q, id] of Object.entries({
+    动物笛: 'animal-flute',
+    附魔台: 'galactic',
+    眼睛谜题: 'noita-eyes',
+    Base36: 'base36-bytes',
+    填充位: 'base-padding',
+  }))
+    assert.equal(searchEntries(registry, q)[0].id, 'native:' + id);
+});
+test('17 个特殊编码工具共享最新材料并保留来源，8 个游戏文字工作台不接收共享草稿', async () => {
+  const { CODEC_TASKS } = await import('../public/puzzle-codecs/catalog.js');
+  const { createInputSession, inputCompatibility } =
+    await import('../public/capabilities/input-session.js');
+  const chef = registry.byOperation.get('To Base64');
+  const originalFile = new File([Uint8Array.of(0, 255)], 'input.bin');
+  for (const { id, group } of CODEC_TASKS) {
+    const target = registry.byId.get('native:' + id);
+    const session = createInputSession();
+    const shared = group === 'special-encoding';
+    assert.equal(inputCompatibility(target), shared ? inputCompatibility(chef) : null, id);
+    let latest = '旧草稿',
+      writes = 0;
+    const controller = {
+      adoptInput(value) {
+        latest = value;
+        writes++;
+        return true;
+      },
+      getInputModel: () => latest,
+    };
+    for (const source of [
+      { kind: 'file', source: 'file', file: originalFile },
+      { kind: 'bytes', source: 'result', bytes: Uint8Array.of(0, 195, 255) },
+      { kind: 'text', source: 'text', text: 'A\r\nB\rC' },
+      { kind: 'text', source: 'hex', text: '00 FF' },
+      { kind: 'text', source: 'base64', text: 'AP8=' },
+    ]) {
+      assert.ok(session.capture(chef, { getInputModel: () => source }));
+      assert.equal(session.adopt(target, controller), shared, id);
+      if (!shared) {
+        assert.equal(latest, '旧草稿');
+        continue;
+      }
+      assert.deepEqual(latest, source);
+      if (source.bytes) assert.notEqual(latest.bytes, source.bytes);
+      if (source.file) assert.equal(latest.file, originalFile);
+      assert.ok(session.capture(target, controller));
+      const count = writes;
+      assert.ok(session.adopt(target, controller));
+      assert.equal(writes, count, '回到同一持有者不重放旧值');
+      assert.deepEqual(session.peek(chef), source);
+    }
+  }
+});
 test('blank incompatible tools cannot erase another input; an adopting owner can clear it', async () => {
   const { createInputSession } = await import('../public/capabilities/input-session.js');
   const chef = registry.byOperation.get('To Base64');
@@ -59,6 +137,8 @@ test('代表工具必须是本组可见的规范 ID，分组顺序和成员数�
       ['characters', 12],
       ['encoding', 17],
       ['classical', 24],
+      ['game-scripts', 8],
+      ['special-encoding', 17],
       ['communication', 14],
       ['modern', 23],
       ['authentication', 14],

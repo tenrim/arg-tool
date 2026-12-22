@@ -91,8 +91,13 @@ test('five capability categories distinguish tool operations, fixed references a
   );
   assert.deepEqual(
     toolGroups.map((g) => g.sections.length),
-    [9, 6, 6, 9, 4],
+    [11, 6, 6, 9, 4],
   );
+  for (const [key, count] of [
+    ['game-scripts', 8],
+    ['special-encoding', 17],
+  ])
+    assert.equal(toolGroups[0].sections.find((s) => s.id === key)?.items.length, count, key);
   assert.deepEqual(
     toolGroups[1].sections
       .find((section) => section.id === 'language-reference')

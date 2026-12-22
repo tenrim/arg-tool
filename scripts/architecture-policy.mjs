@@ -2,6 +2,51 @@
 // and matching behavior coverage, not a blanket feature-to-feature exemption.
 export const bridges = [
   [
+    'public/clue-analysis/codec-adapters.js',
+    'public/puzzle-codecs/catalog.js',
+    '分析适配器登记原功能标识，避免复制可执行目录。',
+  ],
+  [
+    'public/round1/analysis-conditions.js',
+    'public/puzzle-codecs/catalog.js',
+    '已知条件列出全部特殊编解码及游戏文字。',
+  ],
+  [
+    'public/round1/analysis.js',
+    'public/puzzle-codecs/catalog.js',
+    '分析路径与原游戏文字和特殊编码工具共用展示名称。',
+  ],
+  [
+    'public/clue-analysis/codec-adapters.js',
+    'public/puzzle-codecs/recognition.js',
+    '本地文字识别只检查符号和分组。完整解码在共享的编解码 Worker 执行。',
+  ],
+  [
+    'public/round1/analysis-conditions.js',
+    'public/puzzle-codecs/form.js',
+    '已知编码条件与单项工具共享参数定义和输入检查。',
+  ],
+  [
+    'public/clue-analysis/sources.js',
+    'public/puzzle-codecs/sources.js',
+    '仅登记分析中实际使用的本地编码字表来源，与单项工具共用许可。',
+  ],
+  [
+    'public/puzzle-codecs/playback.js',
+    'public/media.js',
+    '游戏音符试听复用站内 PCM 与 WAV 编码，音频回归验证帧数。',
+  ],
+  [
+    'public/puzzle-codecs/workbench.js',
+    'public/fun-tools/client.js',
+    '本地转换沿用可终止的独立 Worker；取消和重入由浏览器回归覆盖。',
+  ],
+  [
+    'public/puzzle-codecs/workbench.js',
+    'public/result-recording.js',
+    '转换文本、字节、图案和音频由站内统一记录租约交接。',
+  ],
+  [
     'public/clue-analysis/chef-adapter.js',
     'public/chef-tools/catalog.js',
     '线索分析读取固定操作名称和参数，使用原有引擎执行。',
@@ -877,6 +922,7 @@ export function isDiscoveryData(file) {
       'public/atlas/catalog.js',
       'public/file-workbench/catalog.js',
       'public/fun-tools/catalog.js',
+      'public/puzzle-codecs/catalog.js',
       'public/forensics/catalog.js',
       'public/forensics/stegoveritas-catalog.js',
       'public/external-guide/catalog.js',

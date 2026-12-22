@@ -343,7 +343,20 @@ try {
         capabilityCategories.map((category) => [category.id, category.title]),
       );
       assert.equal(registry.categories.length, 5);
-      assert.equal(registry.groups.length, 34);
+      assert.equal(registry.groups.length, 36);
+      for (const [id, size] of [
+        ['game-scripts', 8],
+        ['special-encoding', 17],
+      ]) {
+        const group = registry.groups.find((group) => group.id === id);
+        assert.equal(group.category, 'codec');
+        assert.equal(group.entryIds.length, size);
+        for (const tool of group.entryIds) {
+          const entry = capability(tool);
+          assert.equal(entry.route, tool.slice('native:'.length));
+          assert.equal(entry.learningIds.length, 1);
+        }
+      }
       assert.ok(
         registry.groups.some(
           (group) =>

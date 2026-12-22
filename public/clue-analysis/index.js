@@ -3,6 +3,7 @@ import { cyberChefAdapter } from './chef-adapter.js';
 import { localAdapters } from './local-adapters.js';
 import { fail } from './data.js';
 import { puzzleAdapters } from './puzzle-adapters.js';
+import { codecAdapters } from './codec-adapters.js';
 import { chefPuzzleAdapters } from './chef-puzzle-adapters.js';
 import { catalogAdapters } from './catalog-adapters.js';
 import { formatProfiles, structuredRecords } from './format-profiles.js';
@@ -32,6 +33,7 @@ export function createClueAnalysis({
       chef,
       ...(puzzle
         ? [
+            ...codecAdapters(),
             ...puzzleAdapters({ key }),
             ...chefPuzzleAdapters(chef, { key, expanded: expandHypotheses }),
             ...catalogAdapters(),

@@ -90,6 +90,7 @@ browserSuites.push('clue-analysis', 'clue-stream', 'worker-reuse');
 browserSuites.push('analysis-unlock');
 browserSuites.push('fun-tools');
 browserSuites.push('fun-tools-advanced');
+browserSuites.push('puzzle-codecs');
 browserSuites.push('forensics', 'image-survey-local', 'image-survey-tools', 'image-evidence');
 browserSuites.push('stegoveritas');
 browserSuites.push('coderunner-server', 'novice-workflow', 'homepage', 'disclosure-motion');
@@ -226,6 +227,11 @@ export const rules = [
     /^scripts\/browser-novice-workflow\.mjs$|^public\/chef-tools\/input-diagnostics\.js$|^tests\/chef-usability\.test\.mjs$/,
     ['novice-workflow'],
     ['chef-usability'],
+  ],
+  [
+    /^public\/puzzle-codecs\/|^scripts\/browser-puzzle-codecs\.mjs$|^tests\/puzzle-(?:codecs|scripts)\.test\.mjs$|^public\/clue-analysis\/codec-adapters\.js$/,
+    ['puzzle-codecs'],
+    ['puzzle-codecs', 'puzzle-scripts'],
   ],
   [
     /^public\/fun-tools\/|^public\/vendor\/fun-tools\/|^upstream\/fun-tools\/|^public\/knowledge\/(articles|chapters)\/fun-tools\.js$|^scripts\/(browser-fun-tools(?:-advanced)?|build-fun-tools|audit-fun-tools|fun-tools-provenance)\.mjs$|^tests\/fun-tools\.test\.mjs$/,

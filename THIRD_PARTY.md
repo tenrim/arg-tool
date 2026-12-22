@@ -534,3 +534,17 @@ pic-scramble、StegCloak、郭飞 hidden_watermark/CryptTool、Takuron 佛又曰
 ## Windows 安装程序
 
 Windows 运行时包含 Electron 45.4.1 及固有的 Chromium 和 Node.js，安装后保留 Electron 和 Chromium 的原始许可告知。node-forge 1.4.3 用于本地 HTTPS 证书，随 npm 包保留原许可。electron-builder 26.18.0 驱动构建，安装程序采用其固定的 NSIS 工具包。网页部分继续使用仓库的固定引擎、资料与相应的第三方源码。 [Electron 源码与发行](https://github.com/electron/electron/releases/tag/v45.4.1) · [node-forge 对应源码](https://github.com/digitalbazaar/forge/tree/v1.4.3) · [electron-builder 对应源码](https://github.com/electron-userland/electron-builder/tree/v26.18.0) · [NSIS 源码](https://sourceforge.net/projects/nsis/files/NSIS%203/)
+
+## 游戏文字与特殊编码
+
+[实现与参考记录](docs/PUZZLE_CODECS.md) 列出固定版本、采用的字表、图形转写和独立实现边界。[来源登记](public/puzzle-codecs/sources.js) 对应页面页脚及 [本地授权文本](public/licenses/puzzle-codecs/)。Noita 眼睛题只使用公开方向记录和规则，未打包上游程序或截图。TUNIC 试听在本地合成，不包含原游戏录音。新功能没有替换固定的 CyberChef 模块。
+
+| 采用的材料 | 项目与授权 | 本地范围 |
+| --- | --- | --- |
+| 字表与分组格式 | rpuntaie/base128、code4fukui/Base128、kevinAlbs/Base122、qntm/base2048、qntm/base32768（MIT），bddjr/base128（Unlicense） | 分组和短尾、字表、字面量转义 |
+| 卦名、汉字电码、变体选择符 | qntm/hexagram-encode、mondain-dev/ccc-cipher、paulgb/emoji-encoder（MIT），wuyr/HexagramDecoder（Apache-2.0） | 爻位与异体卦名、中文电码同码字、字节到选择符的对应 |
+| 表情符号 | keith-turner/ecoji（Apache-2.0），multiformats/js-multiformats（上游 MIT 或 Apache-2.0，本站选用 Apache-2.0） | 前者为两版 Ecoji 字表，后者为 Base256Emoji 字表。后者附[上游声明](public/licenses/puzzle-codecs/emoji256.txt)及[独立许可全文](public/licenses/puzzle-codecs/Apache-2.0.txt) |
+| Multibase 前缀及名称 | [multiformats/multibase 的授权说明](https://github.com/multiformats/multibase/blob/d7406cdea189b82a0b3937f5737b440f5fa92f92/README.md#license)，文档 CC BY-SA 3.0，代码 MIT | 采用公开登记表中的对应关系，保留[署名与声明](public/licenses/puzzle-codecs/multibase.txt)及[文档许可全文](public/licenses/puzzle-codecs/CC-BY-SA-3.0.txt)。本站独立实现转换 |
+| 字形与音位 | TakWolf-Deprecated/fez-pixel-font（CC0-1.0），KonoTyran/KonoTyran.github.io、standardgalactic/sga-encoder（MIT），[dCode.fr](https://www.dcode.fr/noita-alphabet)（CC BY，未标版本） | FEZ 点阵、TUNIC 音位、银河字母私用区、Noita 普通符文对应关系及重绘，详见[符文署名](public/licenses/puzzle-codecs/runes.txt)和[适配说明](public/licenses/puzzle-codecs/changes.txt) |
+
+仅作公开规则和样例核对的资料包括 Amon0x/noita-eyes 的眼睛方向与顺序、TUNIC Wiki 的音程图、动物笛方位、D’ni 位值、Base16384、Proquint、RFC 4648、Unicode 字素边界、核心价值观及百家姓的规则。具体版本及原始出处见上表前的实现记录和各工具科普；未打包这些参考网站的程序。

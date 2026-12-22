@@ -13,6 +13,7 @@ import { mountQalculate } from './qalculate/index.js';
 import { mountFunctionPlot } from './function-plot/index.js';
 import { mountFileWorkbench } from './file-workbench/page.js';
 import { mountFunTools } from './fun-tools/page.js';
+import { mountPuzzleCodecs } from './puzzle-codecs/page.js';
 import { mountForensics } from './forensics/page.js';
 import { mountPractical } from './practical/index.js';
 import { mountUnits } from './qalculate/units.js';
@@ -118,7 +119,9 @@ const state = { panel: 'crypto' };
 let hexEditor, knowledge;
 const huntUI = await mountStep(initHuntTools);
 await mountStep(initPaper);
-await initRoundOne(mountStep);
+await initRoundOne(mountStep, (id, input) =>
+  openRegisteredCapability({ id, direction: 'decode' }, input),
+);
 const audioTools = await mountStep(mountAudioWorkspace);
 await mountStep(initRoundFour);
 await initScience(nextSlice);
@@ -133,6 +136,7 @@ await mountStep(mountUnits, $('main'));
 await mountStep(mountPractical, $('main'));
 await mountStep(mountFileWorkbench, $('main'));
 const receiveFileImage = await mountStep(mountFunTools, $('main'));
+const puzzleCodecs = await mountStep(mountPuzzleCodecs, $('main'));
 await mountStep(mountForensics, $('main'), {
   receiveFileImage,
   async openTool(id, direction, fromSurvey) {
@@ -291,7 +295,7 @@ function inputController(entry) {
   const owner = entry?.open?.panel;
   return entry?.open?.kind === 'operation'
     ? chefTools.getTask(owner)
-    : getBasicsSession(owner) || expansion.getSession(owner);
+    : getBasicsSession(owner) || expansion.getSession(owner) || puzzleCodecs.controller(owner);
 }
 async function panel(route) {
   const revision = ++routingRevision;
@@ -461,6 +465,10 @@ async function panel(route) {
     await capabilityWorkspace.activate(entry, { direction });
     if (revision !== routingRevision) return;
     try {
+      if (puzzleCodecs.has(entry.open.panel)) {
+        await puzzleCodecs.prepare(entry.open.panel);
+        if (revision !== routingRevision) return;
+      }
       if (entry.open.kind === 'learning') {
         knowledge.activateArticle(entry.open.articleId);
       } else if (entry.open.kind === 'recipe') {
@@ -568,21 +576,28 @@ document.addEventListener('arg:openoperation', async (e) => {
     capabilityWorkspace.error(error);
   }
 });
-document.addEventListener('arg:opencapability', async (e) => {
+// Navigation events carry identifiers only. A clue's text and parameters stay
+// inside this direct handoff between the two mounted controllers.
+async function openRegisteredCapability(target, input) {
   try {
     const registry = await loadRegistry(),
       { entry, op, direction } = resolveCapability(
         registry,
-        e.detail?.id,
-        e.detail?.op,
-        e.detail?.direction,
-        e.detail?.preferredVariant || e.detail?.variant,
+        target?.id,
+        target?.op,
+        target?.direction,
+        target?.preferredVariant || target?.variant,
       );
-    if (entry && entry.listed !== false) await panel(capabilityRoute(entry, op, direction));
+    if (entry && entry.listed !== false) {
+      await panel(capabilityRoute(entry, op, direction));
+      if (input && currentCapability?.id === entry.id && typeof input.text === 'string')
+        puzzleCodecs.controller(entry.open.panel)?.loadClue(input.text, input.options);
+    }
   } catch (error) {
     capabilityWorkspace.error(error);
   }
-});
+}
+document.addEventListener('arg:opencapability', (e) => openRegisteredCapability(e.detail));
 // The real controller has already applied and invalidated this direction.
 // Synchronize identity in place: tearing the workspace down here drops rapid
 // changes while listeners are detached and can steal keyboard focus.
