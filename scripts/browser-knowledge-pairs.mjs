@@ -715,6 +715,8 @@ async function discoveryAndAliases({ page, go }, registry) {
       ];
       if (values.length < 2) continue;
       const select = page.locator('#panel-' + entry.open.panel + ' ' + selector);
+      // A newly selected task can still be loading its direction controls.
+      await select.waitFor({ state: 'visible' });
       assert.equal(
         await select.isVisible(),
         true,

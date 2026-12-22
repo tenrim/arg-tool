@@ -512,7 +512,9 @@ try {
       assert.equal(await page.locator('#analysis-depth').inputValue(), '3');
       const depthField = page.locator('#analysis-depth').locator('..');
       assert.equal(await depthField.isVisible(), true);
-      assert.equal(await depthField.locator('[role="combobox"]').isVisible(), true);
+      const trigger = depthField.locator('[role="combobox"]');
+      await trigger.waitFor({ state: 'visible' });
+      assert.equal(await trigger.isVisible(), true);
       await page.locator('#analysis-depth').selectOption('16');
       assert.equal(await page.locator('#analysis-depth').inputValue(), '16');
       await page.locator('#analysis-input').fill('QWxmYSBCcmF2byBDaGFybGll');
