@@ -1,6 +1,6 @@
 # 独立开源版部署
 
-当前开源版为 V2.5，网页、Android 和 Windows 共用同一份工具源码与固定依赖。不包含原站账号、服务器连接或部署环境；以下步骤供部署者准备自己的服务。
+[当前版本](../public/site-version.js)的网页、Android 和 Windows 客户端共用同一份工具源码与固定依赖。不包含原站账号、服务器连接或部署环境；以下步骤供部署者准备自己的服务。
 
 ## 前端与本地工具
 
@@ -34,7 +34,7 @@ Node.js 24+、Python 3.12+，在根目录执行 `npm run setup`、`npm start`。
 
 ## 同步依据与本轮验证
 
-V2.5 的 52,851 个依赖文件、下载地址和 SHA-256 见[固定依赖清单](../dependencies.lock.json)。本次更新见[开源版更新日志](../CHANGELOG.md)。
+当前快照的依赖文件列表、下载地址和 SHA-256 见[固定依赖清单](../dependencies.lock.json)。本次更新见[开源版更新日志](../CHANGELOG.md)。
 
 本轮反馈适配先通过本机 XERJ 检索 `mountFeedback`，定位主项目 `public/feedback/ui.js:21`。核对 CyberChef 固定提交 `11b86fecdb5d8f6244cf931e1f87cec887ec1f1f` 的 `src/web/waiters/ControlsWaiter.mjs:400–429`；其问题报告生成状态链接，本站继续采用原报告模型及本机默认方式，没有复制上游实现或将玩家输入写入链接。
 
@@ -44,6 +44,8 @@ V2.5 的 52,851 个依赖文件、下载地址和 SHA-256 见[固定依赖清单
 
 在线查询证据测试优先校验本地归档。缺少 CNKGraph 官方 Postman 示例时，GitHub Actions 会直接从官方地址取回该文件并校验固定字节数和 SHA-256。本机可通过设置环境变量 ARG_FETCH_TEST_EVIDENCE=1 启用同一行为。此 ZIP 不用于网页运行。
 
-## V2.0 的 Windows 干净安装记录
+## Windows 干净安装记录
 
 2026-11-04 本机两次从 Git 源码归档安装依赖时，同一份上游 PHP 示例 `upstream/expansion/ggmorse/source/examples/ggmorse-to-file/ggmorse-to-file.php` 在校验通过后消失；一次发生于临时暂存目录，另一次发生于最终目录。安装器按预期失败，没有跳过缺失文件或伪报成功。尚未确定外部删除来源；部署者遇到同类情况应检查文件保护或清理日志，不要关闭校验或运行不完整的安装。该原始示例及固定摘要完整保留在依赖 ZIP，未修改、删减或执行。已有完整工作区的构建及四种实际部署测试通过；独立 Linux CI 的结果以对应运行记录为准。
+
+2026-12-22 在本机全新目录安装 V2.6 的 52,857 个依赖文件时，同一 PHP 示例在暂存校验后再次丢失，安装中止。该示例只属于上游源码，不进入 Android 或 Windows 客户端。
