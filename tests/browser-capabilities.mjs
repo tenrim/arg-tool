@@ -733,8 +733,8 @@ try {
         await page
           .locator('#panel-basics:not([hidden]) [data-current-capability="topic:text-escapes"]')
           .waitFor({ state: 'attached' });
-        assert.equal(await page.locator('#panel-basics').isVisible(), true);
         await page.locator('#basics-input').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#panel-basics').isVisible(), true);
         await page.locator('#basics-direction').waitFor({ state: 'visible' });
         await page.waitForFunction(
           () => document.getElementById('basics-direction').value === 'decode',
@@ -1287,8 +1287,8 @@ try {
               '#panel-encoding:not([hidden]) [data-current-capability="topic:base-family"]',
               { state: 'attached' },
             );
-            assert.equal(await page.locator('#panel-encoding').isVisible(), true);
             await page.locator('#ct-encoding .ct-input').waitFor({ state: 'visible' });
+            assert.equal(await page.locator('#panel-encoding').isVisible(), true);
             assert.equal(
               await page.locator('#ct-encoding').getAttribute('data-operation'),
               'From Base64',
