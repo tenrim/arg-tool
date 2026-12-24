@@ -604,6 +604,7 @@ export const rules = [
   [/^scripts\/browser-video\.mjs$/, ['video']],
   [/^scripts\/browser-video-editing\.mjs$/, ['video-editing']],
   [/^public\/hunt-media\.js$/, ['family-workspaces', 'hunt-media-smoke']],
+  [/^(?:public\/sstv\/|tests\/fixtures\/sstv\.mjs$)/, ['hunt-media-smoke'], ['sstv']],
   [/^public\/stereo-worker\.js$/, ['hunt-media-smoke']],
   [/^public\/hunt-(?:tools|worker)\.js$/, ['hunt-smoke', 'expansion']],
   [/^public\/(?:round-(?:one|two|three)|navigation|chef-tools)\.css$/, ['ui-layout']],

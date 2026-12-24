@@ -422,16 +422,13 @@ try {
     const versions = page.locator('#about-versions'),
       versionSummary = versions.locator(':scope>summary'),
       currentVersion = versions.locator(`[data-current-version="${APP_VERSION}"]`);
-    assert.equal(APP_VERSION, 'V2.6');
+    assert.equal(APP_VERSION, 'V2.6.1');
     assert.equal(await versions.getAttribute('open'), null, 'Version history starts collapsed');
     assert.equal(await versionSummary.textContent(), `版本更新 · ${APP_VERSION}`);
     assert.equal(await currentVersion.isVisible(), false);
     await versionSummary.click();
     await currentVersion.waitFor({ state: 'visible' });
-    assert.equal(
-      await currentVersion.textContent(),
-      `${APP_VERSION} · 游戏文字与谜题、特色编码与自定义字表`,
-    );
+    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · SSTV 声音还原图片升级`);
     assert.equal(
       await versions.locator('[data-release-version="V1.0"]').count(),
       1,
@@ -451,7 +448,7 @@ try {
     assert.equal(await previousRelease.count(), 1, 'V1.2 保留为历史记录');
     assert.equal(await previousRelease.getAttribute('open'), null);
     const currentChanges = await versions.locator(':scope>ul').textContent();
-    const archive = await readFile('docs/releases/V2.6-更新日志.md', 'utf8');
+    const archive = await readFile(`docs/releases/${APP_VERSION}-更新日志.md`, 'utf8');
     assert.deepEqual(
       await versions.locator(':scope>ul>li>p').allTextContents(),
       archive
@@ -460,6 +457,23 @@ try {
         .map((s) => s.slice(2)),
       '关于页与本站公告存档逐条一致',
     );
+    for (const feature of [
+      'Robot 36',
+      '87 个模拟接收选项',
+      '实验模式',
+      '手动选择模式',
+      '强制解码',
+      '起点',
+      '部分恢复',
+      '试绘',
+      '96 MB',
+      '8 分钟',
+      '浏览器本地',
+    ]) {
+      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+    }
+    const v26Changes = await versions.locator('[data-release-version="V2.6"]').textContent();
+    assert.match(v26Changes, /游戏文字与谜题、特色编码与自定义字表/);
     for (const feature of [
       '25 项工具',
       'Noita 眼睛谜题',
@@ -478,7 +492,7 @@ try {
       '原始换行',
       'PNG、SVG',
     ])
-      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+      assert.ok(v26Changes.includes(feature), feature + ' 保留在 V2.6 历史公告');
     const v253Changes = await versions.locator('[data-release-version="V2.5.3"]').textContent();
     assert.match(v253Changes, /图片隐写综合分析升级/);
     for (const feature of [

@@ -43,7 +43,7 @@ register(['turing'], 'turing/worker.js', 'classic');
 register(['roman', 'invisible', 'tapcode', 'baudot', 'radix'], 'basics/worker.js', 'classic');
 register(['score', 'morse', 'audio'], 'audio-worker.js');
 register(['music-analysis'], 'round2/music-worker.js');
-register(['sstv'], 'vendor/hunt/sstv/worker/decoder.js');
+register(['sstv'], 'sstv/worker/decoder.js');
 register(['go'], 'discovery/go-worker.js', 'classic');
 register(['cube'], 'round1/cubing-worker.js');
 register(['substitution'], 'round1/substitution-worker.js');

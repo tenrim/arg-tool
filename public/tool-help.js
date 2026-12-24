@@ -664,7 +664,7 @@ guides.coordinates.steps.push(
 guides.image.tip +=
   ' 通道、灰度等调整只改变预览。AperiSolve 位平面 1 为白、0 为黑，StegOnline 的预览相反；提取读取原始像素，仅导出完整字节，最多 1 MB。Magic Eye 立体图可调整水平位移查看轮廓，下载当前视图保存。';
 guides.audio.tip +=
-  ' 频谱横轴为时间、纵轴为频率，亮度表示频率分量强度。SSTV 支持 Robot、Martin、Scottie，普通声音不一定生成有效图像。片段导出保留原始声道和采样率。';
+  ' 频谱横轴为时间、纵轴为频率，亮度表示频率分量强度。SSTV 在本机识别 Robot 36、Martin、Scottie、PD 等模拟制式。缺少信号头或连续多张图片时，可指定制式，设置查找起点后重试。AVT 需保留倒计时同步字。片段导出保留原始声道和采样率。';
 guides.file.tip +=
   ' 字节熵不能单独判断是否加密；十六进制一次预览最多 8 KB。旧 ZIP 的非 Unicode 文件名按 GB18030 读取。';
 guides.hanzi.tip += ' 五笔按 86/98 编码前缀匹配，仓颉按完整码匹配；四角四位按前缀、五位精确匹配。';

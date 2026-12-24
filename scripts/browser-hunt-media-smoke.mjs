@@ -1,4 +1,6 @@
 import { chooseNativeTask } from './browser-navigation.mjs';
+import { robot36 } from '../tests/fixtures/sstv.mjs';
+import { wavEncode } from '../public/media.js';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
@@ -184,6 +186,62 @@ try {
   );
   assert.match(await p.locator('#sstv-status').textContent(), /解码完成/);
   console.log('SSTV real audio decoded', await p.locator('#sstv-status').textContent());
+  assert.match(await p.locator('#sstv-status').textContent(), /Scottie 1/);
+  assert.match(await p.locator('#audio-limits').textContent(), /96 MB/);
+  const { samples, sampleRate } = robot36();
+  await p.locator('#audio-input').setInputFiles({
+    name: 'robot.wav',
+    mimeType: 'audio/wav',
+    buffer: Buffer.from(wavEncode([samples, samples], sampleRate)),
+  });
+  await p.waitForFunction(() =>
+    document.getElementById('audio-info').textContent.includes('robot.wav /'),
+  );
+  const manual = p.getByRole('button', { name: '手动选择模式', exact: true });
+  assert.ok(await p.locator('#sstv-mode-field').isHidden());
+  for (const mode of ['auto', 'R36']) {
+    if (mode !== 'auto') {
+      await manual.click();
+      assert.equal(await manual.getAttribute('aria-pressed'), 'true');
+      assert.ok(await p.locator('#sstv-mode-field').isVisible());
+      assert.equal(await p.locator('#sstv-run').innerText(), '强制解码');
+      await p.locator('#sstv-mode').selectOption('M1', { force: true });
+      await p.locator('#sstv-run').click();
+      await p.waitForFunction(() => !document.getElementById('sstv-download').disabled);
+      assert.match(
+        await p.locator('#sstv-status').textContent(),
+        /试绘结果.*Martin 1.*未锁定行同步/,
+      );
+      await p.locator('#sstv-mode').selectOption(mode, { force: true });
+    }
+    assert.ok(await p.locator('#sstv-download').isDisabled());
+    await p.locator('#sstv-run').click();
+    await p.waitForFunction(() => !document.getElementById('sstv-download').disabled);
+    assert.equal(
+      await p.locator('#sstv-status').textContent(),
+      '解码完成 · Robot 36 · ' + (mode === 'auto' ? 'VIS 8' : '手动制式') + ' · 320 × 240',
+    );
+    const colors = await p
+      .locator('#sstv-canvas')
+      .evaluate((c) =>
+        [80, 240].map((x) => [...c.getContext('2d').getImageData(x, 239, 1, 1).data]),
+      );
+    assert.ok(colors[0][0] > 240 && colors[0][2] < 15 && colors[1][2] > 240 && colors[1][0] < 15);
+  }
+  const [pngDownload] = await Promise.all([
+    p.waitForEvent('download'),
+    p.locator('#sstv-download').click(),
+  ]);
+  assert.equal(pngDownload.suggestedFilename(), 'SSTV.png');
+  await p.locator('#sstv-auto').click();
+  assert.ok(await p.locator('#sstv-mode-field').isHidden());
+  assert.ok(await p.locator('#sstv-download').isDisabled());
+  assert.equal(await p.locator('#sstv-run').innerText(), '解码 SSTV');
+  await p.locator('#sstv-start').fill('40');
+  assert.ok(await p.locator('#sstv-download').isDisabled());
+  await p.locator('#sstv-run').click();
+  assert.match(await p.locator('#sstv-status').textContent(), /起点必须/);
+  console.log('SSTV Robot 36 auto, manual, RGB, PNG and invalidation passed');
   console.log({ missing, errors, external });
   assert.equal(missing.length, 0);
   assert.equal(errors.length, 0);

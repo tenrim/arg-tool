@@ -8,6 +8,16 @@ import { audioClip } from './audio-model.js';
 // receive snapshots through this interface; routing never edits this state.
 export function mountAudioWorkspace() {
   const state = { audioGeneration: 0, audio: null, audioURL: null, reversed: false, worker: null };
+  // Pasokon P7 takes over 406 seconds. Keep other workspaces' upload budgets.
+  const normalLimits = { mb: MAX_FILE / 1024 / 1024, minutes: 5 };
+  const longScanLimits = { mb: 96, minutes: 8 };
+  let limits = normalLimits;
+  document.addEventListener('arg:nativetaskchange', ({ detail }) => {
+    if (detail.panel !== 'audio') return;
+    limits = detail.capabilityId === 'native:audio-sstv' ? longScanLimits : normalLimits;
+    $('audio-limits').textContent =
+      `浏览器支持的音频格式 · 最多 ${limits.mb} MB / ${limits.minutes} 分钟`;
+  });
   const action = createActions(() => state.audioGeneration);
   const audioResultRecording = resultRecording({
     id: 'audio-analysis',
@@ -72,11 +82,14 @@ export function mountAudioWorkspace() {
   function enableAudio(ready) {
     audioButtons.forEach((id) => ($(id).disabled = !ready));
   }
-  function currentChannel() {
+  function currentChannel(copy = false) {
     if (!state.audio) throw new Error('请先选择音频。');
     const channels = state.audio.channels;
-    if ($('audio-channel').value === 'left') return channels[0];
-    if ($('audio-channel').value === 'right') return channels[Math.min(1, channels.length - 1)];
+    const selected = $('audio-channel').value;
+    if (channels.length === 1 || selected === 'left' || selected === 'right') {
+      const channel = selected === 'right' && channels.length > 1 ? channels[1] : channels[0];
+      return copy ? channel.slice() : channel;
+    }
     const mixed = new Float32Array(channels[0].length);
     for (const channel of channels)
       for (let i = 0; i < mixed.length; i++) mixed[i] += channel[i] / channels.length;
@@ -150,14 +163,14 @@ export function mountAudioWorkspace() {
   }
   function getAudioSnapshot(withSamples = true) {
     if (!state.audio) return null;
-    const samples = withSamples ? Float32Array.from(currentChannel()) : null;
+    const samples = withSamples ? currentChannel(true) : null;
     if (state.reversed && samples) samples.reverse();
     return { samples, sampleRate: state.audio.sampleRate, generation: state.audioGeneration };
   }
   bindDrop($('audio-input'), (file) => {
-    void loadAudioFile(file);
+    void loadAudioFile(file, { withSamples: false });
   });
-  async function loadAudioFile(file, { isCurrent = () => true } = {}) {
+  async function loadAudioFile(file, { isCurrent = () => true, withSamples = true } = {}) {
     if (!isCurrent()) return null;
     document.dispatchEvent(new Event('arg:audiochange'));
     const generation = ++state.audioGeneration;
@@ -182,7 +195,8 @@ export function mountAudioWorkspace() {
     waveform.getContext('2d').clearRect(0, 0, waveform.width, waveform.height);
     setStatus('audio-status', '正在解码音频…');
     try {
-      if (file.size > MAX_FILE) throw new Error('音频超过 32 MB。');
+      const { mb, minutes } = limits;
+      if (file.size > mb * 1024 * 1024) throw new Error(`音频超过 ${mb} MB。`);
       audioContext ||= new AudioContext();
       let buffer;
       try {
@@ -190,7 +204,8 @@ export function mountAudioWorkspace() {
       } catch {
         throw new Error('无法解码此音频，请选择有效的 WAV、MP3 或浏览器支持的音频文件。');
       }
-      if (buffer.duration > 300) throw new Error('音频超过 5 分钟，请先裁剪较短片段。');
+      if (buffer.duration > minutes * 60)
+        throw new Error(`音频超过 ${minutes} 分钟，请先裁剪较短片段。`);
       if (generation !== state.audioGeneration) return null;
       if (!isCurrent()) {
         $('audio-info').textContent = '音频读取已取消。';
@@ -231,7 +246,7 @@ export function mountAudioWorkspace() {
         publishAudioClip();
       }
     }
-    return isCurrent() ? getAudioSnapshot() : null;
+    return isCurrent() ? getAudioSnapshot(withSamples) : null;
   }
   $('audio-speed').addEventListener('change', () => {
     $('audio-player').playbackRate = +$('audio-speed').value;

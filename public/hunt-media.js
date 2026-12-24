@@ -1,4 +1,5 @@
 import { takeWorker } from './prepared-worker.js';
+import { SSTV_MODES } from './sstv/modes.js';
 import { insert as uiInsert, element as uiElement, onDisconnect } from './ui/index.js';
 import { mountVideo } from './video/index.js';
 import { download } from './hunt-tools.js';
@@ -132,12 +133,25 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
   uiInsert(
     document.querySelector('#panel-audio .tool-provenance'),
     'beforebegin',
-    `<div class="hunt-extraction"><h2>SSTV 声音还原图片</h2><div class="button-row wrap">${button('sstv-run', '解码 SSTV')}<button id="sstv-stop">停止</button><button id="sstv-download" disabled>下载图片</button></div>${status('sstv-status')}<canvas id="sstv-canvas" width="320" height="240" hidden aria-label="SSTV 解码图片"></canvas></div>`,
+    `<div class="hunt-extraction"><h2>SSTV 声音还原图片</h2>
+    <div class="button-row wrap" role="group" aria-label="SSTV 接收方式">
+      <button id="sstv-auto" data-variant="choice" aria-pressed="true">自动识别</button>
+      <button id="sstv-manual" data-variant="choice" aria-pressed="false" aria-controls="sstv-mode-field">手动选择模式</button>
+    </div>
+    <div class="hunt-fields">
+      <label id="sstv-mode-field" class="hunt-field" hidden>强制使用制式<select id="sstv-mode">
+      ${SSTV_MODES.map((m) => `<option value="${m.id}">${m.name} · ${m.width} × ${m.height}</option>`).join('')}
+      </select></label>
+      <label class="hunt-field">起点（秒）<input id="sstv-start" type="number" min="0" step="any" value="0"></label>
+      <div class="button-row wrap">${button('sstv-run', '解码 SSTV')}<button id="sstv-stop" disabled>停止</button><button id="sstv-download" disabled>下载图片</button></div>
+    </div>
+    <p class="hint" id="sstv-hint"></p>
+    ${status('sstv-status')}<canvas id="sstv-canvas" width="320" height="240" hidden aria-label="SSTV 解码图片"></canvas></div>`,
   );
   uiInsert(
     document.querySelector('#panel-audio .tool-provenance ul'),
     'beforeend',
-    '<li><a href="https://github.com/Equinoxis/sstv-decoder" target="_blank" rel="noopener noreferrer">SSTV Decoder</a><span>浏览器音频解码为图片；README 声明 MIT</span></li>',
+    '<li><a href="https://github.com/Equinoxis/sstv-decoder" target="_blank" rel="noopener noreferrer">SSTV Decoder</a><span>经典制式时序 · MIT</span></li><li><a href="https://www.sstv-handbook.com/download/sstv-handbook.pdf" target="_blank" rel="noopener noreferrer">SSTV Handbook</a> · <a href="https://jbdubbs.github.io/QSSTV-Experimental/pages/sstv-modes.html" target="_blank" rel="noopener noreferrer">QSSTV</a><span>制式与行时序参考</span></li>',
   );
   const sstvRecording = resultRecording({
     id: 'sstv-result',
@@ -151,11 +165,41 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
     },
   });
   let sstv, stimer;
+  let manual = false;
+  function describeMode() {
+    const mode = manual && SSTV_MODES.find((m) => m.id === $('sstv-mode').value);
+    $('sstv-run').textContent = mode ? '强制解码' : '解码 SSTV';
+    $('sstv-hint').textContent = mode
+      ? `只使用 ${mode.name}，忽略录音标注的制式。一幅约 ${((mode.period * mode.height) / mode.rows / 1000).toFixed(1)} 秒（不含信号头）。${mode.avt ? '缺少倒计时同步字时，请把起点对准图像第一行。' : mode.experimental ? '请核对行序与颜色。' : '同步不足时按固定行长尝试还原，画面可能错位。'}`
+      : '优先读取信号头，缺失时按行同步推测。图像错位或颜色异常时，可指定 Robot 36、PD120 等制式重试。';
+  }
+  function setManual(enabled) {
+    if (enabled === manual) return;
+    resetSstv();
+    manual = enabled;
+    $('sstv-auto').setAttribute('aria-pressed', String(!manual));
+    $('sstv-manual').setAttribute('aria-pressed', String(manual));
+    $('sstv-mode-field').hidden = !manual;
+    describeMode();
+  }
+  $('sstv-auto').addEventListener('click', () => setManual(false));
+  $('sstv-manual').addEventListener('click', () => setManual(true));
+  describeMode();
+  function resetSstv() {
+    stopSstv();
+    $('sstv-status').textContent = '';
+  }
+  $('sstv-mode').addEventListener('change', () => {
+    resetSstv();
+    describeMode();
+  });
+  $('sstv-start').addEventListener('input', resetSstv);
   function stopSstv() {
     sstvRecording.clear();
     clearTimeout(stimer);
     sstv?.terminate();
     sstv = null;
+    $('sstv-stop').disabled = true;
     $('sstv-download').disabled = true;
     $('sstv-canvas').hidden = true;
   }
@@ -163,10 +207,14 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
     stopSstv();
     const audio = getAudio();
     if (!audio) throw Error('请先在上方载入音频。');
-    const w = (sstv = takeWorker(new URL('./vendor/hunt/sstv/worker/decoder.js', import.meta.url), {
+    const start = $('sstv-start').valueAsNumber;
+    if (!Number.isFinite(start) || start < 0 || start * audio.sampleRate >= audio.samples.length)
+      throw Error('起点必须在录音内。');
+    const w = (sstv = takeWorker(new URL('./sstv/worker/decoder.js', import.meta.url), {
       type: 'module',
     }));
-    $('sstv-status').textContent = '正在寻找 SSTV 信号…';
+    $('sstv-stop').disabled = false;
+    $('sstv-status').textContent = manual ? '正在按指定制式解码…' : '正在寻找 SSTV 信号…';
     stimer = setTimeout(() => {
       if (sstv === w) {
         stopSstv();
@@ -180,7 +228,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       }
       if (data.error) {
         stopSstv();
-        $('sstv-status').textContent = '未能解码 SSTV，请检查信号模式、音量或截取范围。';
+        $('sstv-status').textContent = '未能解码 SSTV。' + data.error;
         return;
       }
       if (data.progress !== undefined) {
@@ -190,6 +238,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       clearTimeout(stimer);
       w.terminate();
       sstv = null;
+      $('sstv-stop').disabled = true;
       const c = $('sstv-canvas');
       c.width = data.width;
       c.height = data.height;
@@ -201,23 +250,37 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       c.hidden = false;
       sstvRecording.publish(() => canvasRecord(c, 'SSTV.png'));
       $('sstv-download').disabled = false;
-      $('sstv-status').textContent = `解码完成 · ${data.width} × ${data.height}`;
+      const summary = data.estimated
+        ? `试绘结果（${data.height}/${data.expected} 行）`
+        : data.height === data.expected
+          ? '解码完成'
+          : `部分恢复（${data.height}/${data.expected} 行）`;
+      $('sstv-status').textContent =
+        `${summary} · ${data.name} · ${data.via} · ${data.width} × ${data.height}`;
     };
     w.onerror = () => {
       if (sstv !== w) return;
       stopSstv();
       $('sstv-status').textContent = 'SSTV 解码失败，请尝试较短的 WAV 文件。';
     };
-    w.postMessage({ samples: audio.samples, sampleRate: audio.sampleRate, fftSize: null });
+    w.postMessage(
+      {
+        samples: audio.samples,
+        sampleRate: audio.sampleRate,
+        mode: manual ? $('sstv-mode').value : 'auto',
+        start,
+      },
+      [audio.samples.buffer],
+    );
   });
   $('sstv-stop').onclick = () => {
     stopSstv();
     $('sstv-status').textContent = '已停止。';
   };
   $('sstv-download').onclick = () => $('sstv-canvas').toBlob((b) => b && download(b, 'SSTV.png'));
-  document.addEventListener('arg:audiochange', () => {
-    stopSstv();
-    $('sstv-status').textContent = '';
+  document.addEventListener('arg:audiochange', resetSstv);
+  document.addEventListener('arg:audioready', () => {
+    $('sstv-start').value = '0';
   });
   document.addEventListener('arg:imagechange', () => stereoWorker?.terminate());
   document.addEventListener('arg:nativetaskchange', ({ detail }) => {
