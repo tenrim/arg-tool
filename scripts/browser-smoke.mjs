@@ -142,7 +142,11 @@ try {
     '完整 CyberChef 配方工作区',
   );
   assert.equal(page.frames().length, 1);
-  assert.equal(await page.locator('a[href="https://github.com/tenrim/arg-tool"]').count(), 0);
+  const repository = 'a[href="https://github.com/tenrim/arg-tool"]';
+  assert.equal(await page.locator('#panel-cyberchef ' + repository).count(), 0);
+  assert.equal(await page.locator(repository).count(), 1);
+  assert.equal(await page.locator('#about-source ' + repository).count(), 1);
+  assert.ok(await page.locator(repository).isHidden());
   async function importRecipe(recipe, input) {
     await page.locator('#chef-import-recipe').setInputFiles({
       name: 'test.json',
@@ -755,7 +759,7 @@ try {
       {
         status: 'passed',
         checks: [
-          '505 Chinese operation names, native CyberChef under frame-src none, no example controls or own repository link',
+          '505 Chinese operation names, native CyberChef under frame-src none, no example controls, repository link only on About',
           'Base64 chain, Vigenere parameters, SHA-256, Gzip roundtrip and raw binary export',
           'AES key format parameters, cancellation without stale responses, inline asset failure and retry',
           'operation search, recipe JSON import/export, saved recipe reload and invalid import preservation',
