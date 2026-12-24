@@ -188,6 +188,8 @@ try {
   console.log('SSTV real audio decoded', await p.locator('#sstv-status').textContent());
   assert.match(await p.locator('#sstv-status').textContent(), /Scottie 1/);
   assert.match(await p.locator('#audio-limits').textContent(), /96 MB/);
+  await p.locator('#sstv-start').fill('5');
+  assert.ok(await p.locator('#sstv-download').isDisabled());
   const { samples, sampleRate } = robot36();
   await p.locator('#audio-input').setInputFiles({
     name: 'robot.wav',
@@ -197,6 +199,7 @@ try {
   await p.waitForFunction(() =>
     document.getElementById('audio-info').textContent.includes('robot.wav /'),
   );
+  assert.equal(await p.locator('#sstv-start').inputValue(), '0', '载入新录音后从头接收');
   const manual = p.getByRole('button', { name: '手动选择模式', exact: true });
   assert.ok(await p.locator('#sstv-mode-field').isHidden());
   for (const mode of ['auto', 'R36']) {
