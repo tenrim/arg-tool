@@ -120,9 +120,16 @@ export function hexOf(bytes, limit = bytes.length) {
   return s;
 }
 export function parseHex(text) {
-  const clean = text.replace(/(?:^|\s)0x/gi, '').replace(/\s/g, '');
-  requireCodec(/^(?:[0-9a-f]{2})*$/i.test(clean), '十六进制每字节需要两位数字。');
-  const out = new Uint8Array(clean.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(clean.slice(2 * i, 2 * i + 2), 16);
-  return out;
+  const out = new Uint8Array(Math.floor(text.length / 2));
+  let count = 0;
+  for (const [field] of text.matchAll(/\S+/gu)) {
+    const digits = field.replace(/^0x/i, '');
+    requireCodec(
+      digits.length % 2 === 0 && /^[0-9a-f]+$/i.test(digits),
+      '十六进制每字节需要两位数字。每个字段都须包含完整字节。',
+    );
+    for (let i = 0; i < digits.length; i += 2)
+      out[count++] = Number.parseInt(digits.slice(i, i + 2), 16);
+  }
+  return count === out.length ? out : out.slice(0, count);
 }

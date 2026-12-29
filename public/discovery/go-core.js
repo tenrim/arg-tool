@@ -55,15 +55,41 @@ function setupPoints(values, size) {
   }
   return out;
 }
-function advance(props, parent, size) {
-  const board = parent ? parent.board.slice() : new Uint8Array(size * size);
+const isSetup = (data) => Boolean(data.AB || data.AW || data.AE);
+// Each setup starts a fresh position. Infer first moves through annotations,
+// without propagating a changed position back into the preceding board.
+function openingTurns(root) {
+  const nodes = [root],
+    turns = new Map();
+  for (const node of nodes) {
+    const { data } = node;
+    nodes.push(...node.children);
+    if (data.PL) turns.set(node, data.PL[0] === 'W' ? 2 : 1);
+    else if (data.B || data.W) turns.set(node, data.W ? 2 : 1);
+  }
+  for (const node of nodes.reverse()) {
+    if (turns.has(node)) continue;
+    for (const child of node.children) {
+      if (isSetup(child.data) || !turns.has(child)) continue;
+      const color = turns.get(child);
+      if (turns.has(node) && turns.get(node) !== color) {
+        turns.set(node, 0);
+        break;
+      }
+      turns.set(node, color);
+    }
+  }
+  return turns;
+}
+function advance(props, parent, size, initialTurn) {
+  const board = parent ? parent.board.slice() : new Uint8Array(size * size),
+    setup = isSetup(props);
   let black = parent?.black || 0,
     white = parent?.white || 0,
     ply = parent?.ply || 0,
-    turn = parent?.turn || 1,
+    turn = setup ? initialTurn : parent?.turn || initialTurn,
     last = null,
     color = 0;
-  const setup = ['AB', 'AW', 'AE'].some((k) => props[k]?.length);
   let koBoard = setup ? null : parent?.koBoard || null;
   if (setup && (props.B || props.W)) throw Error('同一节点不能同时设置棋子和落子。');
   for (const p of setupPoints(props.AE, size)) board[p] = 0;
@@ -173,14 +199,18 @@ export function compileGo(text, parser) {
     if (meta.CA && !/^(UTF-?8|US-ASCII)$/i.test(meta.CA[0]))
       throw Error('请将棋谱转换为 UTF-8 后导入。');
     const size = Number(sizeText),
+      turns = openingTurns(root),
+      initialTurn = Number(meta.HA?.[0]) >= 2 ? 2 : 1,
       nodes = {},
-      todo = [[root, null, 0]];
+      todo = [[root, null]];
     while (todo.length) {
-      const [raw, parentId, level] = todo.pop();
-      if (++total > GO_LIMITS.nodes || level > GO_LIMITS.depth)
-        throw Error('棋谱节点或层级超过限制。');
+      // Each move and comment is a child in the parsed tree, even on a
+      // single line. Only SGF parentheses count towards parser nesting.
+      const [raw, parentId] = todo.pop();
+      if (++total > GO_LIMITS.nodes) throw Error('棋谱最多 2,000 个节点。');
       const id = String(raw.id),
-        state = advance(raw.data, nodes[parentId], size);
+        parent = nodes[parentId],
+        state = advance(raw.data, parent, size, turns.get(raw) ?? parent?.turn ?? initialTurn);
       nodes[id] = {
         id,
         parent: parentId,
@@ -189,7 +219,7 @@ export function compileGo(text, parser) {
         comment: raw.data.C?.join('\n') || '',
         name: raw.data.N?.[0] || '',
       };
-      for (const child of [...raw.children].reverse()) todo.push([child, id, level + 1]);
+      for (const child of [...raw.children].reverse()) todo.push([child, id]);
     }
     const fields = [
       ['棋盘', size + ' 路'],

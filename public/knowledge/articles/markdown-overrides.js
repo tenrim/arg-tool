@@ -19576,6 +19576,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "Convert co-ordinate format 的格式和精度"
+      },
+      {
+        "id": "fields",
+        "title": "经纬度分隔与进位",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/coordinate-format.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "splitFields、angle 与 display"
       }
     ],
     "sections": [
@@ -19593,11 +19602,14 @@ export const markdownArticles = freeze([
       {
         "title": "从度分秒到小数",
         "paragraphs": [
-          "角度的绝对值为度数＋分数/60＋秒数/3600。南纬和西经取负，北纬和东经取正。要反向转换，可先取绝对值的整数为度，余下乘 60 得到分，再把分钟小数部分乘 60 得到秒。舍入会影响末位。"
+          "角度的绝对值为度数＋分数/60＋秒数/3600。南纬和西经取负，北纬和东经取正。要反向转换，可先取绝对值的整数为度，余下乘 60 得到分，再把分钟小数部分乘 60 得到秒。舍入会影响末位。",
+          "方向只作用于所在字段。12.5,45W 表示北纬 12.5°、西经 45°。同一轴上的负号与 S 或 W 都表示负向，任选一种即可。十进制度 1e-4 等于 0.0001°，这里的 e 是十进制指数标记。",
+          "按指定位数舍入总秒数，再依次拆成度、分、秒，可以使满 60 秒进 1 分、满 60 分进 1 度。按度和十进制分表示时，同理先舍入总分数。"
         ],
         "sourceIds": [
           "angle",
-          "engine"
+          "engine",
+          "fields"
         ]
       },
       {
@@ -19621,7 +19633,8 @@ export const markdownArticles = freeze([
           "angle",
           "grid",
           "hash",
-          "engine"
+          "engine",
+          "fields"
         ],
         "examples": [
           {
@@ -19629,6 +19642,12 @@ export const markdownArticles = freeze([
             "input": "12° 30' 30\" S, 34° 30' 0\" E",
             "output": "−12.508333°，34.5°",
             "explanation": "30/60＋30/3600≈0.508333，纬度带 S 因而取负。"
+          },
+          {
+            "label": "紧凑的度分秒",
+            "input": "39°54′0.000″N 116°24′0.000″E",
+            "output": "39.9°，116.4°",
+            "explanation": "54 分为 0.9 度，24 分为 0.4 度。两个方向字母分别标明北纬和东经。"
           },
           {
             "label": "UTM 中央经线",
@@ -20288,6 +20307,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "DateTime Delta：按 UTC 解析并依次加减 days、hours、minutes、seconds"
+      },
+      {
+        "id": "delta",
+        "title": "UTC 日期加减中的小数天数",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/date-time.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "dateTime 的 UTC 毫秒换算与输出"
       }
     ],
     "sections": [
@@ -20302,13 +20330,14 @@ export const markdownArticles = freeze([
         ]
       },
       {
-        "title": "按顺序施加量",
+        "title": "把各单位换成同一段时长",
         "paragraphs": [
-          "在当前处理里，日期按 UTC 解析，依次调整日、小时、分和秒，最后按输入格式输出。以整秒输入为例，1 小时是 3600 秒，1 分是 60 秒；在该 UTC 日历运算中，跨天后用公历月份确定年月日。"
+          "工具按 UTC 解析日期，按一天 24 小时、一小时 60 分钟、一分钟 60 秒换算各项，合计后取到毫秒，再从起始时刻加上或减去这段时间。结果沿用输入格式。比如 0.29 天是 25 056 秒，从午夜算起得到 06:57:36。"
         ],
         "sourceIds": [
           "moment",
-          "engine"
+          "engine",
+          "delta"
         ]
       },
       {
@@ -20328,9 +20357,16 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "rfc",
-          "engine"
+          "engine",
+          "delta"
         ],
         "examples": [
+          {
+            "label": "半天与十二小时",
+            "input": "2025-12-01 05:30:00，加 0.5 天",
+            "output": "2025-12-01 17:30:00",
+            "explanation": "按 UTC 一天 24 小时计算，0.5 天对应 12 小时，0.25 天对应 6 小时。"
+          },
           {
             "label": "闰年二月底的进位",
             "input": "2024-02-28 23:59:59，加 1 秒",
@@ -20403,7 +20439,7 @@ export const markdownArticles = freeze([
         "id": "coords",
         "title": "球面距离和方位计算",
         "publisher": "迷雾工具箱",
-        "url": "/round2/coordinates-engine.js",
+        "url": "/round2/coordinate-values.js",
         "language": "zh-CN",
         "kind": "implementation",
         "locator": "distanceBearing"
@@ -20423,7 +20459,8 @@ export const markdownArticles = freeze([
       {
         "title": "由经纬差求圆心角",
         "paragraphs": [
-          "纬度记作 φ，经度记作 λ，先把角度换为弧度。计算 h＝sin²(Δφ/2)＋cosφ₁ cosφ₂ sin²(Δλ/2)。圆心角为 2 atan2(√h, √(1−h))，乘半径得到弧长。"
+          "纬度记作 φ，经度记作 λ，先把角度换为弧度。计算 h＝sin²(Δφ/2)＋cosφ₁ cosφ₂ sin²(Δλ/2)。圆心角为 2 atan2(√h, √(1−h))，乘半径得到弧长。",
+          "两点接近对跖位置时，h 会非常接近 1。为保留这时的微小差别，计算中取从球心指向两点的单位向量，以它们的点积求夹角余弦，再取终点向量在起点正东、正北方向的分量，求两分量的平方和开方得到夹角正弦。对正弦和余弦取 atan2，可直接得到同一圆心角。"
         ],
         "sourceIds": [
           "geo",
@@ -20487,7 +20524,7 @@ export const markdownArticles = freeze([
           {
             "label": "赤道上的对跖点",
             "input": "起点 (0°, 0°)，终点 (0°, 180°)",
-            "output": "约 20015.114442 km，方向留空",
+            "output": "约 20015.114442 km，初始、终到和反向出发方位均显示“方向不唯一”",
             "explanation": "弧长为 π×6371.0088 km。任一通过两点的大圆均有可等长到达的半圆。"
           }
         ]
@@ -20510,7 +20547,7 @@ export const markdownArticles = freeze([
     ],
     "title": "球面距离",
     "topicGroup": "coordinates-time",
-    "summary": "以半正矢公式求经纬度两端的大圆短弧，说明弧度、地球半径和近似范围。",
+    "summary": "从经纬度求大圆短弧，理解半正矢公式、球心夹角与地球半径。",
     "aliases": [
       "Haversine distance",
       "大圆距离",
@@ -20537,12 +20574,30 @@ export const markdownArticles = freeze([
       },
       {
         "id": "engine",
-        "title": "HaversineDistance 运行源码",
+        "title": "CyberChef 球面距离原始实现",
         "publisher": "GCHQ",
         "url": "/vendor/knowledge/cyberchef/src/core/operations/HaversineDistance.mjs",
         "language": "en",
         "kind": "implementation",
         "locator": "run、纬经差、6371000 米球体半径"
+      },
+      {
+        "id": "arc",
+        "title": "球心夹角与距离",
+        "publisher": "迷雾工具箱",
+        "url": "/round2/coordinate-values.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "distanceBearing 的东向分量、北向分量与点积"
+      },
+      {
+        "id": "metres",
+        "title": "球面距离的输入与半径",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/coordinate-format.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "haversine 的坐标顺序与米制半径"
       }
     ],
     "sections": [
@@ -20559,11 +20614,14 @@ export const markdownArticles = freeze([
       {
         "title": "半正矢与角度",
         "paragraphs": [
-          "纬度记为 φ，经度记为 λ，先把度数乘 π/180 换成弧度。设 a=sin²(Δφ/2)＋cosφ₁ cosφ₂ sin²(Δλ/2)，夹角为 2atan2(√a,√(1−a))。本项距离以 6 371 000 米为球半径，用它乘夹角。"
+          "纬度记为 φ，经度记为 λ，先把度数乘 π/180 换成弧度。设 a=sin²(Δφ/2)＋cosφ₁ cosφ₂ sin²(Δλ/2)，夹角为 2atan2(√a,√(1−a))。本项距离以 6 371 000 米为球半径，用它乘夹角。",
+          "当两点接近球面正对的位置时，a 非常接近 1，计算 1−a 容易丢失有效数字。另一个等价方法从球心向两点各作一条单位向量，用点积求夹角的余弦，用第二条向量在起点正东、正北方向的分量求出正弦。若这两个分量分别为 E 和 N，点积为 D，则夹角为 atan2(√(E²＋N²), D)。球面距离的单项工具和处理链都按这个夹角计算，结果以米表示。"
         ],
         "sourceIds": [
           "math",
-          "engine"
+          "engine",
+          "arc",
+          "metres"
         ]
       },
       {
@@ -20573,17 +20631,20 @@ export const markdownArticles = freeze([
         ],
         "sourceIds": [
           "usgs",
-          "engine"
+          "engine",
+          "metres"
         ]
       },
       {
-        "title": "三组角距",
+        "title": "四组角距",
         "paragraphs": [
           "以下四个数按纬度一、经度一、纬度二、经度二排列，距离按米给出。"
         ],
         "sourceIds": [
           "math",
-          "engine"
+          "engine",
+          "arc",
+          "metres"
         ],
         "examples": [
           {
@@ -20603,6 +20664,12 @@ export const markdownArticles = freeze([
             "input": "0,0,90,0",
             "output": "约 10007543.398 米",
             "explanation": "同一条经线上差 90°，距离为半径乘 π/2。"
+          },
+          {
+            "label": "球面正对的两点",
+            "input": "8,0,-8,180",
+            "output": "约 20015086.796 米",
+            "explanation": "两点纬度相反，经度相差 180°。球心夹角是 π，弧长等于半圆的长度。"
           }
         ]
       },
@@ -21094,6 +21161,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "Parse DateTime；format、isDST、isLeapYear、dayOfYear、week 和 quarter"
+      },
+      {
+        "id": "local",
+        "title": "日期及时区有效性",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/date-time.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "dateTime 的日历检查与当地时刻比较"
       }
     ],
     "sections": [
@@ -21137,7 +21213,8 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "tz",
           "rfc",
-          "engine"
+          "engine",
+          "local"
         ],
         "examples": [
           {
@@ -21155,7 +21232,7 @@ export const markdownArticles = freeze([
           {
             "label": "非闰年的 2 月 29 日",
             "input": "2023-02-29 12:34:56，UTC",
-            "output": "提示日期格式无效",
+            "output": "提示日期或时间无效",
             "explanation": "2023 不能被 4 整除，2 月没有第 29 日。"
           }
         ]
@@ -21168,7 +21245,8 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "rfc",
           "tz",
-          "moment"
+          "moment",
+          "local"
         ]
       }
     ],
@@ -21239,6 +21317,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "Translate DateTime Format：读取输入格式与时区，选择输出格式与时区"
+      },
+      {
+        "id": "local",
+        "title": "地区时区与当地时刻的有效性",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/date-time.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "dateTime 与 absoluteTime"
       }
     ],
     "sections": [
@@ -21266,12 +21353,14 @@ export const markdownArticles = freeze([
       {
         "title": "区域和数值偏移",
         "paragraphs": [
-          "UTC 偏移用当地时间与 UTC 的差来表示。固定的 +08:00 是一个偏移值。America/New_York 则表示一套可随时间改变的地区规则，应按该时刻实际适用的偏移换算。"
+          "UTC 偏移用当地时间与 UTC 的差来表示。固定的 +08:00 是一个偏移值。America/New_York 则表示一套可随时间改变的地区规则，应按该时刻实际适用的偏移换算。",
+          "2025 年 3 月 9 日，纽约当地时钟从 01:59:59 跳到 03:00:00，这两个时刻分别对应 UTC 的 06:59:59 和 07:00:00。因此，当天当地的 02:10:00 没有对应时刻。输入中若明确给出 −05:00，则 02:10:00−05:00 表示 UTC 的 07:10:00，此时纽约的时钟已是 03:10:00。"
         ],
         "sourceIds": [
           "rfc",
           "tz",
-          "iana"
+          "iana",
+          "local"
         ]
       },
       {
@@ -21493,6 +21582,15 @@ export const markdownArticles = freeze([
         "language": "en",
         "kind": "implementation",
         "locator": "To UNIX Timestamp、From UNIX Timestamp 与单位分支"
+      },
+      {
+        "id": "precision",
+        "title": "时间戳精度与小数秒",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/date-time.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "toUnix、displayTicks 与 fromUnix 的整数计数、显示区间与单位"
       }
     ],
     "sections": [
@@ -21509,11 +21607,14 @@ export const markdownArticles = freeze([
       {
         "title": "单位的差别",
         "paragraphs": [
-          "秒、毫秒、微秒、纳秒分别用每秒 1、1000、10⁶、10⁹ 个单位计数。解析一个数字前，需要根据来源字段知道单位。固定的显示位数不能保证采集精度，当前解码路径将微秒和纳秒换算为毫秒再显示。"
+          "秒、毫秒、微秒、纳秒分别用每秒 1、1000、10⁶、10⁹ 个单位计数。解析一个数字前，需要根据来源字段知道单位。固定的显示位数不能保证采集精度，当前解码路径将微秒和纳秒换算为毫秒再显示。",
+          "从带小数秒的 ISO 日期编码时，微秒对应小数点后六位，纳秒对应九位。整秒计数和小数部分可分别用整数表示，再按相同单位相加。解码时，逗号或空格分组的数字可能与多项输入混淆，因此时间戳使用连续数字，也可使用科学记数法。",
+          "显示精度低于输入精度时，取该时刻所在区间的起点。例如 −0.0001 毫秒处在纪元之前的最后一毫秒内，按毫秒显示为 1969-12-31 23:59:59.999 UTC。"
         ],
         "sourceIds": [
           "unix",
-          "engine"
+          "engine",
+          "precision"
         ]
       },
       {
@@ -21534,7 +21635,8 @@ export const markdownArticles = freeze([
         "sourceIds": [
           "unix",
           "rfc",
-          "engine"
+          "engine",
+          "precision"
         ],
         "examples": [
           {
@@ -21542,6 +21644,12 @@ export const markdownArticles = freeze([
             "input": "1969-12-31T23:59:59Z，按秒编码",
             "output": "−1",
             "explanation": "这个时刻比 1970 年的 UTC 纪元早整一秒。"
+          },
+          {
+            "label": "纪元前一微秒",
+            "input": "1969-12-31T23:59:59.999999Z，按微秒编码",
+            "output": "−1",
+            "explanation": "这一秒开始时的计数为 −1000000 微秒，再加 999999 微秒，距离纪元还差 1 微秒。"
           },
           {
             "label": "带偏移的纪元后一秒",
@@ -28352,7 +28460,7 @@ export const markdownArticles = freeze([
     ],
     "title": "文件版本比较",
     "topicGroup": "files",
-    "summary": "按相对路径配对文件组，以完整内容识别改动并核对改名候选。",
+    "summary": "逐字节比较两份文件，或按相对路径配对文件组，识别改动并核对改名候选。",
     "aliases": [
       "文件夹比较",
       "改名检测"
@@ -28390,7 +28498,7 @@ export const markdownArticles = freeze([
       {
         "title": "介绍",
         "paragraphs": [
-          "比较两份文件集可发现相同、修改、删除和新增。文件版本比较首先按相对路径配对，再核对完整字节；文件名不相同而内容相同的情况作为独立候选处理。"
+          "单独比较两份文件时，文件名不同也能逐字节核对内容。比较两组文件时，先按相对路径配对，再核对完整字节，区分相同、修改、删除和新增。路径不同而内容相同的文件可作为改名候选。"
         ],
         "sourceIds": [
           "core",
@@ -28400,7 +28508,7 @@ export const markdownArticles = freeze([
       {
         "title": "路径配对与偏移",
         "paragraphs": [
-          "根目录名可以不同，内部的路径层级应保留。对同一相对路径的内容，以从零开始的相同偏移逐个检查，长度多出的字节也计作差异。"
+          "按路径配对时，根目录名可以不同，内部的路径层级应保留。直接配成一对的两个文件或两组中路径相同的两个文件，都从偏移 0 开始逐字节比较。长度多出的字节也计作差异。"
         ],
         "sourceIds": [
           "core"
@@ -30385,13 +30493,31 @@ export const markdownArticles = freeze([
         "locator": "XZ 容器标识与独立块结构"
       },
       {
+        "id": "alone",
+        "title": "The .lzma File Format",
+        "publisher": "XZ Utils",
+        "url": "https://github.com/tukaani-project/xz/blob/master/doc/lzma-file-format.txt",
+        "language": "en",
+        "kind": "author-spec",
+        "locator": "Uncompressed Size、End of Payload Marker 与旧版解码器兼容性"
+      },
+      {
         "id": "engine",
         "title": "CyberChef 11.5.0 压缩模块",
         "publisher": "GCHQ",
         "url": "/vendor/cyberchef/modules/Compression.js",
         "language": "en",
         "kind": "implementation",
-        "locator": "LZMA Compress / Decompress：模式、压缩输出和字节回读"
+        "locator": "LZMA Compress 的模式、字典和压缩数据流"
+      },
+      {
+        "id": "bytes",
+        "title": "LZMA-Alone 字节读写",
+        "publisher": "迷雾工具箱",
+        "url": "/chef-tools/lzma-bytes.js",
+        "language": "zh-CN",
+        "kind": "implementation",
+        "locator": "withEndMarker、lzmaBytes"
       }
     ],
     "sections": [
@@ -30408,69 +30534,73 @@ export const markdownArticles = freeze([
       {
         "title": "头部与字典配置",
         "paragraphs": [
-          "固定实现产生 LZMA-Alone 形态。在 13 字节头中，第一个字节是模型属性，随后四字节记录字典大小，接着八字节记录原始长度，均按该格式规定解释整数。数据体才是实际的 LZMA 流。"
+          "LZMA-Alone 的头部占 13 字节。第一个字节是模型属性，随后四字节记录字典大小，接着八字节记录未压缩长度。两个整数采用小端顺序。长度字段的八个字节全为 FF 时表示长度未知，解码器读到结束标记时停止。头部之后是实际的 LZMA 数据流。"
         ],
         "sourceIds": [
           "sdk",
-          "engine"
+          "alone",
+          "bytes"
         ]
       },
       {
         "title": "模式与兼容性",
         "paragraphs": [
-          "压缩模式影响诸如字典大小等编码策略，不改变正确回读的内容。Alone 外层可声明已知长度或未知长度，解码器对已知长度及终止标记一起出现的处理可能不同。不要只靠扩展名将它当成 XZ。"
+          "压缩模式影响字典大小等编码策略。LZMA-Alone 可同时给出已知长度和结束标记，部分解码器会拒绝这种组合。本站保留压缩数据和结束标记，把长度字段置为未知。解压时兼容带明确长度的旧文件和长度未知的文件。"
         ],
         "sourceIds": [
           "sdk",
           "xz",
-          "engine"
+          "alone",
+          "engine",
+          "bytes"
         ]
       },
       {
         "title": "小字节样本",
         "paragraphs": [
-          "以下是固定引擎实际写出的头部，以及同引擎的回读。外部兼容性需独立检查。"
+          "以下样本按模型属性、字典大小和未压缩长度分组列出头部。"
         ],
         "sourceIds": [
           "sdk",
-          "engine"
+          "engine",
+          "bytes"
         ],
         "examples": [
           {
             "label": "五字节正文",
             "input": "HELLO，模式 1",
-            "output": "头部 5D 00000100 0500000000000000；总长 28 字节",
-            "explanation": "以小端读出字典 65536 字节和原长 5，回读为 HELLO。"
+            "output": "头部 5D 00000100 FFFFFFFFFFFFFFFF，总长 28 字节",
+            "explanation": "字典大小为 65536 字节，解压得到 5 字节的 HELLO。"
           },
           {
             "label": "调高模式",
             "input": "HELLO 重复五次，模式 9",
-            "output": "头部 5D 00000002 1900000000000000；总长 30 字节",
-            "explanation": "小端字典字段为 0x02000000，原始长度为 25 字节。"
+            "output": "头部 5D 00000002 FFFFFFFFFFFFFFFF，总长 30 字节",
+            "explanation": "小端字典字段为 0x02000000，解压得到 25 字节。"
           },
           {
             "label": "保留不可打印样本",
             "input": "00 01 FF 00，模式 1",
-            "output": "27 字节的输出；固定解码器还原 00 01 FF 00",
-            "explanation": "头的原长字段为 04 00 00 00 00 00 00 00，文本外观不影响压缩。"
+            "output": "压缩后为 27 字节，解压得到 00 01 FF 00",
+            "explanation": "零字节和 FF 都属于原始内容。比较二进制文件时需检查解压后的完整字节序列。"
           }
         ]
       },
       {
         "title": "使用外部解码器核对",
         "paragraphs": [
-          "实测上述固定引擎输出在另一个遵循 liblzma 的示例环境中，以原样 Alone 解码会报损坏；在诊断中将大小字段标为未知后可复原相同正文。跨实现交换应验证完整文件，不能以本站能回读为通用兼容结论。"
+          "外部解码器应选择 LZMA-Alone 格式。用 liblzma 直接解压上述三份导出文件，依次得到 5、25 和 4 字节。压缩结果的总长度包含头部，不能从文件总长直接推算正文的字节数。"
         ],
         "sourceIds": [
           "sdk",
-          "xz",
-          "engine"
+          "alone",
+          "bytes"
         ]
       }
     ],
     "misconceptions": [
       "LZMA 是算法，XZ 是专门的封装格式。",
-      "头部的原始大小是未压缩的字节数。",
+      "长度字段全为 FF 表示长度未知，空文件解压后的字节数才是零。",
       "不同压缩模式的流可还原为同一份数据。"
     ]
   },
@@ -38740,8 +38870,8 @@ export const markdownArticles = freeze([
           {
             "label": "同一 é 的两个长度",
             "input": "把 JSON 字符串 \"é\" 转成序列化文字，并与 UTF-8 原生 PHP 格式比较",
-            "output": "当前转换结果 s:1:\"é\";；按 UTF-8 字节的 PHP 格式长度应为 2",
-            "explanation": "é 的 UTF-8 字节是 C3 A9。此入口也可能拒绝直接反查带 s:2 的对应文字。"
+            "output": "s:2:\"é\";",
+            "explanation": "é 的 UTF-8 字节是 C3 A9，因此长度写 2。旧版工具箱按 JavaScript 字符串长度写出 s:1:\"é\";。本站读取旧数据时兼容这种写法，再次导出时使用 UTF-8 字节数。"
           }
         ]
       },
@@ -57613,7 +57743,7 @@ export const markdownArticles = freeze([
       {
         "title": "八进制与合法范围",
         "paragraphs": [
-          "把同一个整数改写为八进制时，每个数字表示三个位，四个字节的分隔位置不必对应八进制各位。判断地址有效时仍应检查四段值及总位宽。当前转换有宽松输入路径，例如 256.1.2.3 会产出超过八位的十六进制数，该结果没有成为合法 IPv4。"
+          "把同一个整数改写为八进制时，每个数字表示三个位，四个字节的分隔位置不必对应八进制各位。点分十进制的四段都应在 0 至 255 之间。例如 256.1.2.3 的第一段超出范围，不能表示有效的 IPv4 地址。把整个地址写成整数时，最大值是 4294967295。"
         ],
         "sourceIds": [
           "ipv4",

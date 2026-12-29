@@ -185,7 +185,7 @@ export function mountCharacterTables(main) {
     );
     if (!visible.length)
       grid.append(EmptyState({ text: '当前分组没有匹配字符。可修改查询或选择“全部收录字符”。' }));
-    updateStatus(summary, rows.length + ' 项' + (query.value.trim() ? '匹配' : '字符'));
+    updateStatus(summary, rows.length + ' 项' + (query.value ? '匹配' : '字符'));
     pageLabel.textContent = rows.length
       ? page + 1 + ' / ' + Math.ceil(rows.length / pageSize)
       : '0 / 0';

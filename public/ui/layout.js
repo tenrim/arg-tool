@@ -1,4 +1,4 @@
-import { create, children } from './core.js';
+import { create, children, onDisconnect } from './core.js';
 import { Link } from './controls.js';
 import { Button, IconButton } from './controls.js';
 import { Icon } from './icons.js';
@@ -34,6 +34,40 @@ export function ToolHeader(options = {}) {
 }
 export const Toolbar = (options) => create('toolbar', options?.tag || 'div', options);
 const floatingActionHosts = new WeakMap();
+function keepFocusVisible(host) {
+  const doc = host.ownerDocument,
+    root = doc.documentElement,
+    view = doc.defaultView;
+  let frame;
+  const measure = () => {
+    const clearance = Math.ceil(view.innerHeight - host.getBoundingClientRect().top);
+    root.style.setProperty('--ui-floating-clearance', Math.max(0, clearance) + 'px');
+  };
+  const observer = new ResizeObserver(measure);
+  observer.observe(host);
+  const onKey = (event) => {
+    if (event.key !== 'Tab' || event.defaultPrevented) return;
+    view.cancelAnimationFrame(frame);
+    frame = view.requestAnimationFrame(() => {
+      const target = doc.activeElement;
+      if (!target?.closest('main') || target.closest('dialog') || !target.matches(':focus-visible'))
+        return;
+      const rect = target.getBoundingClientRect(),
+        bar = host.getBoundingClientRect();
+      if (!bar.height || rect.left >= bar.right || rect.right <= bar.left) return;
+      const top = doc.querySelector('.chronicle-header')?.getBoundingClientRect().bottom || 0;
+      const overlap = Math.min(rect.bottom - bar.top + 8, rect.top - top - 8);
+      if (overlap > 0) view.scrollBy({ top: Math.ceil(overlap), behavior: 'instant' });
+    });
+  };
+  doc.addEventListener('keydown', onKey);
+  onDisconnect(host, () => {
+    observer.disconnect();
+    view.cancelAnimationFrame(frame);
+    doc.removeEventListener('keydown', onKey);
+    root.style.removeProperty('--ui-floating-clearance');
+  });
+}
 // Global shortcuts share one fixed stack so independently mounted features
 // cannot cover each other's controls. Keep the original live button nodes.
 export function mountFloatingAction(button, { primary = false } = {}) {
@@ -45,6 +79,7 @@ export function mountFloatingAction(button, { primary = false } = {}) {
     });
     doc.body.append(host);
     floatingActionHosts.set(doc, host);
+    keepFocusVisible(host);
   }
   button.dataset.floatingPriority = primary ? 'primary' : 'secondary';
   if (primary) host.append(button);

@@ -1,31 +1,47 @@
 import { BARCODE_NAMES } from './barcode-catalog.js';
 // Pure discovery metadata. Engine inventories remain in their pinned packages.
+// The picker and discovery share the same values and order. A codec is not a
+// separate workspace, but a link must select both original controls together.
+const byteCodecs = [
+  ['base91', 'Base91'],
+  ['base100', 'Base100'],
+  ['base65536', 'Base65536'],
+  ['crockford32', 'Crockford'],
+  ['zbase32', 'z-base-32'],
+  ['uuencode', 'UUencode'],
+  ['xxencode', 'XXencode'],
+  ['bubblebabble', 'Bubble Babble'],
+  ['unary7', 'Chuck Norris', 'Chuck Norris（7 位 ASCII）'],
+  ['unary', '一元编码', '一元编码（8 位字节）'],
+  ['aaencode', 'AAencode'],
+  ['jjencode', 'JJencode'],
+  ['excess3', 'Excess-3'],
+  ['gray', 'Gray'],
+  ['hamming74', 'Hamming'],
+  ['manchester', 'Manchester'],
+  ['differential-manchester', '差分 Manchester'],
+];
+export const BYTE_CODEC_OPTIONS = byteCodecs.map(([id, , label = id]) => [id, label]);
+const byteDirections = byteCodecs.flatMap(([codec, title]) =>
+  ['encode', 'decode'].map((verb) => ({
+    id: codec + '-' + verb,
+    verb,
+    label: title + (verb === 'encode' ? ' 编码' : ' 解码'),
+    names: [...new Set([title, codec, ...(codec === 'excess3' ? ['余 3 码'] : [])])],
+    controls: [
+      { selector: '#byte-codecs-codec', value: codec, parameter: true },
+      { selector: '#byte-codecs-direction', value: verb },
+    ],
+  })),
+);
 export const COMPLETION_TASKS = Object.freeze(
   [
     [
       'byte-codecs',
       '扩展字节编码',
       'encoding',
-      [
-        'Base91',
-        'Base100',
-        'Base65536',
-        'UUencode',
-        'XXencode',
-        'Bubble Babble',
-        'Manchester',
-        '差分 Manchester',
-        'AAencode',
-        'JJencode',
-        'Crockford',
-        'z-base-32',
-        'Chuck Norris',
-        '一元编码',
-        'Excess-3',
-        '余 3 码',
-        'Gray',
-        'Hamming',
-      ],
+      [...byteCodecs.map(([, title]) => title), '余 3 码'],
+      { directions: byteDirections, preserveSelection: true },
     ],
     [
       'integer-codecs',
@@ -77,5 +93,7 @@ export const COMPLETION_TASKS = Object.freeze(
     ],
     ['virtual-keyboard', '多语言键盘', 'text-language', ['simple-keyboard', '多语言输入']],
     ['origami', '折纸模拟', 'simulation', ['OrigamiSimulator', 'FOLD', '曲线折纸']],
-  ].map(([id, title, group, aliases]) => Object.freeze({ id, panel: id, title, group, aliases })),
+  ].map(([id, title, group, aliases, options]) =>
+    Object.freeze({ id, panel: id, title, group, aliases, ...options }),
+  ),
 );

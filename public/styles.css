@@ -1766,18 +1766,25 @@ noscript p {
 }
 .steg-bit-table {
   display: grid;
+  container-type: inline-size;
   gap: 10px;
   margin: 14px 0 20px;
 }
 .steg-bit-row {
   display: grid;
-  grid-template-columns: 48px repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
   align-items: center;
   font: 0.75rem var(--mono);
 }
 .steg-bit-row > span {
+  grid-column: 1 / -1;
   color: var(--muted);
+}
+@container (min-width: 480px) {
+  .steg-bit-row {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 .steg-bit-row label {
   display: flex !important;
@@ -1866,10 +1873,6 @@ noscript p {
   .image-engine-tabs button {
     padding: 12px 10px;
     font-size: 0.8125rem;
-  }
-  .steg-bit-row {
-    grid-template-columns: 42px repeat(8, minmax(0, 1fr));
-    gap: 3px;
   }
   .image-plane-gallery {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -24,6 +24,17 @@ const datasets = Object.fromEntries(
   ),
 );
 const field = (row, name) => row.fields.find((item) => item.label === name)?.value;
+test('dotted suffixes use the same lookup key as raw PSL names and local hostname analysis', () => {
+  const records = datasets.domains.records;
+  for (const suffix of ['中国', 'cn', 'com', 'co.uk', 'github.io', 'xn--fiqs8s']) {
+    const result = searchITRecords(records, '.' + suffix);
+    assert.deepEqual(result, searchITRecords(records, suffix));
+    assert.equal(result.records[0].asciiRule, normalizeDomainInput('.' + suffix).hostname);
+  }
+  assert.equal(normalizeDomainInput('。中国').hostname, 'xn--fiqs8s');
+  assert.throws(() => normalizeDomainInput('https://.cn/a'));
+  assert.throws(() => normalizeDomainInput('..cn'));
+});
 
 test('IT fixed registries retain complete versioned records and distinguish related concepts', () => {
   assert.deepEqual(datasets.ports.meta.groups, { 服务端口: 14536, IP协议号: 152 });

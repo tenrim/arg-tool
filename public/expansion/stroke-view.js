@@ -13,6 +13,7 @@ export function mountStrokes(host) {
   const id = 'stroke-endpoints',
     view = ConversionWorkbench({
       id,
+      inputLimit: { codeUnits: 16384 },
       inputLabel: '笔画端点坐标（JSON，每个笔画依次起点、终点）',
       resultLabel: '汉字与匹配距离',
     }),
@@ -29,7 +30,6 @@ export function mountStrokes(host) {
     undo = Button({ text: '撤销端点' }),
     clear = Button({ text: '清空端点' }),
     count = Box({ tag: 'span', attrs: { role: 'status' }, text: '0 笔' });
-  view.input.maxLength = 16384;
   view.run.textContent = '匹配汉字';
   view.use.hidden = true;
   view.root.prepend(Box({ children: [canvas, Toolbar({ children: [undo, clear, count] })] }));

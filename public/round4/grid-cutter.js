@@ -45,13 +45,26 @@ export function gridCutter(adopt) {
         throw Error('PNG 预览方向与原始像素尺寸不一致，请先确认图片方向。');
       if (r > image.height || c > image.width || image.width * image.height > 8000000)
         throw Error('网格不能超过原图尺寸；原图最多 800 万像素。');
-      const scale = Math.min(1, 900 / image.width, 700 / image.height),
+      // Give small source tiles room for labels without changing cut coordinates.
+      const minWidth = Math.floor(image.width / c),
+        minHeight = Math.floor(image.height / r),
+        scale = Math.min(
+          Math.max(1, 80 / minWidth, 40 / minHeight),
+          900 / image.width,
+          700 / image.height,
+        ),
         preview = canvas(
           Math.max(1, Math.round(image.width * scale)),
           Math.max(1, Math.round(image.height * scale)),
         ),
-        g = preview.getContext('2d');
+        g = preview.getContext('2d'),
+        sx = preview.width / image.width,
+        sy = preview.height / image.height;
+      g.imageSmoothingEnabled = scale <= 1;
       g.drawImage(image, 0, 0, preview.width, preview.height);
+      g.font = '12px sans-serif';
+      const labelWidth = Math.ceil(g.measureText('R00-C00').width) + 6,
+        labelsFit = minWidth * sx >= labelWidth + 2 && minHeight * sy >= 32;
       for (let y = 0; y < r; y++)
         for (let x = 0; x < c; x++) {
           ctx.check();
@@ -68,16 +81,25 @@ export function gridCutter(adopt) {
           const name = 'R' + String(y + 1).padStart(2, '0') + '-C' + String(x + 1).padStart(2, '0');
           tiles.push(new File([data], name + '.png', { type: 'image/png' }));
           g.strokeStyle = '#ff9900';
-          g.strokeRect(left * scale, top * scale, w * scale, h * scale);
-          g.fillStyle = '#111';
-          g.fillRect(left * scale, top * scale, 61, 16);
-          g.fillStyle = '#fff';
-          g.fillText(name, left * scale + 2, top * scale + 12);
+          g.strokeRect(left * sx, top * sy, w * sx, h * sy);
+          if (labelsFit) {
+            g.fillStyle = '#111';
+            g.fillRect(left * sx + 1, top * sy + 1, labelWidth, 16);
+            g.fillStyle = '#fff';
+            g.fillText(name, left * sx + 4, top * sy + 13);
+          }
         }
       const zip = await archive(tiles.map((f) => [f.name, f]));
       ctx.check();
+      ctx.out.append(preview);
+      if (!labelsFit)
+        ctx.out.append(
+          node(
+            'p',
+            '碎片编号（逐行从左到右） ' + tiles.map((tile) => tile.name.slice(0, -4)).join(' '),
+          ),
+        );
       ctx.out.append(
-        preview,
         node(
           'p',
           '已切分 ' +

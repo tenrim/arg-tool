@@ -85,12 +85,15 @@ export class CyberChefClient {
           if (
             !Array.isArray(files) ||
             files.length > 256 ||
-            files.reduce((n, f) => n + (f?.size || 0), 0) > 32 * 1024 * 1024
+            files.some((file) => !(file instanceof Blob)) ||
+            files.reduce((n, file) => n + file.size, 0) > MAX_BYTES
           ) {
             this.fail(new Error('结果超过 256 个文件或 32 MB，请缩小输入。'));
             return;
           }
-          if (this.pending.structured) {
+          // ChefWorker.js:152-161 transfers getDishAs(ArrayBuffer) by identity.
+          // A List<File> is cloneable, but is never a transferable ArrayBuffer.
+          if (this.pending.structured || data.dish.type === 8) {
             clearTimeout(this.timer);
             const pending = this.pending;
             this.pending = null;
@@ -102,7 +105,9 @@ export class CyberChefClient {
               data: { dish: data.dish, type: 'ArrayBuffer', id: 'raw' },
             });
           }
-        } else if (this.pending?.structured && data.dish?.type === 3) {
+        } else if (this.pending?.preserveHtml && data.dish?.type === 3) {
+          // DishHTML drops all tags when converting to ArrayBuffer. Single
+          // tasks and the full chain need the original output for download.
           clearTimeout(this.timer);
           const pending = this.pending;
           this.pending = null;
@@ -171,7 +176,17 @@ export class CyberChefClient {
       delete pending.plist;
     }
   }
-  async bake(input, recipeConfig, { structured = false, attemptHighlight = false } = {}) {
+  async bake(
+    input,
+    recipeConfig,
+    { structured = false, preserveHtml = structured, attemptHighlight = false } = {},
+  ) {
+    // Chef.mjs:50 and Utils.mjs:476–488 infer Latin-1 from the characters
+    // in a string. Feed text as the same UTF-8 bytes as an uploaded file.
+    // Keep a leading literal BOM on the string path for character operations
+    // (it already forces the upstream UTF-8 encoder for byte operations).
+    if (typeof input === 'string' && !input.startsWith('\uFEFF'))
+      input = new TextEncoder().encode(input).buffer;
     const size =
       typeof input === 'string' ? new TextEncoder().encode(input).length : input?.byteLength;
     if (!Number.isFinite(size) || size > MAX_BYTES)
@@ -181,7 +196,13 @@ export class CyberChefClient {
     if (this.pending) throw new Error('已有正在执行的处理链');
     this.onStatus('正在执行处理链…');
     return new Promise((resolve, reject) => {
-      this.pending = { resolve, reject, structured, recipeConfig: structuredClone(recipeConfig) };
+      this.pending = {
+        resolve,
+        reject,
+        structured,
+        preserveHtml,
+        recipeConfig: structuredClone(recipeConfig),
+      };
       this.timer = setTimeout(
         () => this.fail(new Error('运行超过两分钟，已停止。请缩小输入或简化处理链后重试。')),
         120000,

@@ -4,6 +4,8 @@ import { resolve, extname } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { chooseNativeTask } from './browser-navigation.mjs';
+import { png as fixture } from '../tests/fixtures/animation.mjs';
+import { pngSamples } from '../public/animation/core.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 function chunk(type, data) {
   const body = Buffer.concat([Buffer.from(type), data]),
@@ -151,6 +153,142 @@ try {
   await extractA();
   await upload(png, 'recovered.png');
   await extractA();
+  async function download(button) {
+    const [saved] = await Promise.all([page.waitForEvent('download'), button.click()]);
+    return readFile(await saved.path());
+  }
+  const wide = Buffer.from([...'01000001'].flatMap((b) => [54, +b, 32, 9, 40, 81, 255, 255]));
+  await upload(fixture({ width: 8, depth: 16, rows: [0, ...wide] }), '16bit.png');
+  await extractA();
+  assert.deepEqual(await download(page.getByRole('button', { name: '下载原始 RGBA' })), wide);
+  assert.equal(await page.locator('#lsb-simple-bit option').count(), 16);
+  await task('image-planes');
+  await page.locator('#image-mode').selectOption('rgb');
+  const downloadView = page.locator('#image-download');
+  const combined = await download(downloadView);
+  await task('image-steg');
+  assert.equal(await page.locator('#image-mode').inputValue(), 'r');
+  const switched = await download(downloadView);
+  assert.notDeepEqual(switched, combined);
+  assert.deepEqual(
+    [...pngSamples(switched).raw],
+    [...'01000001'].flatMap((b) => (b === '0' ? [255, 255, 255, 255] : [0, 0, 0, 255])),
+  );
+  await page.locator('#image-view').click();
+  assert.deepEqual(await download(downloadView), switched);
+  await page.locator('#image-bit').fill('15');
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('第 15 位'),
+  );
+  await page.locator('#image-mode').selectOption('invert');
+  assert.deepEqual(
+    [...pngSamples(await download(downloadView)).raw],
+    Array.from({ length: 8 }, () => [201, 223, 215, 255]).flat(),
+    'A 16-bit plane selection must not be forwarded into the RGBA8 adjustment',
+  );
+  await page.locator('#image-mode').selectOption('r');
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('第 15 位'),
+  );
+  await page.locator('#lsb-simple-bit').selectOption('15');
+  await upload(png, '8bit.png');
+  assert.equal(await page.locator('#image-bit').inputValue(), '0');
+  assert.equal(await page.locator('#lsb-simple-bit option').count(), 8);
+  assert.equal(await page.locator('#lsb-simple-bit').inputValue(), '0');
+  await extractA();
+  const chunkText = Buffer.from('Comment\0' + 'x'.repeat(4088) + 'END_SIG');
+  await upload(
+    Buffer.concat([signature, ihdr, idat, chunk('tEXt', chunkText), iend]),
+    'text-chunk.png',
+  );
+  await task('image-png');
+  await page.locator('#image-png').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('数据块读取完成'),
+  );
+  const report = JSON.parse((await download(page.locator('#image-save-text'))).toString('utf8'));
+  assert.equal(report.find((row) => row.type === 'tEXt').text, chunkText.toString('latin1'));
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable: true,
+      value: () => new Promise((resolve) => (window.finishImageCopy = resolve)),
+    });
+  });
+  await page.locator('#image-copy').click();
+  await upload(
+    fixture({ width: 8, rows: [0, ...pixels], frames: [{}, { rows: [0, ...Buffer.alloc(32)] }] }),
+    'transparent.apng',
+  );
+  await page.evaluate(() => {
+    delete navigator.clipboard.writeText;
+    window.finishImageCopy();
+    delete window.finishImageCopy;
+  });
+  assert.equal(await page.locator('#image-status').textContent(), '图片已载入');
+  assert.equal(await page.locator('#image-output').inputValue(), '');
+  await page.locator('#image-png').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('数据块读取完成'),
+  );
+  const animation = JSON.parse(await page.locator('#image-output').inputValue());
+  assert.ok(animation.some((row) => row.type === 'fdAT'));
+  await extractA();
+  await task('image-steg');
+  await page.evaluate(async () =>
+    (await import('./preferences.js')).setPreferences({ showAdvancedParameters: true }),
+  );
+  const extras = page.locator('#steg-extras');
+  const payload = Buffer.from('ARG_2026');
+  const uploadPayload = async (buffer) => {
+    const details = extras.locator('details').first();
+    if (!(await details.evaluate((n) => n.open))) await details.locator('summary').first().click();
+    await page
+      .locator('#steg-embed-file')
+      .setInputFiles({ name: 'payload.bin', mimeType: 'application/octet-stream', buffer });
+    await extras.getByRole('button', { name: '嵌入数据', exact: true }).click();
+  };
+  const saveView = page.locator('#image-download');
+  for (const order of ['Row', 'Column']) {
+    for (const alpha of [0, 127, 128, 255]) {
+      const row = [0, ...Array.from({ length: 8 }, () => [100, 30, 45, alpha]).flat()];
+      const original = fixture({ width: 8, height: 8, rows: Array(8).fill(row).flat() });
+      await upload(original, 'carrier-' + order + '-' + alpha + '.png');
+      await page.locator('#lsb-pixel-order').selectOption(order);
+      await uploadPayload(payload);
+      await page.waitForFunction(() =>
+        document.querySelector('#steg-extra-output').value.includes('完整载荷'),
+      );
+      const encoded = await download(saveView);
+      const { raw } = pngSamples(encoded);
+      for (let i = 0; i < 64; i++) {
+        const at = order === 'Row' ? i : (i % 8) * 8 + (i >> 3);
+        const bit = (payload[i >> 3] >> (7 - (i % 8))) & 1;
+        assert.deepEqual([...raw.slice(at * 4, at * 4 + 4)], [100 | bit, 30, 45, alpha]);
+      }
+      if (order === 'Column' && alpha === 127) {
+        await page.locator('#lsb-simple-bit').selectOption('2');
+        assert.equal(await page.locator('#steg-extra-output').inputValue(), '');
+        assert.match(await saveView.innerText(), /原图/);
+        assert.deepEqual(pngSamples(await download(saveView)).raw, pngSamples(original).raw);
+        await uploadPayload(Buffer.from('123456789'));
+        await page.waitForFunction(() =>
+          document.querySelector('#steg-extras').innerText.includes('超过'),
+        );
+        assert.equal(await page.locator('#steg-extra-output').inputValue(), '');
+        assert.deepEqual(pngSamples(await download(saveView)).raw, pngSamples(original).raw);
+        await page.locator('#lsb-simple-bit').selectOption('0');
+      }
+      await upload(encoded, 'embedded-' + order + '-' + alpha + '.png');
+      await page.locator('#lsb-run').click();
+      await page.waitForFunction(() =>
+        document.querySelector('#image-status').textContent.includes('提取完成'),
+      );
+      assert.deepEqual(await download(page.locator('#lsb-download')), payload);
+    }
+  }
+  console.log(
+    'PASS 4,103-byte PNG text and byte-exact transparent/partial/opaque row/column embedding, reset and retry',
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   console.log(

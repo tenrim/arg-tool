@@ -73,18 +73,33 @@ export function validateFold(value, { deriveFaces } = {}) {
     throw Error('折角列表无效。');
   return fold;
 }
-export function foldSnapshot(original, triangulated, positions) {
+export function foldSnapshot(original, triangulated, positions, { rest, scale }) {
   if (
     positions.length !== triangulated.vertices_coords.length * 3 ||
-    Array.from(positions).some((n) => !Number.isFinite(n))
+    rest.length !== positions.length ||
+    !Number.isFinite(scale) ||
+    scale <= 0
   )
     throw Error('模拟结果无效。');
+  // The solver centers and scales the triangulated vertices in Float32. Undo
+  // only each vertex's displacement so reset also preserves the source origin
+  // and precision, including split vertices and folds with an offset origin.
+  const vertices_coords = triangulated.vertices_coords.map((point, i) =>
+    point.map((value, axis) => {
+      const k = i * 3 + axis;
+      const coordinate = value + (positions[k] - rest[k]) / scale;
+      if (!Number.isFinite(coordinate)) throw Error('模拟结果无效。');
+      return coordinate;
+    }),
+  );
+  const frame = { ...structuredClone(original), ...structuredClone(triangulated) };
+  if (Array.isArray(frame.frame_attributes))
+    frame.frame_attributes = [
+      ...new Set(frame.frame_attributes.map((a) => (a === '2D' ? '3D' : a))),
+    ];
   return {
-    ...structuredClone(original),
-    ...structuredClone(triangulated),
-    vertices_coords: Array.from({ length: positions.length / 3 }, (_, i) =>
-      Array.from(positions.slice(i * 3, i * 3 + 3)),
-    ),
+    ...frame,
+    vertices_coords,
     frame_classes: ['foldedForm'],
     mist_original: structuredClone(original),
   };

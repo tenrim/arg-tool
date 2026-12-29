@@ -82,9 +82,11 @@ export function queryCurrencies(p, data, countries) {
     if (!groups.has(id)) groups.set(id, { record: r, members: [], countries: related });
     groups.get(id).members.push(r);
   }
+  const exact = ({ record }) =>
+    query && (fold(record.code) === query || record.numeric === query) ? 1 : 0;
   return page(
     [...groups]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a, x], [b, y]) => exact(y) - exact(x) || a.localeCompare(b))
       .map(([id, { record: r, members, countries: related }]) => ({
         id,
         title: `${r.code} · ${currencyName(r)}`,
@@ -96,15 +98,22 @@ export function queryCurrencies(p, data, countries) {
           ['数字代码', r.numeric || '未指定'],
           ['显示名称', currencyName(r)],
           ['中文名称／别名（CLDR）', currencyLabels(r.code).join('、') || 'CLDR 未收录，保留原文'],
-          ['英文名称（原文）', r.name],
+          ['英文名称（原文）', [...new Set(members.map((row) => row.name))].join('；')],
           ['状态', r.status === 'current' ? '现行（资料快照）' : '历史／已退出'],
           ['最小单位小数位', r.minorUnit === null ? '未指定／不适用' : r.minorUnit],
-          ['使用实体（资料原文）', [...new Set(members.map((r) => r.entity))].join('；')],
+          ...(r.status === 'historic'
+            ? members.map((row) => [
+                '原记录 ' + row.id,
+                row.name +
+                  ' ｜ 使用实体：' +
+                  row.entity +
+                  ' ｜ 退出时间：' +
+                  (row.withdrawal || '未指定'),
+              ])
+            : [
+                ['使用实体（资料原文）', [...new Set(members.map((row) => row.entity))].join('；')],
+              ]),
           ['相关国家／地区', related.map((c) => c.name).join('、')],
-          [
-            '退出时间（原记录）',
-            [...new Set(members.map((r) => r.withdrawal).filter(Boolean))].join('；'),
-          ],
         ]),
       })),
     p,
@@ -125,8 +134,15 @@ export function queryMarine(p, data) {
     ],
   });
   if (p.mode === 'sequence') {
+    const invalid = /[^A-Za-z0-9\s]/u.exec(input);
+    if (invalid)
+      throw Error(
+        '第 ' +
+          ([...input.slice(0, invalid.index)].length + 1) +
+          ' 个字符无效，旗语组合只接受英文字母和数字。',
+      );
     const sequence = input.replace(/\s/g, '').toUpperCase();
-    if (!/^[A-Z0-9]{1,128}$/.test(sequence))
+    if (sequence.length < 1 || sequence.length > 128)
       throw Error('旗语组合请输入 1–128 个英文字母或数字，可用空格分隔。');
     return {
       ...page(
@@ -160,15 +176,31 @@ export function queryMarine(p, data) {
 export function queryMarineBook(p, pages) {
   const input = String(p.query || '').trim();
   if (input.length > 10000) throw Error('查询内容过长。');
-  const words = input.toUpperCase().split(/\s+/).filter(Boolean);
-  const exact = /^[A-Z]{1,3}\s*\d{0,2}$/i.test(input)
-    ? new RegExp('(?:^|\\n)\\s*' + input.toUpperCase().replace(/\s+/g, '\\s*') + '(?:\\s|$)')
-    : null;
-  const records = pages.filter(
-    (r) =>
-      (!p.recordId || p.recordId === 'icos-' + r.page) &&
-      (exact ? exact.test(r.text) : words.every((w) => r.text.toUpperCase().includes(w))),
-  );
+  const term = input.toUpperCase();
+  const words = term.split(/\s+/).filter(Boolean);
+  // Short words also occur in the body. Prefer actual code rows but never
+  // discard pages with a standalone matching word. AE1 and AE 1 are one code.
+  const signal = /^([A-Z]{1,3})(?:\s*(\d{1,2}))?$/.exec(term);
+  const entry =
+    signal &&
+    new RegExp(
+      '^[ \\t]*' + signal[1] + (signal[2] ? '[ \\t]*' + signal[2] : '') + '(?=\\s|$)',
+      'm',
+    );
+  const word = signal && !signal[2] && new RegExp('\\b' + term + '\\b', 'i');
+  const records = [],
+    mentions = [];
+  for (const r of pages) {
+    if (p.recordId && p.recordId !== 'icos-' + r.page) continue;
+    if (entry) {
+      if (entry.test(r.text)) records.push(r);
+      else if (word && word.test(r.text)) mentions.push(r);
+    } else {
+      const text = r.text.toUpperCase();
+      if (words.every((w) => text.includes(w))) records.push(r);
+    }
+  }
+  records.push(...mentions);
   return page(
     records.map((r) => ({
       id: 'icos-' + r.page,
@@ -283,6 +315,13 @@ const deepNames = {
   NGC7293: '螺旋星云',
 };
 export const skyName = (r) => CHINESE_SKY[r.id]?.name || deepNames[r.id] || r.name;
+// OpenNGC ngc-FIELDS.txt:33 divides the single IAU constellation Serpens.
+// Keep the original catalogue IDs and the list of 88 IAU names intact.
+const serpens = {
+  Se1: ['巨蛇座（蛇头）', 'Serpens Caput'],
+  Se2: ['巨蛇座（蛇尾）', 'Serpens Cauda'],
+};
+const constellationName = (id) => serpens[id]?.[0] || CONSTELLATIONS[id] || '';
 export const identifier = (s) => {
   const m = /^(ngc|ic|m)[ :_-]*0*(\d+)$/i.exec(String(s).trim());
   return m ? m[1].toUpperCase() + ':' + Number(m[2]) : null;
@@ -297,6 +336,7 @@ export function filterSky(p, index) {
       throw Error('星等上限应为 -30 至 30；留空不限。');
   }
   const code = identifier(query);
+  const serpensQuery = ['ser', 'serpens', '巨蛇座'].includes(query);
   return index.filter(
     (r) =>
       (!p.recordId || r.id === p.recordId) &&
@@ -304,16 +344,19 @@ export function filterSky(p, index) {
       (mag === null || (r.mag !== null && r.mag <= mag)) &&
       (code
         ? [r.id, ...r.aliases].some((a) => identifier(a) === code)
-        : matches(query, [
-            r.id,
-            r.name,
-            skyName(r),
-            ...(CHINESE_SKY[r.id]?.names || []),
-            ...r.aliases,
-            SKY_TYPES[r.type],
-            r.constellation,
-            CONSTELLATIONS[r.constellation],
-          ])),
+        : serpensQuery
+          ? r.constellation === 'Ser' || Object.hasOwn(serpens, r.constellation)
+          : matches(query, [
+              r.id,
+              r.name,
+              skyName(r),
+              ...(CHINESE_SKY[r.id]?.names || []),
+              ...r.aliases,
+              SKY_TYPES[r.type],
+              r.constellation,
+              constellationName(r.constellation),
+              serpens[r.constellation]?.[1],
+            ])),
   );
 }
 export function skyRows(p, index, details = []) {
@@ -329,7 +372,7 @@ export function skyRows(p, index, details = []) {
         ['来源名称', r.name],
         ['其他标识', r.aliases.join('、')],
         ['类别', SKY_TYPES[r.type] || r.type],
-        ['星座', (CONSTELLATIONS[r.constellation] || '') + ' · ' + (r.constellation || '未收录')],
+        ['星座', constellationName(r.constellation) + ' · ' + (r.constellation || '未收录')],
         ['赤经 J2000（小时）', valid ? r.ra.toFixed(6) : '未提供'],
         ['赤纬 J2000（度）', valid ? r.dec.toFixed(6) : '未提供'],
         ['视星等（V）', r.mag === null ? '未提供' : r.mag],

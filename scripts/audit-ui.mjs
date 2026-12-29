@@ -7,6 +7,7 @@ import {
   javascriptViolations,
   cssViolations,
   catalogueViolations,
+  validateUIEntry,
   uiOwnership,
 } from './ui-policy.mjs';
 import { uiStyleSource, startupStylePath, startupStyleSource } from './ui-style-source.mjs';
@@ -50,10 +51,7 @@ await walk('public');
 violations.push(...catalogueViolations(toolGroups, guides, sitePages));
 assert.deepEqual(violations, [], '共享 UI 开发规则被违反；修复组件边界，不要增加页面豁免');
 const entry = await readFile('public/index.html', 'utf8');
-assert(
-  !/<(?:button|input|select|textarea|dialog|section)\b/i.test(entry),
-  'HTML 入口只保留加载声明，不维护第二套控件',
-);
+validateUIEntry(entry);
 const styles = [...entry.matchAll(/<link\b[^>]*href="([^"]+\.css)"/g)].map((match) => match[1]);
 assert.equal(styles.filter((path) => path === './ui/components.css').length, 1);
 assert.equal(styles.at(-1), './ui/components.css', '组件样式必须为最后的入口样式层');

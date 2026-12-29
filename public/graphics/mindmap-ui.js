@@ -15,6 +15,8 @@ import {
   setTextareaValue,
   disclosureController,
 } from '../ui/index.js';
+import { validDrawingLink, validateNodeLabels } from './model.js';
+import { textPrefix } from '../handoff/model.js';
 
 // A native Mind Elixir extension: editing, selection, history, menus and layout
 // remain owned by the actual instance. These shared controls live in its canvas.
@@ -143,11 +145,11 @@ export function mountMindmapControls(mind, host, { onText, onImage, onError }) {
     background = Input({ type: 'color', attrs: { 'aria-label': '节点背景颜色' } }),
     branch = Input({ type: 'color', attrs: { 'aria-label': '分支颜色' } });
   const tags = Input({
-      attrs: { 'aria-label': '节点标签', maxlength: 1600 },
+      attrs: { 'aria-label': '节点标签' },
       placeholder: '用逗号分隔',
     }),
     icons = Input({
-      attrs: { 'aria-label': '节点图标', maxlength: 1600 },
+      attrs: { 'aria-label': '节点图标' },
       placeholder: '例如：🔎, ✅',
     }),
     link = Input({
@@ -196,21 +198,37 @@ export function mountMindmapControls(mind, host, { onText, onImage, onError }) {
         invoke(async () => {
           const targets = propertyIds.map((id) => mind.findEle(id));
           if (!targets.length) throw Error('请先选择节点。');
-          if (link.value && !/^https?:\/\//i.test(link.value))
-            throw Error('网址需以 http:// 或 https:// 开头。');
+          if (link.value && !validDrawingLink(link.value))
+            throw Error('请填写以 http:// 或 https:// 开头的网址，或保留原有的笔记链接。');
           if (!fontSize.checkValidity() || !width.checkValidity())
             throw Error('请检查字号和宽度范围。');
-          const list = (value) =>
-            value
-              .split(/[,，]/)
-              .map((v) => v.trim())
-              .filter(Boolean)
-              .slice(0, 20);
           const edits = Object.fromEntries(
             Object.entries(fields)
               .filter(([key, input]) => input.value !== baseline[key])
               .map(([key, input]) => [key, input.value]),
           );
+          const problems = [];
+          for (const key of ['tags', 'icons']) {
+            const input = fields[key];
+            input.removeAttribute('aria-invalid');
+            if (!(key in edits)) continue;
+            try {
+              edits[key] = validateNodeLabels(
+                key,
+                edits[key]
+                  .split(/[,，]/)
+                  .map((v) => v.trim())
+                  .filter(Boolean),
+              );
+            } catch (error) {
+              input.setAttribute('aria-invalid', 'true');
+              problems.push(error.message);
+            }
+          }
+          if (problems.length) {
+            updateStatus(status, problems.join(' '), 'error');
+            return;
+          }
           for (const target of targets) {
             const patch = {},
               style = { ...target.nodeObj.style };
@@ -229,12 +247,7 @@ export function mountMindmapControls(mind, host, { onText, onImage, onError }) {
               ) {
                 style[key] = key === 'width' && value ? value + 'px' : value;
                 styleChanged = true;
-              } else
-                patch[key] = ['tags', 'icons'].includes(key)
-                  ? list(value)
-                  : key === 'hyperLink'
-                    ? value.trim()
-                    : value;
+              } else patch[key] = key === 'hyperLink' ? value.trim() : value;
             }
             if (styleChanged) patch.style = style;
             if (Object.keys(patch).length) await mind.reshapeNode(target, patch);
@@ -314,7 +327,7 @@ export function mountMindmapControls(mind, host, { onText, onImage, onError }) {
     const obj = nodes[0].nodeObj,
       style = obj.style || {};
     selection.textContent =
-      nodes.length > 1 ? `已选择 ${nodes.length} 个节点` : obj.topic.slice(0, 60);
+      nodes.length > 1 ? `已选择 ${nodes.length} 个节点` : textPrefix(obj.topic, 60);
     fontSize.value = parseInt(style.fontSize) || 16;
     width.value = parseInt(style.width) || '';
     font.value = ['var(--mono)', 'var(--serif)'].includes(style.fontFamily) ? style.fontFamily : '';
@@ -325,6 +338,8 @@ export function mountMindmapControls(mind, host, { onText, onImage, onError }) {
     color.value = colorHex(style.color, '#edf1f7');
     background.value = colorHex(style.background, '#171d2c');
     branch.value = colorHex(obj.branchColor, '#e9ab00');
+    tags.removeAttribute('aria-invalid');
+    icons.removeAttribute('aria-invalid');
     tags.value = (obj.tags || []).map((v) => (typeof v === 'string' ? v : v.text)).join(', ');
     icons.value = (obj.icons || []).join(', ');
     link.value = obj.hyperLink || '';

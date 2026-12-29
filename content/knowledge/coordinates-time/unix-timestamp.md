@@ -30,6 +30,13 @@ sources:
     language: en
     kind: implementation
     locator: To UNIX Timestamp、From UNIX Timestamp 与单位分支
+  - id: precision
+    title: 时间戳精度与小数秒
+    publisher: 迷雾工具箱
+    url: /chef-tools/date-time.js
+    language: zh-CN
+    kind: implementation
+    locator: toUnix、displayTicks 与 fromUnix 的整数计数、显示区间与单位
 ---
 
 ## 介绍
@@ -37,15 +44,19 @@ sources:
 UNIX 时间戳以 1970 年 1 月 1 日 00:00:00 UTC 为纪元，按约定从这个时刻累计时间。同一时刻用不同时区写出，显示时间可能不同，对应的时间戳相同。
 
 ## 单位的差别
-<!-- sources: unix, engine -->
+<!-- sources: unix, engine, precision -->
 秒、毫秒、微秒、纳秒分别用每秒 1、1000、10⁶、10⁹ 个单位计数。解析一个数字前，需要根据来源字段知道单位。固定的显示位数不能保证采集精度，当前解码路径将微秒和纳秒换算为毫秒再显示。
+
+从带小数秒的 ISO 日期编码时，微秒对应小数点后六位，纳秒对应九位。整秒计数和小数部分可分别用整数表示，再按相同单位相加。解码时，逗号或空格分组的数字可能与多项输入混淆，因此时间戳使用连续数字，也可使用科学记数法。
+
+显示精度低于输入精度时，取该时刻所在区间的起点。例如 −0.0001 毫秒处在纪元之前的最后一毫秒内，按毫秒显示为 1969-12-31 23:59:59.999 UTC。
 
 ## 时区与时间线
 <!-- sources: unix, rfc -->
 带 Z 的日期时间以 UTC 表示；显式偏移 +08:00 表示当地钟面比 UTC 提前八小时。换算到 UTC 后可以参照纪元计数。POSIX 计时把每个日历日用于计数的秒数视作 86400，闰秒不单独占一个连续的时间戳。
 
 ## 纪元附近的例子
-<!-- sources: unix, rfc, engine -->
+<!-- sources: unix, rfc, engine, precision -->
 以下保留明确的时间偏移，避免把当地表盘和 UTC 当作同一个表示。
 
 :::example 纪元前一秒
@@ -55,6 +66,15 @@ UNIX 时间戳以 1970 年 1 月 1 日 00:00:00 UTC 为纪元，按约定从这�
 −1
 [说明]
 这个时刻比 1970 年的 UTC 纪元早整一秒。
+:::
+
+:::example 纪元前一微秒
+[输入]
+1969-12-31T23:59:59.999999Z，按微秒编码
+[结果]
+−1
+[说明]
+这一秒开始时的计数为 −1000000 微秒，再加 999999 微秒，距离纪元还差 1 微秒。
 :::
 
 :::example 带偏移的纪元后一秒

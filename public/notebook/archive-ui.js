@@ -9,37 +9,64 @@ import {
   EmptyState,
   updateStatus,
 } from '../ui/index.js';
-import { noteSummary, backupGroups, exportBackup } from './model.js';
+import { backupGroups, exportBackup, newId, noteSummary, noteTitle, MAX_NOTES } from './model.js';
+import { cloneNote } from './management.js';
 
 // No second store or transaction queue: both are injected by the notebook owner.
-export function mountNotebookArchive({ store, action, refresh, download, status, captureDraft }) {
+export function mountNotebookArchive({
+  store,
+  action,
+  refresh,
+  download,
+  status,
+  flush,
+  captureDraft,
+}) {
   async function prepareBackup() {
-    const draft = captureDraft();
+    // Never replace the current database revision with a clean or stale editor
+    // snapshot. Keep a failed local save as a separately named, independent copy.
+    let draft;
+    try {
+      await flush();
+    } catch (error) {
+      const current = captureDraft();
+      if (!current) throw error;
+      draft = cloneNote(current);
+      draft.title = noteTitle(current.title, '（本窗口草稿）');
+    }
     const summaries = await store.summaries({ includeDeleted: true });
-    const all = new Map(summaries.map((n) => [n.id, n]));
-    if (draft) all.set(draft.id, noteSummary(draft));
-    const parts = backupGroups([...all.values()]);
+    if (draft) {
+      if (summaries.length >= MAX_NOTES)
+        throw Error('笔记库已满，请先完整备份当前笔记，解决保存冲突后再备份全部笔记。');
+      summaries.push(noteSummary(draft));
+    }
+    const parts = backupGroups(summaries);
     if (!parts.length) {
       updateStatus(status, '没有可备份的笔记。');
       return;
     }
+    const bundle = parts.length > 1 && {
+      id: newId(),
+      parts: parts.map((part) => part.map((entry) => entry.id)),
+    };
     async function savePart(part, index) {
-      const records = [];
-      for (const summary of part) {
-        const note =
-          summary.id === draft?.id ? draft : await store.get(summary.id, { includeDeleted: true });
-        if (!note || note.revision !== summary.revision)
-          throw Error('笔记在备份准备后发生变化，请重新点击备份全部笔记。');
-        records.push(note);
-      }
+      const records = await store.backupPart(part.filter((row) => row.id !== draft?.id));
+      if (draft && part.some((row) => row.id === draft.id)) records.push(draft);
       download(
-        exportBackup(records),
+        exportBackup(records, bundle && { ...bundle, index }),
         parts.length === 1
           ? '迷雾工具箱-笔记备份.json'
           : '迷雾工具箱-笔记备份-' + (index + 1) + '-共' + parts.length + '份.json',
         'application/json',
       );
-      updateStatus(status, '备份已下载，包含正文、原始附件及可编辑图稿（含回收站）。', 'success');
+      if (draft)
+        updateStatus(
+          status,
+          '备份包含库中最新版本和单独的本窗口草稿。当前编辑仍未保存，请核对草稿后重新打开笔记。',
+          'error',
+        );
+      else
+        updateStatus(status, '备份已下载，包含正文、原始附件及可编辑图稿（含回收站）。', 'success');
     }
     if (parts.length === 1) {
       await savePart(parts[0], 0);
@@ -76,7 +103,7 @@ export function mountNotebookArchive({ store, action, refresh, download, status,
         }),
         Box({
           tag: 'p',
-          text: '请逐份下载并保留全部文件。每份都能独立导入，包含对应笔记的完整正文、附件和可编辑图稿。',
+          text: '请下载并保留全部文件。每份都能独立导入，包含对应笔记的完整正文、附件和可编辑图稿。同一批次可按任意顺序导入，全部导入后才能打开跨文件的笔记链接。',
         }),
         backupParts,
       ],

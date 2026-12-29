@@ -79,6 +79,19 @@ try {
   await click('hanzi-run');
   await status('hanzi-status', /已查询/);
   assert.match(await val('hanzi-output'), /汉.*han4.*5 笔/);
+  const oral = '他走得很快，我得走了。';
+  await fill('hanzi-input', oral);
+  await click('hanzi-run');
+  await status('hanzi-status', /已查询/);
+  await select('hanzi-property', 'tone');
+  await click('hanzi-project');
+  assert.equal(await val('hanzi-output'), '1\n3\n0\n3\n4\n3\n3\n3\n0');
+  await task('hanzi-pinyin');
+  await fill('hanzi-input', oral);
+  await click('hanzi-run');
+  await status('hanzi-status', /查询完成/);
+  assert.match(await val('hanzi-output'), /tā zǒu de hěn kuài ， wǒ děi zǒu le/);
+  assert.match(await val('hanzi-output'), /ta1 zou3 de0 hen3 kuai4 ， wo3 dei3 zou3 le0/);
   for (const [mode, text, expected] of [
     ['traditional', '汉字', '漢字'],
     ['simplified', '漢字', '汉字'],
@@ -152,6 +165,34 @@ try {
     'R',
   );
   assert.equal(await page.locator('#cube-solve,#cube-random,#cube-use-solution').count(), 0);
+  await fill('cubing-setup', 'R // red');
+  await fill('cubing-alg', "R'");
+  await click('cube-apply');
+  await status('cubing-status', /当前状态已载入/);
+  await click('cube-next');
+  await page.waitForFunction(() =>
+    document.getElementById('cube-position').textContent.includes('1 / 1 步 · 已复原'),
+  );
+  await fill('cubing-setup', '');
+  await fill('cubing-alg', "R U R' U'");
+  await click('cube-apply');
+  await status('cubing-status', /当前状态已载入/);
+  await click('cube-next');
+  await status('cubing-status', /当前状态已载入/);
+  const observation = await val('cubing-output');
+  for (const bad of ['Q', 'U B']) {
+    await fill('cubing-move', bad);
+    await click('cubing-append');
+    await status('cubing-status', /原公式已保留/);
+    assert.equal(await val('cubing-alg'), "R U R' U'");
+    assert.equal(await val('cubing-output'), observation);
+    assert.match(await page.locator('#cube-position').textContent(), /^1 \/ 4/);
+  }
+  await fill('cubing-move', 'F');
+  await click('cubing-append');
+  await status('cubing-status', /当前状态已载入/);
+  assert.equal(await val('cubing-alg'), 'R F');
+  assert.match(await page.locator('#cube-position').textContent(), /^2 \/ 2/);
   await select('cubing-puzzle', '4x4x4');
   await fill('cubing-setup', 'Rw');
   await fill('cubing-alg', '[R,U]');
@@ -213,6 +254,8 @@ try {
   await click('morse-add');
   assert.equal((await val('symbols-output')).toUpperCase(), 'A');
   await task('seven-segment');
+  for (const id of ['symbols-result-notebook', 'symbols-result-graphics'])
+    assert.ok(await page.locator('#' + id).isEnabled(), '切换录入工具后仍可记录 A');
   for (const s of ['b', 'c']) await page.locator('[data-segment=' + s + ']').click();
   await click('seven-add');
   assert.equal((await val('symbols-output')).toUpperCase(), 'A1');
@@ -240,6 +283,8 @@ try {
   }
   assert.equal((await val('symbols-output')).toUpperCase(), 'A1ASTUVWXYZ');
   await task('semaphore');
+  for (const id of ['symbols-result-notebook', 'symbols-result-graphics'])
+    assert.ok(await page.locator('#' + id).isEnabled(), '切换到旗语仍可记录先前录入的文字');
   assert.deepEqual(await page.locator('#semaphore-keyboard button small').allTextContents(), [
     ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
   ]);

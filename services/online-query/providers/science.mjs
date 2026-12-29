@@ -341,17 +341,23 @@ async function executePubChem(p, ctx) {
           ? `${base}/compound/cid/${p.cid}/synonyms/JSON`
           : `${base}/compound/cid/${p.cid}/record/JSON?record_type=${p.dimension}`;
     const value = await pubchemJSON(ctx, sourceURL);
-    if (value.empty)
+    const raw = value.raw;
+    if (
+      value.empty ||
+      (p.mode === 'structure' && Array.isArray(raw.PC_Compounds) && !raw.PC_Compounds.length) ||
+      (p.mode === 'synonyms' &&
+        Array.isArray(raw.InformationList?.Information) &&
+        !raw.InformationList.Information.length)
+    )
       return result('pubchem', p, ctx, sourceURL, [], pubchemAttribution, {
         total: 0,
-        rawResponse: value.raw,
+        rawResponse: raw,
       });
-    const raw = value.raw;
     if (
       (p.mode === 'detail' && (!plain(raw.Record) || raw.Record.RecordNumber !== p.cid)) ||
       (p.mode === 'synonyms' &&
         (!Array.isArray(raw.InformationList?.Information) ||
-          raw.InformationList.Information.some((r) => r.CID !== p.cid))) ||
+          raw.InformationList.Information.some((r) => r?.CID !== p.cid))) ||
       (p.mode === 'structure' &&
         (!Array.isArray(raw.PC_Compounds) ||
           raw.PC_Compounds.some((r) => !compoundRecord(r) || r.id.id.cid !== p.cid)))

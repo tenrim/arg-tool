@@ -147,6 +147,39 @@ test('PubChem annotation view selects useful fields, preserves per-value units/c
   assert.equal(rows.length, 1);
 });
 
+test('PubChem skips empty annotations before applying units and the two-value preview limit', () => {
+  const values = [
+    { Number: [], Unit: '°C' },
+    { Number: [null], Unit: '°C' },
+    { StringWithMarkup: [{ String: ' ' }], Unit: '°C' },
+    { StringWithMarkup: [], Number: [0], Unit: '°C' },
+    { Number: [null, 2], Unit: '°C' },
+  ];
+  const record = freeze({
+    fields: {
+      Record: {
+        Section: [
+          {
+            TOCHeading: 'Melting Point',
+            Information: values.map((Value, i) => ({ Value, ReferenceNumber: i + 1 })),
+          },
+          { TOCHeading: 'Record Description', Information: [{ Value: { Boolean: [false] } }] },
+        ],
+      },
+    },
+  });
+  const view = scienceReading('pubchem', record, { parameters: { mode: 'detail' } });
+  assert.deepEqual(table(view, '基本性质与说明').rows, [
+    ['熔点', '0 °C', '来源编号 4', '未提供'],
+    ['熔点', '2 °C', '来源编号 5', '未提供'],
+    ['记录简介（原文）', 'false', '来源编号 未提供', '未提供'],
+  ]);
+  assert.deepEqual(
+    view.sections.find((section) => section.title === '基本性质与说明').paragraphs,
+    [],
+  );
+});
+
 test('PubChem synonyms use actual source Chinese names when present and explicitly bound large previews', () => {
   assert.equal(fields(read('pubchem', 'pubchem-synonyms'))['同义词数量'], '8');
   const synonyms = ['现有中文名', ...Array.from({ length: 100 }, (_, i) => `Synonym ${i}`)],
@@ -193,6 +226,18 @@ test('PubChem structure preserves real atom IDs/atomic numbers/coordinates/bonds
   assert.deepEqual(table(twoD, '首个构象的原子坐标').rows[0], ['7', '6', '0', '0', '未提供']);
 });
 
+test('PubChem reader rejects missing or unrelated structures in an older service envelope', () => {
+  for (const PC_Compounds of [[], [null], [{ id: { id: { cid: 1 } } }]])
+    assert.throws(
+      () =>
+        scienceReading(
+          'pubchem',
+          { id: '2244', title: 'CID 2244', fields: { PC_Compounds } },
+          { parameters: { mode: 'structure', dimension: '3d' } },
+        ),
+      /对应的结构/,
+    );
+});
 test('science reader does not generate data for unknown providers and accepts absent optional fields without false values', () => {
   assert.equal(scienceReading('unknown', { fields: {} }, {}), null);
   for (const retired of ['simbad', 'vizier'])

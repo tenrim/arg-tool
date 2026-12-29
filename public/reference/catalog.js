@@ -84,12 +84,12 @@ export const REFERENCE_TOOLS = [
     id: 'unicode',
     title: 'Unicode 字符查询',
     placeholder: '粘贴字符，或输入 U+0041 U+1F600',
-    note: 'Unicode 17.0.0。按码位拆解，组合 Emoji 可能包含多个码位；字符名称与文字系统保留标准英文原名。字体缺字不等于字符不存在。',
+    note: 'Unicode 17.0.0。按码位拆解，组合 Emoji 可能包含多个码位。字符名称与文字系统保留标准英文原名。数值取自 Unicode 数值属性，含汉字数值。字体缺字不等于字符不存在。',
     sources: [
       source(
         'Unicode Character Database',
         'unicode-org/unicodetools',
-        '字符属性、区块、文字系统与别名',
+        '字符属性、区块、文字系统、别名与 DerivedNumericValues 数值',
       ),
     ],
   },
@@ -123,7 +123,7 @@ export const REFERENCE_TOOLS = [
     id: 'colors',
     title: '颜色名称查询',
     placeholder: '英文色名、#RGB、#RRGGBB 或红色等基础颜色',
-    note: '31,918 条色名以英文为主，尚未获得可可靠批量对应的完整中文名称资料，保留原文。支持红、蓝、绿、黑、白、黄、紫、橙及“红色”等写法作为色值快捷输入，并非全部色名的中文翻译。输入色值按 CIE Lab ΔE76 列出最近 48 项；距离越小越接近。不是统一工业色号。',
+    note: '31,918 条色名以英文为主，保留原文。支持红、蓝、绿、黑、白、黄、紫、橙及“红色”等写法。色名与色码重合时优先查色名，如 Bee。要查色码请加 #，如 #BEE。输入色值按 CIE Lab ΔE76 列出最近 48 项，距离越小越接近。结果不代表统一工业色号。',
     sources: [source('Color Names', 'meodai/color-names', '颜色名称与 HEX 对照')],
   },
   {

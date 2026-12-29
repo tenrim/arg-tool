@@ -26,9 +26,9 @@ export function dialogController(
     leaving = false,
     destroyed = false;
   const viewport = window.visualViewport;
+  const bounds = ['height', 'top', 'width', 'left'];
   const clearExitViewport = () => {
-    node.style.removeProperty('--ui-exit-height');
-    node.style.removeProperty('--ui-exit-top');
+    for (const key of bounds) node.style.removeProperty('--ui-exit-' + key);
   };
   const measureViewport = () => {
     if (!node.open) return;
@@ -39,6 +39,13 @@ export function dialogController(
       `${Math.min(viewport?.height ?? innerHeight, innerHeight)}px`,
     );
     node.style.setProperty('--ui-viewport-top', `${viewport?.offsetTop ?? 0}px`);
+    // Focusing a filter while zoomed can pan horizontally as well. Dialogs
+    // with multiple columns can use the visible width to choose their layout.
+    node.style.setProperty(
+      '--ui-viewport-width',
+      `${Math.min(viewport?.width ?? innerWidth, innerWidth)}px`,
+    );
+    node.style.setProperty('--ui-viewport-left', `${viewport?.offsetLeft ?? 0}px`);
   };
   const fitViewport = () => {
     cancelAnimationFrame(viewportFrame);
@@ -49,8 +56,7 @@ export function dialogController(
     viewport?.removeEventListener('resize', fitViewport);
     viewport?.removeEventListener('scroll', fitViewport);
     window.removeEventListener('resize', fitViewport);
-    node.style.removeProperty('--ui-viewport-height');
-    node.style.removeProperty('--ui-viewport-top');
+    for (const key of bounds) node.style.removeProperty('--ui-viewport-' + key);
   };
   const open = () => {
     if (destroyed || node.open) return;
@@ -75,11 +81,11 @@ export function dialogController(
     const revision = ++exitRevision;
     leaving = motionAllowed() && CSS.supports('transition-behavior', 'allow-discrete');
     if (leaving) {
-      node.style.setProperty(
-        '--ui-exit-height',
-        node.style.getPropertyValue('--ui-viewport-height'),
-      );
-      node.style.setProperty('--ui-exit-top', node.style.getPropertyValue('--ui-viewport-top'));
+      for (const key of bounds)
+        node.style.setProperty(
+          '--ui-exit-' + key,
+          node.style.getPropertyValue('--ui-viewport-' + key),
+        );
     }
     node.inert = true;
     animateDialog(node, false);

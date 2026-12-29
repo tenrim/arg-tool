@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import assert from 'node:assert/strict';
 import { wavEncode } from '../public/media.js';
+import { pngSamples } from '../public/animation/core.js';
+import { tiffDirectory } from '../public/image-tiff.js';
 const { chromium } = createRequire(import.meta.url)('playwright'),
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -134,6 +136,17 @@ try {
   await choose('encoding', 'To Base64');
   assert.equal(await encoding.locator('.ct-source').inputValue(), 'hex');
   assert.equal(await encoding.locator('.ct-input').inputValue(), '41 42');
+  await chooseOperation(page, 'A1Z26 Cipher Encode');
+  await page.locator('#basics-input').fill('OLD ARG');
+  await chooseOperation(page, 'To Base64');
+  await encoding.locator('.ct-source').selectOption('hex');
+  await encoding.locator('.ct-input').fill('4D495354');
+  await chooseOperation(page, 'A1Z26 Cipher Encode');
+  assert.equal(await page.locator('#basics-input').inputValue(), 'OLD ARG');
+  await chooseOperation(page, 'To Base64');
+  assert.equal(await encoding.locator('.ct-source').inputValue(), 'hex');
+  await run('encoding');
+  assert.equal(await value('encoding'), 'TUlTVA==');
   await encoding.locator('.ct-source').selectOption('text');
   await task('encoding').locator('.ct-input').fill('clue');
   await run('encoding');
@@ -337,6 +350,68 @@ try {
   downloaded = page.waitForEvent('download');
   await task('image').locator('.ct-file-row button').first().click();
   assert.ok((await readFile(await (await downloaded).path())).length > 50);
+  // A 3 × 1 lossless WebP, including RGB under zero alpha. Neither a white
+  // matte nor the browser's premultiplied canvas can reproduce these samples.
+  const webp = Buffer.from(
+    'UklGRjQAAABXRUJQVlA4TCcAAAAvAgAAEBcgEEhMEtgfbw+BQAISwP5ScwgEUszUJh/wP5xRR0ki+h8A',
+    'base64',
+  );
+  const rgba = [
+    [230, 30, 50, 128],
+    [1, 27, 99, 0],
+    [40, 70, 180, 255],
+  ];
+  await page
+    .locator('#image-input')
+    .setInputFiles({ name: 'pixels.webp', mimeType: 'image/webp', buffer: webp });
+  await page.waitForFunction(() =>
+    document.querySelector('#image-info').textContent.includes('3 × 1'),
+  );
+  const runImage = async () => {
+    await run('image');
+    const download = page.waitForEvent('download');
+    await task('image').locator('.ct-download').click();
+    return readFile(await (await download).path());
+  };
+  await choose('image', 'Convert Image Format');
+  await task('image').locator('.ct-source').selectOption('shared');
+  await field('image', 0).selectOption('PNG');
+  assert.deepEqual([...pngSamples(await runImage()).raw], rgba.flat());
+  await field('image', 0).selectOption('TIFF');
+  const tiff = await runImage();
+  assert.equal(tiffDirectory(tiff).tags.get(338).value, 2);
+  await task('image').locator('.ct-source').selectOption('file');
+  await task('image')
+    .locator('.ct-file-input')
+    .setInputFiles({ name: 'pixels.tiff', mimeType: 'image/tiff', buffer: tiff });
+  await field('image', 0).selectOption('PNG');
+  assert.deepEqual([...pngSamples(await runImage()).raw], rgba.flat());
+  // An associated TIFF stores already multiplied colors. Conversion must
+  // unassociate them once, while the original file retains its stored RGB.
+  const associated = Buffer.from(tiff);
+  const { tags, little } = tiffDirectory(associated);
+  new DataView(associated.buffer, associated.byteOffset, associated.length).setUint16(
+    tags.get(338).offset,
+    1,
+    little,
+  );
+  associated.set([86, 30, 107, 127, 0, 0, 0, 0], tags.get(273).value);
+  await task('image')
+    .locator('.ct-file-input')
+    .setInputFiles({ name: 'associated.tif', mimeType: 'image/tiff', buffer: associated });
+  assert.deepEqual(
+    [...pngSamples(await runImage()).raw],
+    [172, 60, 214, 127, 0, 0, 0, 0, ...rgba[2]],
+  );
+  await choose('image', 'Flip Image');
+  await task('image').locator('.ct-source').selectOption('shared');
+  assert.deepEqual([...pngSamples(await runImage()).raw], [...rgba].reverse().flat());
+  await choose('image', 'Invert Image');
+  await task('image').locator('.ct-source').selectOption('shared');
+  assert.deepEqual(
+    [...pngSamples(await runImage()).raw],
+    rgba.flat().map((v, i) => (i % 4 === 3 ? v : 255 - v)),
+  );
   await choose('image', 'Generate QR Code');
   await task('image').locator('.ct-source').selectOption('text');
   await task('image').locator('.ct-input').fill('ARG clue');
@@ -346,6 +421,29 @@ try {
       .locator('.ct-result-image')
       .evaluate((i) => i.naturalWidth > 50),
   );
+  await field('image', 1).fill('16');
+  await run('image');
+  assert.equal(
+    await task('image')
+      .locator('.ct-result-image')
+      .evaluate((i) => i.naturalWidth),
+    464,
+  );
+  await field('image', 1).fill('32');
+  await field('image', 2).fill('64');
+  await task('image').locator('.ct-run').click();
+  await task('image').locator('.ct-status').filter({ hasText: '8 百万像素' }).waitFor();
+  assert.equal(await task('image').locator('.ct-download').isEnabled(), false);
+  await field('image', 0).selectOption('SVG');
+  const vector = await runImage();
+  assert.match(vector.toString(), /width="4768" height="4768"/);
+  assert.equal(
+    await task('image')
+      .locator('.ct-result-image')
+      .evaluate((i) => i.naturalWidth),
+    1024,
+  );
+  assert.equal(await task('image').locator('.ct-apply').isEnabled(), false);
   assert.equal(
     await page.locator('.ct-chain').count(),
     0,

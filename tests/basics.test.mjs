@@ -35,6 +35,9 @@ test('Roman: entire supported range, canonical invalids, Unicode and bounds', as
     await assert.rejects(convert('roman', text, { direction: 'encode' }));
   for (const text of ['IIV', 'VX', 'MMMM', 'ABC'])
     await assert.rejects(convert('roman', text, { direction: 'decode' }));
+  for (const direction of ['encode', 'decode'])
+    for (const text of ['', ' ', '\n\t ', '\u3000'])
+      await assert.rejects(convert('roman', text, { direction }), /请输入/);
 });
 test('Tap and coordinate square: all cells, first one-tap regression, words and keyed 6x6', async () => {
   for (const opts of [
@@ -209,6 +212,10 @@ test('Foundation preserves separation of codepoints, UTF8 bytes and numeral base
     foundationRecipe(catalogue, ' \t\n ', { family: 'ascii', direction: 'decode' }),
   );
   assert.equal(ASCII_TABLE.length, 128);
+  const hex = { family: 'characters', format: 'hex', direction: 'decode' };
+  assert.equal(foundationInput('0041 0042', hex), '41 42');
+  assert.equal(foundationInput('0 00F 0000ff', hex), '00 0f ff');
+  assert.throws(() => foundationRecipe(catalogue, '4142', hex), /超出/);
   assert.equal(ASCII_TABLE[127].label, 'DEL');
   assert.deepEqual(characterRows('😀'), [[0, '😀', 'U+1F600', 'F0 9F 98 80']]);
 });

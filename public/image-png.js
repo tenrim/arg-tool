@@ -1,7 +1,6 @@
-// PngToy scans its entire input as chunks, including bytes after IEND, and its
-// XHR callback cannot reject out-of-bounds reads. Validate framing before that
-// boundary and give it only the PNG stream. The caller retains the original File.
-export function pngImageBytes(bytes) {
+// Inspect the PNG stream up to IEND. The caller retains all bytes, including
+// appended data, for file analysis and download.
+export function pngImageBytes(bytes, maxPixels = 8_000_000) {
   const signature = [137, 80, 78, 71, 13, 10, 26, 10];
   if (!signature.every((byte, i) => bytes[i] === byte)) throw Error('PNG 文件签名不完整或无效');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -18,8 +17,8 @@ export function pngImageBytes(bytes) {
       if (type !== 'IHDR' || length !== 13) throw Error('PNG 图片头无效');
       const width = view.getUint32(offset + 8),
         height = view.getUint32(offset + 12);
-      if (!width || !height || width * height > 8_000_000)
-        throw Error('图片超过 8 百万像素或尺寸无效');
+      if (!width || !height || width * height > maxPixels)
+        throw Error('图片超过 ' + maxPixels / 1_000_000 + ' 百万像素或尺寸无效');
     }
     offset += length + 12;
     if (type === 'IEND') {
@@ -28,4 +27,22 @@ export function pngImageBytes(bytes) {
     }
   }
   throw Error('PNG 文件缺少完整的 IEND 结束数据块');
+}
+
+// Keep source samples separate from the RGBA8 view required by ImageData.
+export function rgbaPreview(samples) {
+  if (!(samples instanceof Uint16Array)) return samples;
+  const pixels = new Uint8ClampedArray(samples.length);
+  for (let i = 0; i < samples.length; i++) pixels[i] = samples[i] >>> 8;
+  return pixels;
+}
+
+// PNG stores the most significant byte of each 16-bit sample first.
+export function rgbaBytes(samples) {
+  if (!(samples instanceof Uint16Array))
+    return new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
+  const bytes = new Uint8Array(samples.byteLength);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < samples.length; i++) view.setUint16(i * 2, samples[i], false);
+  return bytes;
 }

@@ -19,9 +19,8 @@ import {
   Link,
   element,
   updateStatus,
-  onDisconnect,
 } from '../ui/index.js';
-import { resultRecording } from '../result-recording.js';
+import { bindResultSession } from '../result-recording.js';
 import { createJob } from './client.js';
 export {
   Box,
@@ -203,71 +202,65 @@ export function workspace(host, meta) {
   });
   host.append(panel);
   const job = createJob();
-  let revision = 0,
-    busy = false;
-  const cleanup = new Set();
-  const recording = resultRecording({
+  let busy = false;
+  const cleanup = new Set(),
+    pause = new Set();
+  function pauseActivity() {
+    job.cancel();
+    for (const fn of pause) fn();
+  }
+  const { recording, session } = bindResultSession({
     id: meta.id + '-record',
     panel,
     anchor: layout.resultCard,
-    onLeave: (reason) => {
-      if (reason === 'task-change' || busy) invalidate();
+    onLeave: pauseActivity,
+    setBusy(value) {
+      busy = value;
+      run.disabled = value;
+      stop.disabled = !value;
+      run.setAttribute('aria-busy', String(value));
     },
+    reset() {
+      pauseActivity();
+      pause.clear();
+      for (const fn of cleanup) fn();
+      cleanup.clear();
+      output.replaceChildren(
+        EmptyState({ className: 'ui-result-placeholder', text: '运行后在这里查看结果' }),
+      );
+      updateStatus(status, '');
+    },
+    onError: (error) => updateStatus(status, error.message, 'error'),
   });
-  function state(value) {
-    busy = value;
-    run.disabled = value;
-    stop.disabled = !value;
-    run.setAttribute('aria-busy', String(value));
-  }
-  function invalidate() {
-    revision++;
-    job.cancel();
-    for (const fn of cleanup) fn();
-    cleanup.clear();
-    state(false);
-    recording.clear();
-    output.replaceChildren(
-      EmptyState({ className: 'ui-result-placeholder', text: '运行后在这里查看结果' }),
-    );
-    updateStatus(status, '');
-  }
-  async function execute(work, render) {
-    invalidate();
-    const rev = revision;
-    state(true);
-    updateStatus(status, '正在处理…');
-    const live = () => rev === revision && !panel.hidden;
-    const progress = (text) => {
-      if (live()) updateStatus(status, String(text));
-    };
-    try {
+  const { invalidate } = session;
+  function execute(work, render) {
+    return session.run(async ({ isCurrent, isRunning }) => {
+      updateStatus(status, '正在处理…');
+      const progress = (text) => {
+        if (isRunning()) updateStatus(status, String(text));
+      };
       for (const control of panel.querySelectorAll('input[type=number]')) {
         if (!control.closest('[hidden]') && !control.validity.valid)
           throw Error('请检查数字参数的范围与步长。');
       }
-      const value = await work(progress, live);
-      if (!live()) return;
+      const value = await work(progress, isRunning);
+      if (!isRunning()) return;
       output.replaceChildren();
-      await render(value, live);
-      if (live()) updateStatus(status, '处理完成', 'success');
-    } catch (error) {
-      if (live()) updateStatus(status, error.message, 'error');
-    } finally {
-      if (rev === revision) state(false);
-    }
+      // Preview controls can still act on this result after computation ends.
+      await render(value, isCurrent);
+      if (isRunning()) updateStatus(status, '处理完成', 'success');
+    });
   }
   stop.onclick = () => {
     invalidate();
     updateStatus(status, '已停止。');
   };
-  panel.addEventListener('input', (e) => {
-    if (!e.target.closest('[data-preview-control]')) invalidate();
-  });
-  panel.addEventListener('change', (e) => {
-    if (!e.target.closest('[data-preview-control]')) invalidate();
-  });
-  onDisconnect(panel, invalidate);
+  function edited({ target, detail }) {
+    if (detail?.uiSource === 'navigation' && detail.unchanged) return;
+    if (!target.closest('[data-preview-control]')) invalidate();
+  }
+  panel.addEventListener('input', edited);
+  panel.addEventListener('change', edited);
   invalidate();
   return {
     panel,
@@ -282,6 +275,8 @@ export function workspace(host, meta) {
     execute,
     invalidate,
     recording,
+    action: session.action,
+    pause,
     cleanup,
     get busy() {
       return busy;

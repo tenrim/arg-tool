@@ -62,6 +62,37 @@ try {
   await p.getByRole('button', { name: '正文加入思维导图', exact: true }).click();
   await p.locator('#graphic-start').click();
   await saved('mindmap');
+  const sourceId = await p.evaluate(async () => {
+    const { createNotebookStore } = await import('./notebook/store.js');
+    const { drawingsIn } = await import('./graphics/model.js');
+    const store = createNotebookStore();
+    try {
+      return (await store.list()).flatMap(drawingsIn)[0].drawing.sources.find((s) => s.noteId).id;
+    } finally {
+      await store.close();
+    }
+  });
+  const linked = p.locator('#mindmap-editor me-tpc[data-nodeid="me' + sourceId + '"]');
+  await linked.click();
+  await p.getByRole('button', { name: '节点属性', exact: true }).click();
+  const properties = p.locator('.mindmap-node-properties:visible');
+  const url = properties.getByLabel('节点网址'),
+    remark = properties.getByLabel('节点备注');
+  const target = await url.inputValue();
+  assert.match(target, /^notebook-note:/);
+  await remark.fill('一号浮标 576');
+  await p.getByRole('button', { name: '应用到选中节点', exact: true }).click();
+  await p
+    .locator('.mindmap-control-status:visible')
+    .filter({ hasText: '节点属性已应用' })
+    .waitFor();
+  await saved('mindmap');
+  await p.getByRole('button', { name: '关闭属性', exact: true }).click();
+  await linked.click();
+  await p.getByRole('button', { name: '节点属性', exact: true }).click();
+  assert.equal(await url.inputValue(), target);
+  assert.equal(await remark.inputValue(), '一号浮标 576');
+  await p.getByRole('button', { name: '关闭属性', exact: true }).click();
   await p
     .locator('#mindmap-sources')
     .getByRole('button', { name: '从笔记更新', exact: true })

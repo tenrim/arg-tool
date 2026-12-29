@@ -58,6 +58,11 @@ try {
       1,
       '不同工具复用一个已初始化线程',
     );
+    // A one-time seed must not override the next tool's explicit handoff.
+    await page.evaluate(() => {
+      location.hash = 'cyberchef?task=native%3Acyberchef&op=Comment';
+    });
+    await page.locator('#chef-recipe .chef-step').first().waitFor();
     p = await task('Magic');
     const source = p.locator('.ct-source');
     await source.evaluate((s) => {
@@ -69,6 +74,7 @@ try {
     const magic = p.locator('[data-chef-result=magic]');
     await magic.waitFor();
     await magic.getByText('查看判断依据', { exact: true }).first().click();
+    await magic.getByText('香农熵（0–8）', { exact: true }).first().waitFor();
     assert.match(await magic.innerText(), /香农熵/);
     assert.equal(await page.evaluate(() => window.chefWorkers.length), 1);
     assert.ok(await magic.getByRole('button', { name: '在处理链中打开此配方' }).count());

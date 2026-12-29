@@ -158,6 +158,7 @@ function parseRunes(text) {
     .replaceAll('/', ' / ')
     .replaceAll('⟧⟦', '⟧ ⟦')
     .split(/\s+/u)
+    .filter(Boolean)
     .map((t) => {
       if (t === '/') return null;
       const m = /^⟦([01]{6})\.([01]{5})(°?)⟧$/u.exec(t);
@@ -198,12 +199,15 @@ function parseTunes(text, allowFlat) {
 }
 export function trunic(id, input, decode, options = {}) {
   const sound = id === 'tuneic';
-  const list = decode
+  const signs = decode
     ? sound
       ? parseTunes(input, options.flat !== false)
       : parseRunes(input)
     : parsePhonemes(input);
-  requireCodec(list.some(Boolean) && list.length <= 1024, '一次可录入 1～1024 枚符文。');
+  // Slashes separate words. An IPA transcription may also put a pair around
+  // the whole expression, which creates no additional word or rest.
+  const list = signs.slice(signs.findIndex(Boolean), signs.findLastIndex(Boolean) + 1);
+  requireCodec(list.length && list.length <= 1024, '一次可录入 1～1024 枚符文。');
   const root = midiNote(options.root || 'C4');
   requireCodec(root <= 103, '起音上方需要留出两个八度。');
   const midi = [],

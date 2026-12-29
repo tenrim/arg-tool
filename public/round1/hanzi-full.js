@@ -115,6 +115,7 @@ export function mountHanziFull(panel, load) {
     const ns = 'http://www.w3.org/2000/svg';
     for (const value of drawings) {
       if (!value.graphics) continue;
+      const visible = Math.min(index, value.graphics.strokes.length);
       const svg = Box({
           tag: 'svg',
           namespace: ns,
@@ -123,7 +124,7 @@ export function mountHanziFull(panel, load) {
             width: '256',
             height: '256',
             role: 'img',
-            'aria-label': value.dictionary.character + ' 的前 ' + index + ' 笔',
+            'aria-label': value.dictionary.character + ' 的前 ' + visible + ' 笔',
           },
         }),
         g = Box({ tag: 'g', namespace: ns, attrs: { transform: 'translate(0,900) scale(1,-1)' } });
@@ -134,8 +135,8 @@ export function mountHanziFull(panel, load) {
             namespace: ns,
             attrs: {
               d,
-              fill: i < index ? 'currentColor' : '#a0a6b2',
-              opacity: i < index ? '1' : '.2',
+              fill: i < visible ? 'currentColor' : '#a0a6b2',
+              opacity: i < visible ? '1' : '.2',
             },
           }),
         ),

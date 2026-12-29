@@ -35,6 +35,11 @@ export function parseRLE(text) {
       if (count.length > 4) throw Error('RLE 计数过大。');
       continue;
     }
+    if (c === '!') {
+      if (count) throw Error('RLE 计数后需要单元或换行符，不能直接结束。');
+      ended = true;
+      continue;
+    }
     const n = count ? +count : 1;
     count = '';
     if (n < 1 || n > 128) throw Error('RLE 计数无效。');
@@ -44,9 +49,9 @@ export function parseRLE(text) {
       x += n;
     } else if (c === '$') {
       y += n;
+      if (y > +m[2]) throw Error('RLE 换行超出声明尺寸。');
       x = 0;
-    } else if (c === '!') ended = true;
-    else throw Error('RLE 存在无效符号。');
+    } else throw Error('RLE 存在无效符号。');
   }
   if (!ended || count) throw Error('RLE 缺少结束符 !。');
   return { width: +m[1], height: +m[2], cells };
@@ -78,11 +83,11 @@ export function init(root) {
     size = 48,
     timer = null,
     paint = null,
-    last = '',
     steps = 0;
   const canvas = $('life-canvas'),
     ctx = canvas.getContext('2d');
   function stop() {
+    paint = null;
     recording.clear();
     clearTimeout(timer);
     timer = null;
@@ -138,13 +143,22 @@ export function init(root) {
     steps++;
     draw();
   }
+  let errorSource = null;
+  function fail(source, error) {
+    stop();
+    errorSource = source;
+    setStatus('life-status', error.message, true);
+  }
   function safe(fn) {
-    return () => {
+    return ({ currentTarget }) => {
       try {
         fn();
+        if (errorSource === currentTarget) {
+          errorSource = null;
+          setStatus('life-status', '');
+        }
       } catch (e) {
-        stop();
-        setStatus('life-status', e.message, true);
+        fail(currentTarget, e);
       }
     };
   }
@@ -154,11 +168,11 @@ export function init(root) {
   });
   function tick() {
     try {
+      const rate = finite($('life-speed').value, 1, 30);
       step();
-      timer = setTimeout(tick, 1000 / finite($('life-speed').value, 1, 30));
+      timer = setTimeout(tick, 1000 / rate);
     } catch (e) {
-      stop();
-      setStatus('life-status', e.message, true);
+      fail($('life-play'), e);
     }
   }
   $('life-play').onclick = safe(() => {
@@ -175,6 +189,8 @@ export function init(root) {
     universe = new LifeUniverse();
     steps = 0;
     draw();
+    errorSource = null;
+    setStatus('life-status', '');
   };
   $('life-resize').onclick = safe(() => {
     size = Math.round(finite($('life-size').value, 16, 128));
@@ -190,27 +206,44 @@ export function init(root) {
       : null;
   }
   canvas.onpointerdown = (e) => {
-    stop();
+    if (e.button !== 0 || paint) return;
     const p = cellAt(e);
     if (!p) return;
-    paint = !universe.get_bit(...p);
-    last = p.join();
-    universe.set_bit(...p, paint);
+    stop();
+    paint = { id: e.pointerId, value: !universe.get_bit(...p), last: p };
+    universe.set_bit(...p, paint.value);
     canvas.setPointerCapture(e.pointerId);
     draw();
   };
   canvas.onpointermove = (e) => {
-    if (paint === null) return;
-    const p = cellAt(e);
-    if (p && p.join() !== last) {
-      last = p.join();
-      universe.set_bit(...p, paint);
-      draw();
+    if (e.pointerId !== paint?.id) return;
+    const from = paint.last,
+      p = cellAt(e);
+    paint.last = p;
+    if (!p) return;
+    if (!from) universe.set_bit(...p, paint.value);
+    else {
+      // One pointer event can cross several cells. Fill the segment once
+      // per event and break the stroke when it leaves the visible grid.
+      const dx = p[0] - from[0],
+        dy = p[1] - from[1],
+        n = Math.max(Math.abs(dx), Math.abs(dy));
+      if (!n) return;
+      for (let i = 1; i <= n; i++)
+        universe.set_bit(
+          Math.round(from[0] + (dx * i) / n),
+          Math.round(from[1] + (dy * i) / n),
+          paint.value,
+        );
     }
+    draw();
   };
-  canvas.onpointerup = canvas.onpointercancel = () => {
-    paint = null;
-  };
+  canvas.onpointerup =
+    canvas.onpointercancel =
+    canvas.onlostpointercapture =
+      (e) => {
+        if (e.pointerId === paint?.id) paint = null;
+      };
   $('life-load').onclick = safe(() => {
     const p = parseRLE($('life-rle').value),
       next = new LifeUniverse();
@@ -222,6 +255,7 @@ export function init(root) {
     size = Math.max(16, Math.min(128, Math.max(p.width, p.height) + 8));
     $('life-size').value = size;
     draw();
+    errorSource = null;
     setStatus('life-status', `已导入 ${p.cells.length} 个细胞。`);
   });
   function exportRLE() {

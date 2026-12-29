@@ -31,6 +31,17 @@ const fail = (message) => {
 };
 export const drawingName = (kind) => (kind === 'whiteboard' ? '线索白板' : '思维导图');
 export const isDrawing = (asset) => asset?.mime === DRAWING_MIME;
+// Old documents have only a counter. A restored history entry can reuse any
+// previous counter, so qualify it with the identity of the actual write.
+export const sameDrawingVersion = (a, b) =>
+  !!a && !!b && a.id === b.id && a.revision === b.revision && a.changeId === b.changeId;
+export const nextDrawingVersion = (drawing, revision) => ({
+  ...drawing,
+  revision: revision + 1,
+  changeId: crypto.randomUUID(),
+});
+export const validDrawingLink = (link) =>
+  typeof link === 'string' && /^(?:https?:\/\/|notebook-note:[a-z0-9-]+$)/i.test(link);
 export function reconcileOutline(previous, next) {
   const remaining = [...(previous.children || [])];
   return {
@@ -109,6 +120,18 @@ function cleanNodeStyle(style) {
   }
   return out;
 }
+export function validateNodeLabels(key, values) {
+  if (
+    !Array.isArray(values) ||
+    values.length > 20 ||
+    values.some((item) => {
+      const text = key === 'tags' && typeof item === 'object' ? item?.text : item;
+      return typeof text !== 'string' || text.length > 80 || !text.isWellFormed();
+    })
+  )
+    fail('节点' + (key === 'tags' ? '标签' : '图标') + '最多 20 个，每个最多 80 个字符。');
+  return values;
+}
 export function validateDrawing(value) {
   if (
     !value ||
@@ -119,6 +142,7 @@ export function validateDrawing(value) {
     !idOK(value.previewId) ||
     typeof value.title !== 'string' ||
     value.title.length > 120 ||
+    (value.changeId !== undefined && !idOK(value.changeId)) ||
     !Number.isInteger(value.revision) ||
     value.revision < 0 ||
     !Array.isArray(value.sources) ||
@@ -181,9 +205,8 @@ export function validateDrawing(value) {
         fail('白板文字过长。');
       if (
         element.link &&
-        !/^https?:\/\//i.test(element.link) &&
-        !/^#[a-z][\w/?=%+&:.-]*$/i.test(element.link) &&
-        !/^notebook-note:[a-z0-9-]+$/i.test(element.link)
+        !validDrawingLink(element.link) &&
+        !/^#[a-z][\w/?=%+&:.-]*$/i.test(element.link)
       )
         element.link = null;
       delete element.customData;
@@ -236,16 +259,12 @@ export function validateDrawing(value) {
           fail('节点备注最多 10,000 字。');
         clean.note = node.note;
       }
-      if (Array.isArray(node.tags) && node.tags.length <= 20)
-        clean.tags = node.tags.map((tag) =>
-          typeof tag === 'string'
-            ? tag.slice(0, 80)
-            : { text: String(tag?.text || '').slice(0, 80), style: cleanNodeStyle(tag?.style) },
+      if (node.tags !== undefined)
+        clean.tags = validateNodeLabels('tags', node.tags).map((tag) =>
+          typeof tag === 'string' ? tag : { text: tag.text, style: cleanNodeStyle(tag.style) },
         );
-      if (Array.isArray(node.icons) && node.icons.length <= 20)
-        clean.icons = node.icons.map((v) => String(v).slice(0, 80));
-      if (node.hyperLink && /^(?:https?:\/\/|notebook-note:[a-z0-9-]+$)/i.test(node.hyperLink))
-        clean.hyperLink = node.hyperLink;
+      if (node.icons !== undefined) clean.icons = validateNodeLabels('icons', node.icons);
+      if (validDrawingLink(node.hyperLink)) clean.hyperLink = node.hyperLink;
       if (node.image) {
         if (
           !safeImage(node.image.url) ||
@@ -353,7 +372,35 @@ export function validateLibrary(items) {
 export function decodeDrawing(asset) {
   if (!isDrawing(asset) || !(asset.bytes instanceof Uint8Array) || asset.bytes.length > MAX_DRAWING)
     fail('不是受支持的图稿文件。');
-  return validateDrawing(JSON.parse(decoder.decode(asset.bytes)));
+  const drawing = validateDrawing(JSON.parse(decoder.decode(asset.bytes)));
+  if (drawing.kind === 'whiteboard') {
+    // Older Excalidraw conversions regenerated text IDs. Recover only a unique,
+    // still-linked card bearing our original header; never guess by position.
+    const elements = drawing.scene.elements,
+      used = new Set(drawing.sources.map((s) => s.id));
+    for (const source of drawing.sources) {
+      if (!source.noteId || elements.some((e) => e.id === source.id)) continue;
+      const matches = elements.filter(
+        (e) =>
+          e.type === 'text' &&
+          !e.isDeleted &&
+          !used.has(e.id) &&
+          e.link === 'notebook-note:' + source.noteId &&
+          e.text?.startsWith(source.name + '\n来源：' + source.tool + '\n'),
+      );
+      if (
+        matches.length !== 1 ||
+        drawing.sources.some(
+          (s) => s !== source && s.noteId === source.noteId && s.name === source.name,
+        )
+      )
+        continue;
+      source.id = matches[0].id;
+      source.legacyHeader = true;
+      used.add(source.id);
+    }
+  }
+  return drawing;
 }
 export const encodeDrawing = (drawing) => encoder.encode(JSON.stringify(validateDrawing(drawing)));
 export function drawingsIn(note) {
@@ -370,16 +417,16 @@ export function drawingsIn(note) {
 }
 export function putDrawing(note, drawing, { preview, expectedRevision } = {}) {
   const next = structuredClone(note),
-    old = next.assets.find((a) => a.id === drawing.id);
+    old = next.assets.find((a) => a.id === drawing.id),
+    current = old && decodeDrawing(old);
   if (
     expectedRevision !== undefined &&
-    (old ? decodeDrawing(old).revision : 0) !== expectedRevision
+    (current
+      ? !sameDrawingVersion(current, drawing) || current.revision !== expectedRevision
+      : expectedRevision !== 0)
   )
     fail('这份图稿已在其他窗口修改，请先导出当前图稿，再重新打开。');
-  const saved = validateDrawing({
-    ...drawing,
-    revision: (old ? decodeDrawing(old).revision : 0) + 1,
-  });
+  const saved = validateDrawing(nextDrawingVersion(drawing, current?.revision || 0));
   const asset = {
     id: saved.id,
     name: saved.title + '.mist-drawing.json',
@@ -404,7 +451,8 @@ export function putDrawing(note, drawing, { preview, expectedRevision } = {}) {
       next.assets.push(image);
       next.markdown = next.markdown.replace(
         `[可编辑图稿](notebook-asset:${saved.id})`,
-        `![${title}](notebook-asset:${saved.previewId})\n\n[可编辑图稿](notebook-asset:${saved.id})`,
+        () =>
+          `![${title}](notebook-asset:${saved.previewId})\n\n[可编辑图稿](notebook-asset:${saved.id})`,
       );
     } else next.assets[index] = image;
   }

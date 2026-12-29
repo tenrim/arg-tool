@@ -1,16 +1,31 @@
-import { validateNote, noteSummary, withHistory, MAX_NOTES } from './model.js';
-import { searchableText } from './management.js';
+import {
+  validateNote,
+  noteSummary,
+  withHistory,
+  MAX_NOTES,
+  MAX_BACKUP,
+  newId,
+  parseBackupPart,
+} from './model.js';
+import { searchableText, cloneImportedNotes } from './management.js';
 export const DB_NAME = 'mist-notebook-v1';
-export function createNotebookStore(factory = globalThis.indexedDB) {
+export function createNotebookStore(factory) {
   let opening;
   function open() {
     if (opening) return opening;
     opening = new Promise((resolve, reject) => {
-      if (!factory) {
+      let backend;
+      try {
+        backend = factory === undefined ? globalThis.indexedDB : factory;
+      } catch {
+        reject(Error('浏览器禁止访问本机笔记存储，请检查网站存储权限。'));
+        return;
+      }
+      if (!backend) {
         reject(Error('浏览器无法使用本机笔记存储。'));
         return;
       }
-      const req = factory.open(DB_NAME, 3);
+      const req = backend.open(DB_NAME, 3);
       let finished = false;
       const timer = setTimeout(() => {
         finished = true;
@@ -97,6 +112,7 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
           fail,
           read,
           index,
+          names.includes('workspace') ? tx.objectStore('workspace') : null,
         );
       } catch (e) {
         fail(e);
@@ -146,6 +162,25 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
         read(s.get(id), (n) => done(n && (!n.deletedAt || includeDeleted) ? n : undefined)),
       ['notes'],
     );
+  // Resolve a part atomically from the database, including the active note.
+  // An unchanged editor can be much older than a different window's last save.
+  const backupPart = (part) =>
+    transaction(
+      'readonly',
+      (s, done, fail, read) => {
+        const records = [];
+        for (const summary of part)
+          read(s.get(summary.id), (note) => {
+            if (!note || note.revision !== summary.revision) {
+              fail(Error('笔记在备份准备后发生变化，请重新点击备份全部笔记。'));
+              return;
+            }
+            records.push(note);
+          });
+        done(records);
+      },
+      ['notes'],
+    );
   const save = (note, options = {}) => {
     validateNote(note);
     if (note.deletedAt) return Promise.reject(Error('请先从回收站恢复笔记。'));
@@ -154,9 +189,11 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
         if (
           old?.deletedAt ||
           (old?.revision || 0) !== note.revision ||
-          (note.revision > 0 && !old)
+          (!old && (note.revision > 0 || options.mustExist))
         ) {
-          fail(Error('这篇笔记已在其他窗口修改或删除。请导出当前内容，再重新打开笔记。'));
+          const error = Error('这篇笔记已在其他窗口修改或删除。请另存草稿副本或导出当前内容。');
+          error.name = 'NoteConflictError';
+          fail(error);
           return;
         }
         read(s.count(), (count) => {
@@ -204,21 +241,78 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
   const remove = (note) => change(note, 'trash'),
     restore = (note) => change(note, 'restore'),
     purge = (note) => change(note, 'purge');
-  const importCopies = (notes) => {
+  const insertCopies = (notes, bundle) => {
     notes.forEach((n) => validateNote(n));
-    return transaction('readwrite', (s, done, fail, read, index) =>
-      read(s.count(), (count) => {
-        if (count + notes.length > MAX_NOTES) {
-          fail(Error('导入后超过 500 篇笔记（含回收站）。'));
-          return;
-        }
-        for (const n of notes) {
-          s.add(n);
-          index.add(noteSummary(n));
-        }
-        done(notes);
-      }),
+    return transaction(
+      'readwrite',
+      (s, done, fail, read, index, workspace) =>
+        read(s.count(), (count) => {
+          if (count + notes.length > MAX_NOTES) {
+            fail(Error('导入后超过 500 篇笔记（含回收站）。'));
+            return;
+          }
+          const insert = (copies) => {
+            // A persisted import is never an unsaved, revision-zero document.
+            const records = copies.map((n) => (n.revision ? n : { ...n, revision: 1 }));
+            for (const n of records) {
+              s.add(n);
+              index.add(noteSummary(n));
+            }
+            done(records);
+          };
+          if (!bundle) return insert(notes);
+          // Reserve fresh destination IDs for *all* parts on first import.
+          // Persist only this private ID index and its progress, in the same
+          // transaction as the notes, so a reload, a second tab or a failed
+          // import cannot split one restore into different link namespaces.
+          const key = 'restore:' + bundle.id,
+            ids = bundle.parts.flat();
+          read(workspace.get(key), (row) => {
+            const state = row?.value || {
+              parts: bundle.parts,
+              destinations: ids.map(() => newId()),
+              restored: [],
+            };
+            if (JSON.stringify(state.parts) !== JSON.stringify(bundle.parts))
+              throw Error('这份备份与已导入的分批备份不匹配。');
+            if (bundle.indexes.some((index) => state.restored.includes(index)))
+              throw Error('本批次已导入这一份，请选择其余备份文件。');
+            const mapping = new Map(ids.map((id, i) => [id, state.destinations[i]]));
+            insert(cloneImportedNotes(notes, mapping));
+            state.restored.push(...bundle.indexes);
+            if (state.restored.length === bundle.parts.length) workspace.delete(key);
+            else workspace.put({ id: key, value: state });
+          });
+        }),
+      bundle ? ['notes', 'note-index', 'workspace'] : ['notes', 'note-index'],
     );
+  };
+  const importBackup = (input) => {
+    const texts = Array.isArray(input) ? input : [input];
+    if (
+      !texts.length ||
+      texts.length > MAX_NOTES ||
+      texts.reduce((sum, text) => sum + new TextEncoder().encode(text).length, 0) > MAX_BACKUP
+    )
+      throw Error('一次导入最多 500 个备份文件、合计 128 MB。');
+    const parts = texts.map(parseBackupPart),
+      bundle = parts[0].bundle;
+    if (
+      parts.some(
+        (part) =>
+          part.bundle?.id !== bundle?.id ||
+          JSON.stringify(part.bundle?.parts) !== JSON.stringify(bundle?.parts),
+      )
+    )
+      throw Error('请选择同一批次的备份文件。');
+    const notes = parts.flatMap((part) => part.notes);
+    if (notes.length > MAX_NOTES || new Set(notes.map((n) => n.id)).size !== notes.length)
+      throw Error('导入的备份包含重复笔记或超过 500 篇。');
+    // Legacy files carry no batch ID. Only explicitly selected files can
+    // safely be treated as one namespace; never match unrelated imports.
+    return bundle
+      ? insertCopies(notes, { ...bundle, indexes: parts.map((part) => part.bundle.index) })
+      : insertCopies(cloneImportedNotes(notes));
   };
   const usage = async () => {
     const rows = await summaries({ includeDeleted: true });
@@ -271,6 +365,7 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
     usage,
     search,
     get,
+    backupPart,
     save,
     saveMany,
     workspaceGet,
@@ -278,7 +373,8 @@ export function createNotebookStore(factory = globalThis.indexedDB) {
     remove,
     restore,
     purge,
-    importCopies,
+    importCopies: (notes) => insertCopies(notes),
+    importBackup,
     close: async () => {
       if (opening) (await opening).close();
       opening = null;

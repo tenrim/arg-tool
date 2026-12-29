@@ -10,6 +10,19 @@ const tokensOf = (value, fallback) => {
 const tokenized = (values) =>
   values.some((value) => [...value].length > 1) || values.every((value) => /^\d+$/u.test(value));
 
+function checkBoundaries(source, target, separator, wordSeparator) {
+  const conflict = (a, b) => a && b && (a.startsWith(b) || b.startsWith(a));
+  for (const row of [source, target]) {
+    if (!tokenized(row)) continue;
+    if (conflict(separator, wordSeparator))
+      throw Error('项间分隔符与词间标记不能相同，也不能互为前缀。');
+    if (row.some((token) => conflict(token, wordSeparator)))
+      throw Error('词间标记不能与映射编码相同或互为前缀，请更换词间标记。');
+    if (row.some((token) => conflict(token, separator)))
+      throw Error('项间分隔符不能与映射编码相同或互为前缀，请更换分隔符。');
+  }
+}
+
 export function runKeyboard(mode, input, options = {}) {
   if (!['qwerty', 'ninekey'].includes(mode)) throw Error('未知键盘任务。');
   if (typeof input !== 'string' || input.length > 65536)
@@ -48,8 +61,7 @@ export function runKeyboard(mode, input, options = {}) {
     /\s|[a-z0-9]/i.test(wordSeparator)
   )
     throw Error('词间标记须为 1–8 个非空白、非字母数字字符。');
-  if (inputTokens && from.some((value) => normalize(value) === normalize(wordSeparator)))
-    throw Error('词间标记不能与映射编码相同，请更换词间标记。');
+  checkBoundaries(source, target, separator, wordSeparator);
   const root = { next: new Map() },
     ambiguousEntries = [];
   for (let i = 0; i < from.length; i++) {
@@ -76,12 +88,13 @@ export function runKeyboard(mode, input, options = {}) {
       at += [...wordSeparator].length;
       continue;
     }
-    if (inputTokens && /\s/u.test(chars[at])) {
-      at++;
-      continue;
-    }
+    // Spaces can be part of a literal multi-character delimiter.
     if (inputTokens && separator && rest.startsWith(separator)) {
       at += [...separator].length;
+      continue;
+    }
+    if (inputTokens && /\s/u.test(chars[at])) {
+      at++;
       continue;
     }
     let node = root,

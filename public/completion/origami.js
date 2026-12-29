@@ -160,6 +160,7 @@ export function mountOrigami(host) {
     camera,
     orbit,
     original,
+    modelTransform,
     sourceURL,
     frame = 0,
     revision = 0,
@@ -193,6 +194,7 @@ export function mountOrigami(host) {
       original,
       currentPattern.getFoldData(),
       runtime.globals.model.getPositionsArray(),
+      modelTransform,
     ),
     mist_fixed_vertices: runtime.globals.model
       .getNodes()
@@ -313,7 +315,11 @@ export function mountOrigami(host) {
   }
   function sync() {
     const g = runtime.globals;
-    if (g.needsSync) g.model.sync();
+    if (g.needsSync) {
+      g.model.sync();
+      // Capture the solver's own rest geometry before advancing the first frame.
+      modelTransform = { rest: g.model.getPositionsArray().slice(), scale: g.scale };
+    }
     if (g.simNeedsSync) g.model.syncSolver();
     hasModel = g.model.getNodes().length > 0;
   }

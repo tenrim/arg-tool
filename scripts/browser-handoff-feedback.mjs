@@ -520,6 +520,23 @@ try {
     const report = page.locator('#report-dialog');
     await report.locator('#report-description').fill('点击按钮之后没有显示结果');
     await report.locator('#report-files').setInputFiles({
+      name: 'previous.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('previous'),
+    });
+    await page.waitForFunction(() => !document.getElementById('report-send').disabled);
+    assert.match(await report.locator('#report-preview').inputValue(), /previous\.txt/);
+    await report.locator('#report-files').setInputFiles(
+      ['a', 'b', 'c'].map((name) => ({
+        name,
+        mimeType: 'text/plain',
+        buffer: Buffer.from(name),
+      })),
+    );
+    assert.match(await report.locator('#report-status').textContent(), /不含附件/);
+    assert.match(await report.locator('#report-preview').inputValue(), /自选附件：无$/);
+    assert.doesNotMatch(await report.locator('#report-preview').inputValue(), /previous\.txt/);
+    await report.locator('#report-files').setInputFiles({
       name: 'sample.txt',
       mimeType: 'text/plain',
       buffer: Buffer.from('USER_SELECTED_ATTACHMENT'),
@@ -561,6 +578,12 @@ try {
     });
     await page.locator('#ct-encoding [data-report-error]').click();
     assert.equal(await report.evaluate((n) => n.open), true);
+    assert.equal(await report.locator('#report-description').inputValue(), '');
+    assert.equal(await report.locator('#report-files').evaluate((node) => node.files.length), 0);
+    assert.equal(await report.locator('#report-status').textContent(), '');
+    const nextPreview = await report.locator('#report-preview').inputValue();
+    assert.ok(!nextPreview.includes(posts[1].id));
+    assert.match(nextPreview, /自选附件：无$/);
     await page.keyboard.press('Escape');
     await hexITRecording(page);
     assert.deepEqual(errors, []);

@@ -8,12 +8,12 @@ export function coordinate(value, latitude) {
     body = hemisphere ? s.slice(0, -1).trim() : s;
   if (hemisphere && !(latitude ? 'NS' : 'EW').includes(hemisphere))
     throw Error('纬度用 N / S，经度用 E / W。');
-  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(body);
-  const parts = decimal
-    ? [body, body]
-    : body.match(
-        /^([+-]?\d+(?:\.\d+)?)\s*(?:°|D|\s)\s*(?:(\d+(?:\.\d+)?)\s*["″S]|(\d+(?:\.\d+)?)(?:(?:\s*['′M]|\s)\s*(?:(\d+(?:\.\d+)?)\s*["″S]?)?)?)?$/,
-      );
+  const decimal = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?)\s*°?$/.exec(body);
+  const parts =
+    decimal ||
+    body.match(
+      /^([+-]?\d+(?:\.\d+)?)\s*(?:°|D|\s)\s*(?:(\d+(?:\.\d+)?)\s*["″S]|(\d+(?:\.\d+)?)(?:(?:\s*['′M]|\s)\s*(?:(\d+(?:\.\d+)?)\s*["″S]?)?)?)?$/,
+    );
   if (!parts) throw Error('坐标写法如 39.9 或 39°54′0″N。');
   const negative = parts[1].startsWith('-'),
     degrees = Number(parts[1]),
@@ -31,10 +31,11 @@ export function dms(value, latitude) {
   const ticks = Math.round(Math.abs(value) * 3600 * 1000),
     d = Math.floor(ticks / 3600000),
     m = Math.floor((ticks % 3600000) / 60000),
-    s = (ticks % 60000) / 1000;
-  return `${d}°${m}′${s.toFixed(3)}″${latitude ? (value < 0 ? 'S' : 'N') : value < 0 ? 'W' : 'E'}`;
+    s = (ticks % 60000) / 1000,
+    negative = value < 0 || Object.is(value, -0);
+  return `${d}°${m}′${s.toFixed(3)}″${latitude ? (negative ? 'S' : 'N') : negative ? 'W' : 'E'}`;
 }
-export function distanceBearing(lat1, lon1, lat2, lon2) {
+export function distanceBearing(lat1, lon1, lat2, lon2, radius = 6371.0088) {
   for (const [lat, lon] of [
     [lat1, lon1],
     [lat2, lon2],
@@ -44,31 +45,32 @@ export function distanceBearing(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180,
     a = lat1 * rad,
     b = lat2 * rad,
-    dlat = (lat2 - lat1) * rad,
-    dlon = (lon2 - lon1) * rad;
-  const h = Math.min(
-      1,
-      Math.max(0, Math.sin(dlat / 2) ** 2 + Math.cos(a) * Math.cos(b) * Math.sin(dlon / 2) ** 2),
-    ),
-    distance = 6371.0088 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    delta = lon2 - lon1,
+    longitude = Math.abs(delta) > 180 ? delta - Math.sign(delta) * 360 : delta;
   const undefinedDirection =
-    distance < 1e-8 || Math.abs(h - 1) < 1e-14 || Math.abs(lat1) === 90 || Math.abs(lat2) === 90;
-  const bearing =
-    (Math.atan2(
-      Math.sin(dlon) * Math.cos(b),
-      Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(dlon),
-    ) /
-      rad +
-      360) %
-    360;
-  const reverseBearing =
-    (Math.atan2(
-      -Math.sin(dlon) * Math.cos(a),
-      Math.cos(b) * Math.sin(a) - Math.sin(b) * Math.cos(a) * Math.cos(dlon),
-    ) /
-      rad +
-      360) %
-    360;
+    (lat1 === lat2 && longitude === 0) ||
+    (lat1 === -lat2 && Math.abs(longitude) === 180) ||
+    Math.abs(lat1) === 90 ||
+    Math.abs(lat2) === 90;
+
+  // Project the destination onto the start's local east/north axes. Measure
+  // from the nearer meridian (0° or 180°) to retain very small separations
+  // at either end of the great circle without subtracting nearly equal cosines.
+  const opposite = Math.abs(longitude) > 90,
+    residual = (opposite ? 180 - Math.abs(longitude) : Math.abs(longitude)) * rad,
+    sinLon = Math.sign(longitude) * Math.sin(residual),
+    correction = (opposite ? -2 : 2) * Math.sin(residual / 2) ** 2,
+    east = sinLon * Math.cos(b),
+    north =
+      Math.sin((opposite ? lat2 + lat1 : lat2 - lat1) * rad) +
+      Math.sin(a) * Math.cos(b) * correction,
+    reverseNorth =
+      Math.sin((opposite ? lat1 + lat2 : lat1 - lat2) * rad) +
+      Math.sin(b) * Math.cos(a) * correction,
+    dot = Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(longitude * rad),
+    distance = radius * Math.atan2(Math.hypot(east, north), dot),
+    bearing = (Math.atan2(east, north) / rad + 360) % 360,
+    reverseBearing = (Math.atan2(-sinLon * Math.cos(a), reverseNorth) / rad + 360) % 360;
   return {
     distance,
     bearing: undefinedDirection ? null : bearing,
@@ -81,21 +83,24 @@ export function timeValue(kind, text) {
   if (!text) throw Error('请填写时间。');
   let ms;
   if (kind === 'iso') {
-    if (
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(text)
-    )
+    const fields =
+      /^(\d{4}|[+-]\d{6})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.exec(
+        text,
+      );
+    if (!fields || fields[1] === '-000000')
       throw Error('ISO 时间必须带时区，例如 2026-10-08T12:00:00+08:00。');
-    const [year, month, day] = text.slice(0, 10).split('-').map(Number),
-      date = new Date(0);
-    date.setUTCFullYear(year, month, 0);
+    const [, year, month, day, hour, minute, second] = fields.map(Number);
+    // Reduce the proleptic Gregorian year into one complete leap-year
+    // cycle, including years at the two limits of Date's supported range.
+    const end = new Date(Date.UTC(2000 + (year % 400), month, 0));
     if (
       month < 1 ||
       month > 12 ||
       day < 1 ||
-      day > date.getUTCDate() ||
-      +text.slice(11, 13) > 23 ||
-      +text.slice(14, 16) > 59 ||
-      Number(text.slice(17, 19) || 0) > 59
+      day > end.getUTCDate() ||
+      hour > 23 ||
+      minute > 59 ||
+      second > 59
     )
       throw Error('日期或时间不存在。');
     ms = Date.parse(text);
@@ -121,6 +126,7 @@ export function formatTime(ms, timezone) {
   const d = new Date(ms),
     local = new Intl.DateTimeFormat('zh-CN', {
       timeZone: timezone,
+      era: 'short',
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

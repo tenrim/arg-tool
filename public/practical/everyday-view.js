@@ -132,9 +132,9 @@ function rowsFor(id, r, fmtValue = fmt) {
       ];
     case 'electricity-cost':
       return [
-        ['每日耗电', fmt(r.daily, 'kWh')],
-        ['合计耗电', fmt(r.total, 'kWh')],
-        ['估算电能费用', fmt(r.cost, '元')],
+        ['每日耗电', fmt(r.exact.daily, 'kWh')],
+        ['合计耗电', fmt(r.exact.total, 'kWh')],
+        ['估算电能费用', fmt(r.exact.cost, '元')],
       ];
     case 'battery-runtime':
       return [
@@ -176,13 +176,11 @@ export function mountEveryday(main) {
       const v = values(),
         r = calculateEveryday(id, v),
         rows = rowsFor(id, r, (n, unit = '') => String(n) + (unit ? ' ' + unit : ''));
+      const summary = new Intl.NumberFormat('zh-CN', { maximumSignificantDigits: 4 });
       const concise = rowsFor(
         id,
         r,
-        (n, unit = '') =>
-          '约 ' +
-          Number(n.toPrecision(4)).toLocaleString('zh-CN', { maximumSignificantDigits: 4 }) +
-          (unit ? ' ' + unit : ''),
+        (n, unit = '') => '约 ' + summary.format(n) + (unit ? ' ' + unit : ''),
       );
       const conditions = definitions
         .filter((d) => !d.when || d.when(v))

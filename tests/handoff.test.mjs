@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   snapshot,
+  snapshotFile,
+  isPrintableText,
+  readableUtf8,
   recommendations,
   compatibleTargets,
   groupTargets,
@@ -17,6 +20,72 @@ test('handoff preserves binary bytes, CRLF and BOM; never decodes invalid UTF-8'
   assert.equal(snapshot({ text: 'a\r\nb' }).text, 'a\r\nb');
   assert.equal(snapshot({ bytes: new Uint8Array([239, 187, 191, 65]) }).text, '\uFEFFA');
   assert.throws(() => snapshot({ bytes: new Uint8Array(MAX_HANDOFF_BYTES + 1) }), /32 MB/);
+});
+test('long handoff filenames retain complete graphemes at the attachment boundary', () => {
+  const prefix = 'x'.repeat(179);
+  for (const tail of ['🎯.txt', 'e\u0301.txt', '🕵️‍♀️.txt']) {
+    const source = snapshot({ text: '原文', name: prefix + tail });
+    assert.equal(source.name, prefix);
+    assert.equal(source.text, '原文');
+  }
+});
+test('readable prefixes remain text, complete images retain their trailing bytes', () => {
+  assert.equal(isPrintableText('BMW\0TRIAL'), false);
+  assert.equal(isPrintableText('BMW\tTRIAL\r\n'), true);
+  assert.equal(isPrintableText(null), false);
+  for (const text of [
+    'BMW 320i',
+    'PKU 北京大学',
+    'GIF89a',
+    'GIF89a sample, stars',
+    '%PDF-1.4 is an example',
+    'BZh9 key',
+    'ID3 guide',
+    '\uFEFFcafé★\r\n',
+  ]) {
+    const data = snapshot({ bytes: new TextEncoder().encode(text) });
+    assert.equal(data.text, text);
+    assert.equal(data.name, '处理结果.txt');
+    assert.match(data.mime, /^text\/plain/);
+  }
+  for (const byte of [0, 1, 8, 11, 12, 31, 127, 128, 255]) {
+    assert.equal(readableUtf8(new Uint8Array([65, byte, 66])), null);
+  }
+  assert.equal(readableUtf8(new TextEncoder().encode('A\u0080B')), null);
+  const bytes = new Uint8Array(
+    Buffer.concat([
+      Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'),
+      Buffer.from('原始尾注'),
+    ]),
+  );
+  const result = snapshot({ bytes });
+  assert.equal(result.mime, 'image/gif');
+  assert.equal(result.name, '处理结果.gif');
+  assert.deepEqual(result.bytes, bytes);
+  const fileBytes = Buffer.from(bytes),
+    archived = snapshot({ bytes: fileBytes });
+  fileBytes.fill(0);
+  assert.deepEqual(archived.bytes, bytes);
+});
+test('files, published results and raw bytes agree on WAV, including a nonzero view offset', async () => {
+  const bytes = new Uint8Array(
+    Buffer.from(
+      '004f524946462600000057415645666d74201000000001000100401f0000401f00000100080064617461020000008081',
+      'hex',
+    ),
+  ).subarray(2);
+  for (const result of [
+    snapshot({ bytes }),
+    snapshot({ bytes, type: 'application/octet-stream' }),
+    await snapshotFile(new File([bytes], '录音.wav')),
+  ]) {
+    assert.equal(result.mime, 'audio/wav');
+    assert.match(result.name, /\.wav$/);
+    assert.deepEqual(result.bytes, bytes);
+  }
+  const mime = 'audio/webm;codecs=opus';
+  assert.equal(snapshot({ bytes: new Uint8Array([255]), type: mime }).mime, mime);
+  assert.equal(snapshot({ bytes: new Uint8Array([255]), mime }).mime, mime);
 });
 test('recommendations use registered targets, prioritize source and never invent lookup/model links', () => {
   const native = ['native:file', 'native:hex-editor', 'native:image'].map((id) => ({

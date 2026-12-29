@@ -65,8 +65,11 @@ export function mountNativeWorkspaces({
         hide(node);
     }
   }
-  function selectDirectionFields(panel, entry, direction) {
-    const choices = entry.open.nativeDirections || [],
+  function selectDirectionFields(panel, entry, direction, op) {
+    // Registered native tools backed by an operation pair use op in the URL,
+    // while other native tools use direction. Observe both registered forms.
+    const paired = Boolean(entry.open.operationControls?.length);
+    const choices = paired ? entry.open.operationControls : entry.open.nativeDirections || [],
       selectors = new Map();
     for (const choice of choices)
       for (const { selector, value, event } of choice.controls || []) {
@@ -80,6 +83,9 @@ export function mountNativeWorkspaces({
       const control = panel.querySelector(selector);
       if (control?.tagName !== 'SELECT') continue;
       fields.add(selector);
+      // Compound selections observe existing parameter and direction fields.
+      // Each retains its own label, options and live value.
+      if (entry.open.preserveSelection) continue;
       const options = [...control.options],
         label = control.closest('label')?.querySelector(':scope>span'),
         value = control.value;
@@ -88,7 +94,10 @@ export function mountNativeWorkspaces({
       control.value = value;
       if (label) label.textContent = control.dataset.directionLabel || '方向';
     }
-    let selected = direction || choices[0]?.id;
+    const key = paired ? 'op' : 'id';
+    let selected =
+      (paired ? op : direction) ||
+      (entry.open.preserveSelection ? getSelection(entry).direction : choices[0]?.[key]);
     const changed = () => {
       if (destroyed || active !== entry.id) return;
       const choice = choices.find(
@@ -105,8 +114,16 @@ export function mountNativeWorkspaces({
             );
           }),
       );
-      if (!choice || choice.id === selected) return;
-      selected = choice.id;
+      if (!choice || choice[key] === selected) return;
+      selected = choice[key];
+      if (paired) {
+        document.dispatchEvent(
+          new CustomEvent('arg:capability-direction', {
+            detail: { capabilityId: entry.id, op: choice.op },
+          }),
+        );
+        return;
+      }
       document.dispatchEvent(
         new CustomEvent('arg:capability-native-direction', {
           detail: { id: entry.id, direction: choice.id },
@@ -159,7 +176,10 @@ export function mountNativeWorkspaces({
           next: node.nextSibling,
           labelVisibility: node.dataset.labelVisibility,
         });
-      inputCard.querySelector('[data-ui=card-title]').after(...sources);
+      // Keep the shared picker available, but put the active text input
+      // first when a task opens in text mode (e.g. colour codes).
+      const firstInput = inputCard.querySelector('.ct-input:not([hidden])');
+      (firstInput || inputCard.querySelector('[data-ui=card-title]')).after(...sources);
       for (const node of sources)
         if (node.contains(document.getElementById('analysis-input')))
           setFieldLabelVisibility(node, 'screen-reader');
@@ -210,7 +230,8 @@ export function mountNativeWorkspaces({
       target.operationControls?.find((mapping) => mapping.op === op)?.controls || [];
     const nativeDirection =
       target.nativeDirections?.find((item) => item.id === direction) ||
-      target.nativeDirections?.[0];
+      (target.preserveSelection ? undefined : target.nativeDirections?.[0]);
+    const byteFormat = (entry.taskId || entry.variantId || entry.id) === 'native:utf8';
     for (const { selector, value, event = 'change' } of [
       ...(nativeDirection?.controls || target.controls || []),
       ...operations,
@@ -228,7 +249,14 @@ export function mountNativeWorkspaces({
         return false;
       const read = () => (control.type === 'checkbox' ? control.checked : control.value);
       const previous = read();
-      if (control.type === 'checkbox') control.checked = Boolean(value);
+      if (byteFormat && selector === '#basics-format') {
+        // The topic already selects Unicode scalars vs UTF-8 bytes. All
+        // four byte representations remain editable within this member.
+        const options = [...control.options];
+        directionFields.set(control, { options });
+        control.replaceChildren(...options.filter((option) => option.value !== 'codepoint'));
+        control.value = control.dataset.byteFormat || String(value);
+      } else if (control.type === 'checkbox') control.checked = Boolean(value);
       else control.value = String(value);
       const detail = { uiSource: 'navigation', unchanged: previous === read() };
       control.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
@@ -260,7 +288,8 @@ export function mountNativeWorkspaces({
       '#element-spelling-mode',
       '#keyboard-mode',
     ]);
-    const directionSelectors = selectDirectionFields(panel, entry, nativeDirection?.id);
+    const directionSelectors = selectDirectionFields(panel, entry, nativeDirection?.id, op);
+    if (byteFormat) modeSelectors.delete('#basics-format');
     for (const option of nativeDirection?.controls || target.controls || [])
       if (modeSelectors.has(option.selector) && !directionSelectors.has(option.selector))
         hide(panel.querySelector(option.selector)?.closest('label'));
@@ -380,13 +409,7 @@ export function mountNativeWorkspaces({
           if (!current) return image.file;
           if (imageTools.getRevision().viewRevision !== revision.viewRevision)
             throw Error('图片视图已经变化，请重新选择素材。');
-          const canvas = document.getElementById('image-canvas');
-          const blob = await new Promise((resolve, reject) =>
-            canvas.toBlob(
-              (value) => (value ? resolve(value) : reject(Error('无法读取图片视图。'))),
-              'image/png',
-            ),
-          );
+          const blob = await imageTools.readViewPNG();
           if (
             imageTools.getImage() !== image ||
             imageTools.getRevision().viewRevision !== revision.viewRevision

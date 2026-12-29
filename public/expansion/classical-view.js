@@ -17,8 +17,7 @@ export function mountClassical(host) {
         return value.field;
       }),
     ];
-    const view = ConversionWorkbench({ id, settings });
-    view.input.maxLength = 65536;
+    const view = ConversionWorkbench({ id, settings, inputLimit: { codeUnits: 65536 } });
     panels.push(panel(host, id, cipher.label, view.root));
     sessions[id] = taskSession(view, {
       id,

@@ -95,10 +95,13 @@ export async function telegraph(
 ) {
   const { forward, back } = await codeTables();
   if (!decode) {
-    const src =
-      cccMode === 'digits'
-        ? strictText(input).replace(/\s/gu, '').toUpperCase()
-        : writeFixed(input, b32, 5);
+    let src =
+      cccMode === 'digits' ? strictText(input).replace(/\s/gu, '') : writeFixed(input, b32, 5);
+    // Unicode case folding can expand one invalid input character into several valid digits.
+    const invalid = src.match(/[^A-Za-z2-7=]/u);
+    if (invalid)
+      requireCodec(false, '「' + invalid[0] + '」不在 Base32 字表中，请使用 A～Z、a～z、2～7。');
+    src = src.toUpperCase();
     requireCodec(/^[A-Z2-7]*={0,6}$/.test(src), '需要 Base32 字符 A～Z、2～7，可带末尾填充。');
     if (src.includes('=')) readFixed(src, b32, 5, 'required');
     const chars = src.replace(/=+$/, '');

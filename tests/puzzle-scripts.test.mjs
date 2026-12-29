@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { eyeSamples } from '../public/vendor/puzzle-codecs/tables/eyes.js';
-import { noitaEyes, splitEyes, eyeDirection } from '../public/puzzle-codecs/eyes.js';
+import { eyeSamples } from '../public/puzzle-codecs/tables/eyes.js';
+import { noitaEyes, splitEyes, eyeDirection, eyeRows } from '../public/puzzle-codecs/eyes.js';
+import { convertPuzzle } from '../public/puzzle-codecs/engine.js';
+import { detectCodecs } from '../public/puzzle-codecs/recognition.js';
 import { readEyeGrid } from '../public/puzzle-codecs/eye-image.js';
-import { glyphCodec, glyphTable, editGlyph } from '../public/puzzle-codecs/glyphs.js';
+import {
+  glyphCodec,
+  glyphTable,
+  editGlyph,
+  undoGlyphInput,
+} from '../public/puzzle-codecs/glyphs.js';
 import { vowels, consonants, trunic, trunicCode } from '../public/puzzle-codecs/trunic.js';
-import { dni } from '../public/puzzle-codecs/dni.js';
+import { dni, dniInputDigit } from '../public/puzzle-codecs/dni.js';
 import { flute } from '../public/puzzle-codecs/music.js';
 import { melodyBytes } from '../public/puzzle-codecs/playback.js';
 import { drawing } from '../public/puzzle-codecs/drawing.js';
@@ -186,6 +193,28 @@ test('银河字母近似与私用区转写接受 Windows 和旧 Mac 的换行', 
       assert.equal(glyphCodec('galactic', coded.replace(' ', line), true, options).text, 'AB CD');
   }
 });
+test('游戏文字文件按 CR、LF、CRLF 及混合换行读出同一组点阵或眼睛', async () => {
+  for (const [id, text, settings] of [
+    ['noita-runes', 'AB CDEF'],
+    ['galactic', 'AB CDEF'],
+    ['fez', 'AB CDEF'],
+    ['fez', '1 2 3 10', { fezSet: 'numbers' }],
+    ['fez', '↑ RT ↓ A', { fezSet: 'moves' }],
+    ['noita-eyes', 'AB CDEF '],
+  ]) {
+    const options = { wrap: 3, rowLength: 3, ...settings };
+    const encoded = await convertPuzzle({ id, text, options });
+    for (const separators of [['\r'], ['\n'], ['\r\n'], ['\r', '\r\n', '\n']]) {
+      let i = 0;
+      const raw = encoded.text.replaceAll('\n', () => separators[i++ % separators.length]);
+      if (id === 'noita-eyes') assert.deepEqual(eyeRows(raw), encoded.diagram.rows);
+      assert.ok(detectCodecs(raw).has(id), id);
+      const file = new File([raw], '图案.txt', { type: 'text/plain' });
+      const decoded = await convertPuzzle({ id, file, decode: true, options });
+      assert.equal(decoded.text, text, id);
+    }
+  }
+});
 
 test('FEZ 的右起竖排、末列占位、共享字形、异体数字和方块旋转', () => {
   const run = (s, options = {}) => glyphCodec('fez', s, false, options);
@@ -216,6 +245,58 @@ test('FEZ 的右起竖排、末列占位、共享字形、异体数字和方块�
   assert.throws(() => run('11', { fezSet: 'numbers' }));
 });
 
+test('FEZ 撤回和编码按相同的原文符号分格，保留前文分隔符、字形和换行', () => {
+  for (const [fezSet, source, expected] of [
+    ['moves', '↑→↓', '↑→'],
+    ['moves', '上右下', '上右'],
+    ['moves', '左跳跃', '左'],
+    ['moves', 'LT，RT，A', 'LT，RT'],
+    ['moves', 'UP down LEFT  ', 'UP down'],
+    ['numbers', '0,10,3', '0,10'],
+    ['numbers', '３，10', '３'],
+    ['letters', '[K/Q][u/v]', '[K/Q]'],
+    ['letters', 'A  ', 'A '],
+    ['letters', 'AB\r\n', 'AB'],
+  ]) {
+    const opts = { fezSet };
+    const rest = undoGlyphInput('fez', source, opts);
+    assert.equal(rest, expected);
+    const tiles = (s) => glyphCodec('fez', s, false, opts).diagram.rows.flat().filter(Boolean);
+    assert.equal(tiles(rest).length, tiles(source).length - 1);
+  }
+});
+
+test('FEZ 仅允许最左列底部连续补空，转换和编辑都拒绝缺格', () => {
+  const opts = { fezSet: 'moves', reading: 'columns', wrap: 3 };
+  const row = (mask) =>
+    ['110', '110', '000']
+      .map((bits) =>
+        Array.from(mask, (k) => (k === '-' ? '---' : k === ' ' ? '000' : bits)).join(' '),
+      )
+      .join('\n');
+  const read = (s) => glyphCodec('fez', s, true, opts);
+  for (const rows of [
+    ['A-A'],
+    ['AA', 'A-'],
+    ['-A', 'AA'],
+    ['AA', '-A', 'AA'],
+    ['AA', '--'],
+    ['AAA', 'A'],
+  ]) {
+    const input = rows.map(row).join('\n\n');
+    assert.throws(() => read(input), /列.*格.*底部/);
+    assert.throws(() => editGlyph('fez', input, 'A', opts), /列.*格.*底部/);
+    assert.throws(() => editGlyph('fez', input, null, opts), /列.*格.*底部/);
+  }
+  for (const last of ['-A', 'A']) {
+    const input = [row('AA'), row(last), row(last)].join('\n');
+    assert.equal(read(input).text, 'A A A A');
+    assert.equal(read(editGlyph('fez', input, 'A', opts)).text, 'A A A A A');
+  }
+  assert.equal(read(row('A A')).text, 'A   A');
+  assert.throws(() => glyphCodec('fez', row('A-A'), true, { ...opts, reading: 'row' }), /竖排末列/);
+});
+
 test('Trunic 和 Tuneic 共用 18 元音、24 辅音，全部 864 对顺逆组合往返', () => {
   assert.equal(vowels.length, 18);
   assert.equal(consonants.length, 24);
@@ -242,6 +323,16 @@ test('Trunic 和 Tuneic 共用 18 元音、24 辅音，全部 864 对顺逆组�
     assert.equal(trunic('tuneic', ipa, false, { musicOutput: 'degree' }).text, "1 3' 6'");
   }
   assert.equal(trunic('trunic', '⟦000000.11011⟧', true).text, 'ɑɹ');
+  for (const [source, normalized] of [
+    ['/s/', 's'],
+    ['/s / t/', 's / t'],
+    ['s / t', 's / t'],
+  ]) {
+    const coded = trunic('trunic', source, false).text;
+    assert.equal(trunic('trunic', coded, true).text, normalized);
+    assert.equal(trunic('trunic', '/ ' + coded + ' /', true).text, normalized);
+  }
+  assert.throws(() => trunic('trunic', '///', false), /一次可录入/);
   assert.equal(trunic('tuneic', '1 3’ 6’', true).text, 'ɑɹ');
   assert.equal(trunic('tuneic', '1 3′ 6′', true).text, 'ɑɹ');
   assert.equal(trunic('tuneic', 'C4 Db4', true).text, 's');
@@ -252,6 +343,12 @@ test('Trunic 和 Tuneic 共用 18 元音、24 辅音，全部 864 对顺逆组�
 });
 
 test('D’ni 以 25 为进位，保持大数精度，拒绝越界及不完整括号', () => {
+  assert.equal(dniInputDigit('', 3), '[3]');
+  for (const input of ['1 2', '1,2', '1·2', '[1][2]', '【1】【2】']) {
+    const append = (digit) => dni(input + ' ' + dniInputDigit(input, digit), true).text;
+    assert.equal(append(3), '678');
+    assert.throws(() => append('X'), /独立/);
+  }
   assert.equal(dni('25', false).text, '[1] [0]');
   assert.equal(dni('25', false, { special25: true }).text, '[X]');
   assert.equal(dni('[X]', true).text, '25');

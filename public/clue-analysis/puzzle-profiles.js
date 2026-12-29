@@ -6,6 +6,8 @@ import { KEYBOARD_MAPPINGS } from '../expansion/keyboard-core.js';
 // Detection and dispatch only. Algorithms and defaults stay with their original owners.
 const alpha = (text) => /^[A-Za-z0-9\s.,!?':;()#/_-]+$/.test(text) && /[A-Za-z]{3}/.test(text);
 const bits = (text) => /^[01\s]+$/.test(text) && /[01]/.test(text);
+const hanziText = (text) =>
+  text.length <= 4000 && /\p{Script=Han}/u.test(text) && [...text].length <= 2000;
 const rows = [];
 const add = (id, title, capabilityId, engine, options, matches, extra = {}) =>
   rows.push({
@@ -426,7 +428,7 @@ for (const [mode, title] of [
     'native:' + (['simplified', 'traditional'].includes(mode) ? 'hanzi-' + mode : 'hanzi-pinyin'),
     'hanzi',
     { mode },
-    (text) => /\p{Script=Han}/u.test(text) && text.length <= 2000,
+    hanziText,
     { exploratory: true },
   );
 for (const table of ['cn', 'tw'])
@@ -468,7 +470,7 @@ add(
 );
 
 for (const [mode, title, matches] of [
-  ['properties', '汉字完整属性', (text) => /\p{Script=Han}/u.test(text) && text.length <= 2000],
+  ['properties', '汉字完整属性', hanziText],
   ['component', '汉字部件反查', (text) => /^\p{Script=Han}{1,4}$/u.test(text)],
   ['sound', '拼音反查汉字', (text) => /^[a-züāáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]{1,8}[0-5]?$/i.test(text)],
   ['stroke', '笔画数反查', (text) => /^\d{1,2}$/.test(text) && +text >= 1 && +text <= 64],

@@ -3,14 +3,21 @@ import { encodeText, decodeText } from './charset.js';
 import { requireCodec, utf8, strictText, hexOf, printable, parseHex } from './bits.js';
 import { multiFormats } from './multibase.js';
 import { bitString } from './byte-io.js';
-import { variants128 } from './options.js';
+import { variants128, visibleOption } from './options.js';
 import { embedPadding, paddingReport } from './padding.js';
 import { variationRuns } from './emoji.js';
 import { inferredStride, rpuntaieFile, read128Input } from './blocks128.js';
 
+const integerWords = 851;
+const decimalLimit = Math.ceil(integerWords * 16 * Math.log10(2));
+const integerError = '十进制整数最多可占 ' + integerWords + ' 个 Proquint 词。';
 function decimalBytes(s) {
-  requireCodec(/^\d{1,4096}$/.test(s), '请输入不超过 4096 位的十进制非负整数。');
+  requireCodec(
+    s.length <= decimalLimit && /^\d+$/.test(s),
+    '请输入不超过 ' + decimalLimit + ' 位的十进制非负整数。',
+  );
   const hex = BigInt(s).toString(16);
+  requireCodec(hex.length <= integerWords * 4, integerError);
   return parseHex(hex.padStart(Math.ceil(hex.length / 4) * 4, '0'));
 }
 function addressBytes(s) {
@@ -21,14 +28,6 @@ function addressBytes(s) {
   );
   return Uint8Array.from(parts, Number);
 }
-function optionsFor(id, options) {
-  const o = { ...options };
-  if (id === 'custom-base' && o.padType) {
-    if (o.padType === 'custom') requireCodec(o.padding, '请填写自定义填充符。');
-    else o.padding = o.padType === 'auto' ? '=' : '';
-  }
-  return o;
-}
 function decodeOutput(id, bytes, o) {
   requireCodec(bytes.length, '当前材料只读到 0 字节，请检查是否只粘贴了前缀、换行或长度标记。');
   let text;
@@ -36,7 +35,7 @@ function decodeOutput(id, bytes, o) {
     requireCodec(bytes.length === 4, 'IPv4 地址需要两个 Proquint 词。');
     text = bytes.join('.');
   } else if (id === 'proquint' && o.quantity === 'number') {
-    requireCodec(bytes.length > 0 && bytes.length <= 1702, '十进制转换最多 851 个词。');
+    requireCodec(bytes.length <= integerWords * 2, integerError);
     text = String(BigInt('0x' + hexOf(bytes).replaceAll(' ', '')));
   } else {
     try {
@@ -62,6 +61,11 @@ function decodeOutput(id, bytes, o) {
       (binary ? ' · 非可打印文本，已按十六进制显示，下载保留原字节。' : ''),
   };
 }
+function profile128(variant = 'latin', chunk = 7) {
+  // Escaped and seven-bit streams have no block size. Reversing one should
+  // preserve any previous block-size choice for the block-based formats.
+  return visibleOption('base128', 'chunk', { variant }) ? { variant, chunk } : { variant };
+}
 async function compare128(text, o) {
   const matches = [];
   for (const [variant, label] of variants128) {
@@ -71,16 +75,13 @@ async function compare128(text, o) {
       if (!chunk) continue;
       const bytes = await byteCodec('base128', text, true, { ...o, chunk, variant });
       if (!bytes.length) continue;
-      const description =
-        label +
-        (['latin', 'greek', 'cyrillic', 'raw', 'custom'].includes(variant)
-          ? '（块长 ' + chunk + '）'
-          : '');
+      const profile = profile128(variant, chunk);
+      const description = label + (profile.chunk ? '（块长 ' + profile.chunk + '）' : '');
       const same = matches.find(
         (x) => x.bytes.length === bytes.length && x.bytes.every((b, i) => b === bytes[i]),
       );
       if (same) same.labels.push(description);
-      else matches.push({ bytes, variant, chunk, labels: [description] });
+      else matches.push({ bytes, ...profile, labels: [description] });
     } catch (e) {
       if (e.code !== 'INPUT_INVALID') throw e;
     }
@@ -121,7 +122,7 @@ function pad(text, decode, o) {
 }
 
 export async function convertBytes(id, input, decode = false, options = {}) {
-  const o = optionsFor(id, options);
+  const o = { ...options };
   if (id === 'base-padding')
     return pad(typeof input === 'string' ? input : strictText(input), decode, o);
   if (decode) {
@@ -181,6 +182,8 @@ export async function convertBytes(id, input, decode = false, options = {}) {
     text,
     bytes: raw,
     blocks,
+    ...(id === 'base128' ? profile128(o.variant, o.chunk) : {}),
+    ...(id === 'ecoji' ? { version: Number(o.version) === 1 ? '1' : '2' } : {}),
     inputLength: bytes.length,
     note:
       bytes.length +

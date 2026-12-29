@@ -52,6 +52,9 @@ try {
       const page = await context.newPage();
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto('https://arg.test/#home');
+      // The registry may resolve before the time-sliced workbench mounts its
+      // sidebar. Check the finished UI as well as the catalogue count.
+      await page.waitForFunction(() => document.documentElement.dataset.startupState === 'ready');
       await page.waitForFunction(async () => {
         const { loadRegistry } = await import('./capabilities/registry.js');
         const registry = await loadRegistry();

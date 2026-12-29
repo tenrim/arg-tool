@@ -54,13 +54,15 @@
   </template>
 </head>
 <body class="scanlines">
-  <div hidden id="app-startup" role="status" aria-live="polite" aria-busy="true">
+  <div id="app-startup" role="status" aria-live="polite">
     <div class="startup-content">
       <img class="startup-logo" fetchpriority="high" src="./branding/20261028-toolbox/logo.svg" width="64" height="64" alt="">
       <div class="startup-symbol" aria-hidden="true"><span></span><span></span><span></span></div>
       <p class="startup-brand">迷雾工具箱</p>
-      <p id="startup-message">正在准备工具…</p>
-      <a id="startup-retry" href="./index.html">重新加载</a>
+      <p id="startup-message">正在准备工具…若长时间没有响应，请检查网络后重新加载。</p>
+      <!-- ui:startup-retry -->
+      <form method="get" target="_blank" rel="noopener"><button id="startup-retry" type="submit">在新标签页重新加载</button></form>
+      <!-- /ui:startup-retry -->
     </div>
   </div>
   <noscript>迷雾工具箱在本地浏览器中运行，请启用 JavaScript 使用工具。</noscript>

@@ -23,7 +23,12 @@ export function mountVirtualKeyboard(host) {
   const id = 'virtual-keyboard',
     layout = Select({ id: id + '-layout' }),
     layer = Select({ id: id + '-layer' }),
-    text = Textarea({ id: id + '-input', minRows: 4, autoSize: true }),
+    text = Textarea({
+      id: id + '-input',
+      minRows: 4,
+      autoSize: true,
+      attrs: { 'aria-label': '多语言键盘输入区' },
+    }),
     keyboardHost = Box({ className: 'completion-keyboard' }),
     status = Status({ id: id + '-status' });
   const copy = Button({ text: '复制' }),
@@ -107,9 +112,17 @@ export function mountVirtualKeyboard(host) {
       layout.value = 'english';
       engine = new Keyboard(keyboardHost, {
         ...layouts.get('english'),
+        // Commit on the browser's click. A pan can cancel a pointer after
+        // pointerdown, including when the gesture starts on Backspace.
+        useMouseEvents: true,
+        clickOnMouseDown: false,
         preventMouseDownDefault: true,
+        beforeInputUpdate: (keyboard) =>
+          keyboard.setCaretPosition(text.selectionStart, text.selectionEnd),
         onChange: (value) => {
+          const caret = engine.getCaretPosition() ?? value.length;
           setTextareaValue(text, value);
+          text.setSelectionRange(caret, caret);
           publish();
         },
         onKeyPress: (button) => {
@@ -143,12 +156,6 @@ export function mountVirtualKeyboard(host) {
     engine?.setInput(text.value);
     publish();
   };
-  text.addEventListener('select', () =>
-    engine?.setCaretPosition(text.selectionStart, text.selectionEnd),
-  );
-  text.addEventListener('click', () =>
-    engine?.setCaretPosition(text.selectionStart, text.selectionEnd),
-  );
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(text.value);

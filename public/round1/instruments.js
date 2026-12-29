@@ -20,18 +20,26 @@ export function parseMelody(text) {
     .filter(Boolean);
   if (tokens.length > 256) throw Error('旋律最多 256 个音符。');
   return tokens.map((t) => {
-    const m = t.match(/^([A-G](?:#|b)?[0-8]|R)(?::(\d+(?:\.\d+)?))?$/i);
+    const m = t.match(/^(?:([A-G])([#b]?)(-1|[0-9])|R)(?::(\d+(?:\.\d+)?))?$/i);
     if (!m) throw Error('音符格式如 C4:1 D#4:0.5 R:1，其中 R 为休止。');
-    const beats = Number(m[2] || 1);
+    const beats = Number(m[4] || 1);
     if (beats < 0.125 || beats > 16) throw Error('每个音符长度需在 0.125–16 拍之间。');
-    return {
-      note: m[1]
-        .toUpperCase()
-        .replace('B', 'B')
-        .replace(/([A-G])B/, '$1b'),
-      beats,
-    };
+    if (!m[1]) return { note: 'R', beats };
+    const letter = m[1].toUpperCase(),
+      accidental = m[2].toLowerCase(),
+      midi =
+        (Number(m[3]) + 1) * 12 +
+        names.indexOf(letter) +
+        (accidental === '#' ? 1 : accidental === 'b' ? -1 : 0);
+    if (midi < 0 || midi > 127) throw Error(`音符 ${t} 超出 MIDI 音高范围 C-1–G9。`);
+    return { note: letter + accidental + m[3], beats };
   });
+}
+export function adoptMelody(text) {
+  if (!parseMelody(text).length) throw Error('没有可录入的旋律。');
+  const sequence = $('music-sequence');
+  sequence.value = text;
+  sequence.dispatchEvent(new Event('input', { bubbles: true }));
 }
 import { resultRecording } from '../result-recording.js';
 export function initInstruments() {
@@ -59,14 +67,15 @@ export function initInstruments() {
     source: 'audio',
   });
   const recordMelody = () => {
-    const text = $('music-sequence').value;
+    const text = $('music-sequence').value.trim(),
+      bpm = +$('music-bpm').value;
     recording.publish(
-      text
+      text && bpm >= 30 && bpm <= 240
         ? {
             text: JSON.stringify(
               {
                 notes: parseMelody(text),
-                bpm: +$('music-bpm').value,
+                bpm,
                 sound: $('music-sound').value,
               },
               null,
@@ -79,6 +88,8 @@ export function initInstruments() {
   };
   for (const id of ['music-sequence', 'music-bpm', 'music-sound'])
     $(id).addEventListener('input', () => {
+      stop();
+      setStatus('music-status', '');
       try {
         recordMelody();
       } catch {
@@ -216,7 +227,6 @@ export function initInstruments() {
   });
   document.addEventListener('keyup', (e) => release('k' + e.key.toLowerCase()));
   $('music-octave').onchange = keys;
-  $('music-sound').onchange = stop;
   $('music-volume').oninput = () => {
     if (synth) synth.volume.value = +$('music-volume').value;
   };
@@ -254,8 +264,8 @@ export function initInstruments() {
     setStatus('music-status', '已停止。');
   };
   $('music-clear').onclick = () => {
-    stop();
     $('music-sequence').value = '';
+    $('music-sequence').dispatchEvent(new Event('input', { bubbles: true }));
   };
   $('music-save').onclick = () =>
     download(

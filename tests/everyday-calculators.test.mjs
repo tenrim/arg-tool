@@ -54,6 +54,17 @@ test('露点：饱和边界、常见室内值、表面判断、零下与空表�
   assert(calc('dew-point', { air: -10, rh: 50 }).dew < -10);
   for (const rh of [0, 101, '']) assert.throws(() => calc('dew-point', { air: 20, rh }));
 });
+test('露点：接近饱和时按原始温差判断表面凝结', () => {
+  const input = { air: '20', rh: '100', surface: '20.000000000000000001' };
+  assert.equal(calc('dew-point', input).condenses, false);
+  const almost = { ...input, rh: '99.99999999999999999', surface: '20' };
+  assert.equal(calc('dew-point', almost).condenses, false);
+  assert.equal(calc('dew-point', { ...almost, surface: '19.99999999999999999' }).condenses, true);
+  const room = { air: 20, rh: 80 };
+  const surface = String(calc('dew-point', room).dew);
+  assert.equal(calc('dew-point', { ...room, surface }).condenses, true);
+  assert.equal(calc('dew-point', { ...room, surface: surface + '01' }).condenses, false);
+});
 test('混水：热量守恒、目标配比、端点与不可能的条件', () => {
   near(
     calc('water-mixing', { mode: 'temperature', cold: 20, hot: 80, coldMass: 1, hotMass: 1 })
@@ -63,6 +74,18 @@ test('混水：热量守恒、目标配比、端点与不可能的条件', () =>
   const r = calc('water-mixing', { mode: 'amount', cold: 20, hot: 80, total: 6, target: 40 });
   near(r.hotMass, 2);
   near(r.coldMass, 4);
+  for (const [cold, hot] of [
+    [20, 75],
+    [19, 74],
+  ]) {
+    const total = 1.23;
+    for (const target of [cold, hot]) {
+      const mix = calc('water-mixing', { mode: 'amount', cold, hot, total, target });
+      assert.equal(mix.hotMass, target === hot ? total : 0);
+      assert.equal(mix.coldMass, target === cold ? total : 0);
+      assert.equal(mix.hotMass + mix.coldMass, total);
+    }
+  }
   near(
     calc('water-mixing', { mode: 'amount', cold: 20, hot: 80, total: 6, target: 20 }).hotMass,
     0,
@@ -76,6 +99,27 @@ test('混水：热量守恒、目标配比、端点与不可能的条件', () =>
   assert.throws(() =>
     calc('water-mixing', { mode: 'amount', cold: 20, hot: 20, total: 2, target: 20 }),
   );
+});
+test('混水：目标温度按两端实际小数校验，极小温差也可配比', () => {
+  const mix = (cold, hot, target) =>
+    calc('water-mixing', { mode: 'amount', cold, hot, target, total: 6 });
+  const cold = '20.0000000000000001',
+    hot = '20.0000000000000004';
+  assert.equal(mix(cold, hot, cold).coldMass, 6);
+  assert.equal(mix(cold, hot, hot).hotMass, 6);
+  const part = mix(cold, hot, '2.00000000000000002e1');
+  assert.equal(part.hotMass, 2);
+  assert.equal(part.coldMass, 4);
+  assert.equal(mix('10', '90.0000000000000001', '90.0000000000000001').hotMass, 6);
+  assert.throws(() => mix(cold, '90', '20'), /目标温度/);
+  assert.throws(() => mix('10', '89.9999999999999999', '90'), /目标温度/);
+  assert.throws(() => mix(hot, cold, cold), /热水温度/);
+});
+test('加热：十进制温差在转换为数值前区分加热与冷却', () => {
+  const heat = (initial, target) =>
+    calc('heating-time', { initial, target, mass: 1, power: 1, efficiency: 100 }).heat;
+  near(heat('20', '20.00000000000000001'), 4.186e-14, 1e-28);
+  assert.throws(() => heat('20.00000000000000001', '20'), /目标温度/);
 });
 test('加热：教材水比热算例、功率效率、零温差与错误条件', () => {
   const input = { mass: 1, initial: 20, target: 80, power: 1000, efficiency: 100 };
@@ -100,7 +144,22 @@ test('电费：EIA 40 W × 5 h 算例、累计费用与无负耗电', () => {
   near(a.daily, 0.2);
   near(a.total, 6);
   near(a.cost, 3.6);
+  for (const [power, rate, exact] of [
+    [1550, '1.38', '10.695'],
+    [2300, '.93', '10.695'],
+    [1500, '1.39', '10.425'],
+    [1500, '1.38999', '10.424925'],
+    [1500, '1.39001', '10.425075'],
+    ['1.5E3', '1.38999999999999999', '10.424999999999999925'],
+  ]) {
+    const bill = calc('electricity-cost', { power, hours: 5, days: 1, rate });
+    assert.equal(bill.exact.cost, exact);
+    assert.equal(bill.cost, Number(exact));
+  }
   near(calc('electricity-cost', { ...input, power: 0 }).total, 0);
+  assert.throws(() => calc('electricity-cost', { ...input, days: '1.000000000000000001' }), /整数/);
+  assert.throws(() => calc('electricity-cost', { ...input, hours: '24.000000000000000001' }), /24/);
+  assert.equal(calc('electricity-cost', { ...input, days: '3.00e1' }).exact.cost, '3.6');
   for (const patch of [{ power: -1 }, { hours: 25 }, { days: 0.5 }, { rate: -1 }])
     assert.throws(() => calc('electricity-cost', { ...input, ...patch }));
 });
@@ -159,6 +218,21 @@ test('稀释：OpenStax Example 3.19、三种求解与无稀释端点', () => {
   assert.throws(() =>
     calc('solution-dilution', { mode: 'stock', stock: 0, concentration: 1, final: 100 }),
   );
+});
+test('稀释：动态上下限使用完整小数，三种方向在无稀释时保留原值', () => {
+  const dilution = (mode, stock, concentration, stockVolume, final) =>
+    calc('solution-dilution', { mode, stock, concentration, stockVolume, final });
+  const above = '1.00000000000000001',
+    below = '0.99999999999999999';
+  for (const mode of ['stock', 'final']) {
+    assert.equal(dilution(mode, above, above, 3, 3).factor, 1);
+    assert.throws(() => dilution(mode, below, '1', 3, 3), /目标浓度/);
+  }
+  assert.equal(dilution('concentration', 3, '', below, below).factor, 1);
+  assert.throws(() => dilution('concentration', 3, '', above, '1'), /最终溶液体积/);
+  assert.equal(dilution('stock', '0.1', '0.1', '', 3).stockVolume, 3);
+  assert.equal(dilution('final', '0.1', '0.1', 3, '').final, 3);
+  assert.equal(dilution('concentration', 3, '', '0.1', '0.1').concentration, 3);
 });
 test('量级溢出不会输出 Infinity 或 NaN', () => {
   assert.throws(() =>

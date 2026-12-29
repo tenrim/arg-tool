@@ -8,23 +8,18 @@ import {
   FormGrid,
   Toolbar,
   FilePicker,
+  setFilePickerFiles,
   ImageInputPreview,
   element,
   Status,
   updateStatus,
 } from '../ui/index.js';
 import { eyeSamples } from '../vendor/puzzle-codecs/tables/eyes.js';
-import { splitEyes, eyeDirection } from './eyes.js';
+import { splitEyes, eyeRows } from './eyes.js';
 import { fold, imageZoom } from './panel-parts.js';
 import { drawing } from './drawing.js';
 import { makeField } from './form.js';
 const sampleNames = Object.keys(eyeSamples);
-function eyeText(text) {
-  return text
-    .replace(/[●↑→↓←]/gu, (c) => String(eyeDirection.indexOf(c)))
-    .split(/\r?\n/)
-    .map((s) => s.replace(/[ \t]/g, '').replace(/5$/, ''));
-}
 function eyeComparison(rows, sample) {
   const expected = sample?.split('\n') || [];
   const differences = [];
@@ -113,7 +108,7 @@ export function eyePanel({ read, change, act, reset, error }) {
     message.textContent = '';
     preview.replaceChildren();
     zoom.hidden = true;
-    const rows = eyeText(text);
+    const rows = eyeRows(text);
     if (!text) {
       updateStatus(summary, '');
       return;
@@ -252,7 +247,7 @@ export function eyePanel({ read, change, act, reset, error }) {
         children: [
           Field({ label: '原题对照', control: pick }),
           fill,
-          Button({ text: '沿用输入行长', on: { click: () => setLengths(eyeText(read())) } }),
+          Button({ text: '沿用输入行长', on: { click: () => setLengths(eyeRows(read())) } }),
         ],
       }),
       summary,
@@ -280,7 +275,7 @@ export function eyePanel({ read, change, act, reset, error }) {
     scanPanel.scrollIntoView({ block: 'nearest' });
   }
   function clear() {
-    photo.value = '';
+    setFilePickerFiles(photo, null);
     original.show(null);
     pick.value = '';
     lengths.value = '';

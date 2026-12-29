@@ -5,13 +5,14 @@ import {
   setTextareaValue,
 } from '../ui/index.js';
 import { $, field, area, button, status, action, setStatus, download } from '../round1/common.js';
-import { parseMelody } from '../round1/instruments.js';
+import { adoptMelody, parseMelody } from '../round1/instruments.js';
 import { surface, source, workerJob } from './common.js';
 import { theory, segmentsToMelody, Note } from './music-engine.js';
 import { Midi } from '../vendor/round2/midi.js';
+import { melodyMidi, melodySegments, trackEnd } from './midi-timeline.js';
 import { resultRecording } from '../result-recording.js';
 import { mountTonal } from './tonal-view.js';
-export function initMusic(panel, getAudio, select) {
+export function initMusic(panel, getAudio, openCapability) {
   const tonal = mountTonal(panel);
   const node = uiElement('div');
   node.append(
@@ -106,12 +107,23 @@ export function initMusic(panel, getAudio, select) {
     if (!csv) throw Error('请先识别音高。');
     download('\uFEFF' + csv, '音高时间表.csv', 'text/csv;charset=utf-8');
   });
+  async function playMelody(text, message) {
+    // Activation invalidates the previous task's recording. Publish only after
+    // the destination has taken ownership, and never replace a newer edit.
+    parseMelody(text);
+    const previous = $('music-sequence').value;
+    await openCapability({ id: 'native:audio-play' });
+    if (panel.hidden || $('audio-play-pane').hidden || $('music-sequence').value !== previous)
+      return;
+    adoptMelody(text);
+    setStatus('music-status', message);
+  }
   action('pitch-melody', 'pitch-status', () => {
     if (!segments.length) throw Error('请先识别音高。');
-    $('music-sequence').value = segmentsToMelody(segments, +$('music-bpm').value);
-    $('music-sequence').dispatchEvent(new Event('input'));
-    select('play');
-    setStatus('music-status', '音高结果已转换，可修改音符与 BPM 后播放。');
+    return playMelody(
+      segmentsToMelody(segments, +$('music-bpm').value),
+      '音高结果已转换，可修改音符与 BPM 后播放。',
+    );
   });
   for (const id of ['theory-mode', 'theory-input', 'theory-scale'])
     $(id).addEventListener('input', () => {
@@ -136,9 +148,10 @@ export function initMusic(panel, getAudio, select) {
   });
   action('theory-play', 'theory-status', () => {
     if (!notes.length) throw Error('请先查询有效音符。');
-    $('music-sequence').value = notes.map((n) => Note.pitchClass(n) + '4:1').join(' ');
-    select('play');
-    setStatus('music-status', '已按顺序填入第 4 八度，可修改后播放。');
+    return playMelody(
+      notes.map((n) => Note.pitchClass(n) + '4:1').join(' '),
+      '已按顺序填入第 4 八度，可修改后播放。',
+    );
   });
   source(
     panel,
@@ -223,9 +236,10 @@ export function initMidi(panel, play) {
           uiOption(`${i + 1} · ${t.name || '未命名音轨'} · ${t.notes.length} 音符`, i),
         );
       show();
+      const end = midi.tracks.reduce((ticks, track) => Math.max(ticks, trackEnd(track)), 0);
       setStatus(
         'midi-status',
-        `已读取 ${midi.tracks.length} 个音轨 · ${midi.duration.toFixed(2)} 秒。表格最多显示 2000 音符。`,
+        `已读取 ${midi.tracks.length} 个音轨 · ${midi.header.ticksToSeconds(end).toFixed(2)} 秒。表格最多显示 2000 音符。`,
       );
     } catch (e) {
       if (gen === revision) setStatus('midi-status', 'MIDI 读取失败：' + e.message, true);
@@ -234,17 +248,8 @@ export function initMidi(panel, play) {
   $('midi-track').onchange = show;
   action('midi-to-melody', 'midi-status', () => {
     const track = midi?.tracks[+$('midi-track').value];
-    if (!track?.notes.length) throw Error('请先选择有音符的音轨。');
-    let end = 0;
-    const segments = [];
-    for (const n of [...track.notes].sort((a, b) => a.time - b.time)) {
-      if (n.time < end - 0.015)
-        throw Error('该音轨有重叠音符，请选择单声部音轨；原 MIDI 不受影响。');
-      if (n.time > end + 0.015) segments.push({ note: 'R', start: end, end: n.time });
-      segments.push({ note: n.name, start: n.time, end: n.time + n.duration });
-      end = n.time + n.duration;
-    }
-    $('music-sequence').value = segmentsToMelody(segments, +$('music-bpm').value);
+    const segments = melodySegments(track, midi?.header);
+    adoptMelody(segmentsToMelody(segments, +$('music-bpm').value));
     setStatus('midi-status', '已转换至旋律录入区；按当前 BPM 量化，请试听核对。');
   });
   action('midi-export', 'midi-status', () => {
@@ -252,17 +257,7 @@ export function initMidi(panel, play) {
       bpm = +$('music-bpm').value;
     if (!melody.length) throw Error('请先录入旋律。');
     if (!Number.isFinite(bpm) || bpm < 30 || bpm > 240) throw Error('BPM 需为 30–240。');
-    const out = new Midi();
-    out.header.setTempo(bpm);
-    const track = out.addTrack();
-    track.name = 'ARG 旋律';
-    let time = 0;
-    for (const n of melody) {
-      const duration = (n.beats * 60) / bpm;
-      if (n.note !== 'R') track.addNote({ name: n.note, time, duration, velocity: 0.8 });
-      time += duration;
-    }
-    download(out.toArray(), '旋律.mid', 'audio/midi');
+    download(melodyMidi(melody, bpm), '旋律.mid', 'audio/midi');
     setStatus('midi-status', 'MIDI 已导出。');
   });
   source(

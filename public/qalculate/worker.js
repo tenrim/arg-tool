@@ -1,5 +1,6 @@
 import create from '../vendor/qalculate/qalculate.mjs';
 import { snapshotVirtualFiles, changedVirtualFiles } from './files.js';
+import { calculateWorksheet } from './worksheet.js';
 
 let engine;
 const ready = () =>
@@ -52,15 +53,22 @@ self.onmessage = ({ data }) => {
             throw Error('数据文件名不受支持。');
           q.FS.writeFile('/tmp/' + file.name, new Uint8Array(file.bytes));
         }
-        const before = snapshotVirtualFiles(q.FS),
-          values = [];
+        const before = snapshotVirtualFiles(q.FS);
         for (const expression of data.expressions) {
           if (typeof expression !== 'string' || expression.length > 100000)
             throw Error('单条表达式最多 100,000 字符。');
-          values.push({ ...q.calculate(expression), expression });
         }
-        const generatedFiles = changedVirtualFiles(before, snapshotVirtualFiles(q.FS));
-        result = { values, generatedFiles, definitions: q.exportDefinitions() };
+        const readGenerated = () => changedVirtualFiles(before, snapshotVirtualFiles(q.FS));
+        if (data.worksheet) result = calculateWorksheet(q, data.expressions, readGenerated);
+        else
+          result = {
+            values: data.expressions.map((expression) => ({
+              ...q.calculate(expression),
+              expression,
+            })),
+            generatedFiles: readGenerated(),
+            definitions: q.exportDefinitions(),
+          };
       } else throw Error('未知计算请求。');
       self.postMessage({ id: data.id, result });
     } catch (error) {

@@ -140,7 +140,8 @@ export function mountAudio(host, meta) {
         operation.control.value = 'encode';
         operation.control.dispatchEvent(new Event('change', { bubbles: true }));
         const controller = new AbortController();
-        ui.cleanup.add(() => controller.abort());
+        const abort = () => controller.abort();
+        ui.pause.add(abort);
         example.disabled = true;
         updateStatus(ui.status, '正在读取本地示例音频…');
         try {
@@ -156,6 +157,7 @@ export function mountAudio(host, meta) {
         } catch (error) {
           if (!controller.signal.aborted) updateStatus(ui.status, error.message, 'error');
         } finally {
+          ui.pause.delete(abort);
           example.disabled = false;
         }
       },
@@ -237,7 +239,7 @@ export function mountAudio(host, meta) {
     };
   }
   function runSpectrum(payload, progress) {
-    ui.cleanup.add(() => spectrumJob.cancel());
+    ui.pause.add(spectrumJob.cancel);
     return spectrumJob.run(payload, progress);
   }
   async function render(value, live) {
@@ -313,7 +315,10 @@ export function mountAudio(host, meta) {
       animate();
     };
     player.ontimeupdate = paint;
-    ui.cleanup.add(() => cancelAnimationFrame(animation));
+    ui.pause.add(() => {
+      player.pause();
+      cancelAnimationFrame(animation);
+    });
     function interactive(node) {
       if (node.width * node.height <= 1_000_000) {
         const background = new OffscreenCanvas(node.width, node.height);
@@ -418,12 +423,13 @@ export function mountAudio(host, meta) {
           text: '分析原图／JPEG／缩小图的恢复质量',
           on: {
             click: async () => {
+              const current = ui.action();
               auditButton.disabled = true;
               try {
                 const data = await runSpectrum({ action: 'audit', ...value }, (text) => {
-                  if (live()) updateStatus(ui.status, text);
+                  if (current()) updateStatus(ui.status, text);
                 });
-                if (live()) {
+                if (current()) {
                   const display = (n) =>
                     Number.isFinite(n)
                       ? Number(n.toFixed(3))
@@ -455,7 +461,7 @@ export function mountAudio(host, meta) {
                   updateStatus(ui.status, '质量分析完成。', 'success');
                 }
               } catch (error) {
-                if (live()) updateStatus(ui.status, error.message, 'error');
+                if (current()) updateStatus(ui.status, error.message, 'error');
               } finally {
                 auditButton.disabled = false;
               }

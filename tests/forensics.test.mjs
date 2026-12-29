@@ -58,13 +58,24 @@ const job = () => ({
 
 test('分析及代码服务的镜像缺失返回 503；恢复后下一次任务正常执行', async (t) => {
   for (const [name, create, run, input, result] of [
-    ['forensics', createForensicsService, runContainer, job(), { complete: true, files: [] }],
+    [
+      'forensics',
+      createForensicsService,
+      runContainer,
+      job(),
+      { engine: 'strings', complete: true, result: { status: 'ok' }, files: [] },
+    ],
     [
       'code',
       createCodeRunnerService,
       runCode,
       { language: 'bash', code: 'echo ok', input: '' },
-      { status: 'ok', run: { stdout: 'ok\n' } },
+      {
+        status: 'ok',
+        version: 'bash',
+        compile: null,
+        run: { stdout: 'ok\n', stderr: '', exitCode: 0, reason: null, elapsed: 1 },
+      },
     ],
   ]) {
     await t.test(name, async () => {
@@ -121,6 +132,77 @@ test('分析及代码服务的镜像缺失返回 503；恢复后下一次任务�
   }
 });
 
+function processStub() {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.stdin = new PassThrough();
+  child.kill = () => child.emit('close', null);
+  return child;
+}
+
+for (const [name, execute, input] of [
+  ['取证', runContainer, job()],
+  ['代码', runCode, { language: 'bash', code: 'echo test', input: '' }],
+]) {
+  test(name + '启动失败不泄露宿主诊断，拒绝只有成功标记的残缺结果', async () => {
+    const env = {
+      FORENSICS_TRANSPORT: 'ssh',
+      FORENSICS_SSH_HOST: 'test-forensics',
+      CODE_RUNNER_TRANSPORT: 'ssh',
+      CODE_RUNNER_SSH_HOST: 'test-runner',
+    };
+    for (const code of [255, 125, 1, 0]) {
+      const spawnImpl = (cmd, args) => {
+        assert.equal(cmd, 'ssh');
+        assert.ok(args.includes('IdentitiesOnly=yes'));
+        const child = processStub();
+        child.stdin.on('finish', () => {
+          child.stderr.write('host-private-details');
+          child.stdout.write('{"status":"ok"}');
+          child.emit('close', code);
+        });
+        return child;
+      };
+      await assert.rejects(execute(input, { env, spawnImpl }), (error) => {
+        assert.doesNotMatch(error.message, /host-private-details/);
+        if (code === 255 || code === 125) assert.equal(error.code, 'ENGINE_UNAVAILABLE');
+        if (!code) assert.match(error.message, /完整/);
+        return true;
+      });
+    }
+  });
+
+  test(name + '取消等待专属容器清理确认，处理启动竞争且成功后不再删除', async () => {
+    const controller = new AbortController();
+    let name,
+      removed = false,
+      attempts = 0;
+    const spawnImpl = (_command, args) => {
+      const child = processStub();
+      if (args[0] === 'run') {
+        name = args[args.indexOf('--name') + 1];
+        assert.match(name, /^mist-(?:code|forensics)-[a-f0-9-]+$/);
+        child.stdin.on('finish', () => controller.abort());
+      } else {
+        assert.deepEqual(args, ['rm', '-f', name]);
+        attempts++;
+        setImmediate(() => {
+          if (attempts === 2) {
+            removed = true;
+            child.stdout.write(name + '\n');
+          }
+          child.emit('close', 0);
+        });
+      }
+      return child;
+    };
+    await assert.rejects(execute(input, { env: {}, spawnImpl, signal: controller.signal }), /取消/);
+    assert.equal(removed, true);
+    assert.equal(attempts, 2);
+  });
+}
+
 test('固定上游原始文件和 OpenStego 发行包保持摘要一致', async () => {
   const root = new URL('../upstream/aperisolve-single/', import.meta.url);
   const source = JSON.parse(await readFile(new URL('SOURCE.json', root), 'utf8'));
@@ -153,10 +235,33 @@ test('原 17 个服务端分析器和 StegoVeritas 入口；不接受命令和�
     { options: { command: 'rm' } },
     { options: { encoding: 'shell' } },
     { options: { minimum: 0 } },
+    { options: { minimum: '0x10' } },
+    { options: { minimum: '4.1' } },
+    { options: false },
   ])
     assert.throws(() => validateJob({ ...job(), ...bad }));
-  assert.throws(() => containerCommand({ FORENSICS_TRANSPORT: 'ssh' }, ['run', 'a;echo']));
+  assert.throws(() => containerCommand({ FORENSICS_TRANSPORT: 'ssh' }, ['run']));
+  assert.throws(() =>
+    containerCommand(
+      { FORENSICS_TRANSPORT: 'ssh', FORENSICS_SSH_HOST: 'test-forensics' },
+      ['run', 'a;echo'],
+    ),
+  );
   assert.deepEqual(containerCommand({}, ['run', 'test']), ['docker', ['run', 'test']]);
+});
+test('表单数值在进入 Python 前按已校验的整数传递，原表单不变', () => {
+  for (const [minimum, expected] of [
+    ['4.0', 4],
+    ['1e1', 10],
+    ['2', 2],
+    [3, 3],
+  ]) {
+    const options = Object.freeze({ minimum, encoding: 'l' });
+    assert.deepEqual(validateJob({ ...job(), options }).options, {
+      minimum: expected,
+      encoding: 'l',
+    });
+  }
 });
 test('大文件编码验证不递归溢出、不接受尾部非规范填充', () => {
   assert.equal(

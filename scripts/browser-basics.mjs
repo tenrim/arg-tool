@@ -224,13 +224,13 @@ try {
     await run('basics', '100000000000000000', '𠀀');
     await page.locator('#basics-base').selectOption('10');
     await chooseTask('utf8');
-    // The UTF-8 shortcut fixes its format; exercise the underlying complete characters form.
-    await page.locator('#basics-format').selectOption('binary', { force: true });
+    assert.equal(await page.locator('#basics-format').isVisible(), true);
+    await page.locator('#basics-format').selectOption('binary');
     await page.locator('#basics-direction').selectOption('decode');
     await run('basics', '1000001 1000010', 'AB');
     await run('basics', '0000000001000001', 'A');
     await page.locator('#basics-direction').selectOption('encode');
-    await page.locator('#basics-format').selectOption('hex', { force: true });
+    await page.locator('#basics-format').selectOption('hex');
     await run('basics', '中😀', 'e4 b8 ad f0 9f 98 80');
     await page.locator('#basics-use').click();
     await page

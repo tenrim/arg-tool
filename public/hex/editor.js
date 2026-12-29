@@ -237,7 +237,7 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
       control.disabled = !loaded;
     undo.disabled = !loaded || !documentModel.canUndo;
     redo.disabled = !loaded || !documentModel.canRedo;
-    write.disabled = !loaded || !rangeValid || selection.offset >= documentModel.length;
+    write.disabled = !loaded || !rangeValid || selection.start >= documentModel.length;
     insert.disabled = !loaded || !rangeValid;
     remove.disabled = copy.disabled = !loaded || !rangeValid || selection.end <= selection.start;
     if (worker) searchNext.disabled = searchPrevious.disabled = true;
@@ -255,7 +255,7 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
       selected.textContent = '';
       return;
     }
-    const offset = selection.offset,
+    const offset = selection.start,
       remaining = documentModel.length - offset;
     const sample = documentModel.read(
       offset,
@@ -295,7 +295,9 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
       ].map(([label, key]) => [label, numeric(data[key])]),
     ];
     inspector.replaceChildren(DataList({ items }));
-    selected.textContent = `${address(offset)} · ${selection.length.toLocaleString('zh-CN')} 字节`;
+    const range =
+      selection.length > 1 ? `${address(offset)} – ${address(selection.end - 1)}` : address(offset);
+    selected.textContent = `${range} · ${selection.length.toLocaleString('zh-CN')} 字节`;
   }
 
   function cancelSearch(message = '') {
@@ -318,7 +320,9 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
     if (!loaded) return;
     cancelSearch();
     lastMatch = null;
-    jumpValue.value = address(next.offset);
+    // The grid cursor can be at either end of a Shift selection. Reading,
+    // writing and extending a range all start at the same lower address.
+    jumpValue.value = address(next.start);
     selectionLength.value = String(next.length);
     selectionLength.removeAttribute('aria-invalid');
     jumpValue.removeAttribute('aria-invalid');
@@ -327,7 +331,7 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
     updateControls();
   }
 
-  function refresh(offset = selection.offset) {
+  function refresh(offset = selection.start) {
     if (disposed) return;
     gridController.setData(
       loaded
@@ -363,11 +367,11 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
   }
   write.onclick = () =>
     action(
-      () => documentModel.overwrite(selection.offset, parseHex(editValue.value)),
+      () => documentModel.overwrite(selection.start, parseHex(editValue.value)),
       '字节已覆盖。',
     );
   insert.onclick = () =>
-    action(() => documentModel.insert(selection.offset, parseHex(editValue.value)), '字节已插入。');
+    action(() => documentModel.insert(selection.start, parseHex(editValue.value)), '字节已插入。');
   remove.onclick = () =>
     action(
       () => documentModel.delete(selection.start, selection.end - selection.start),
@@ -400,9 +404,9 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
     if (!loaded) return;
     try {
       const count = parseOffset(selectionLength.value, {
-        max: documentModel.length - selection.offset,
+        max: documentModel.length - selection.start,
       });
-      gridController.select(selection.offset, { end: selection.offset + count });
+      gridController.select(selection.start, { end: selection.start + count });
       updateStatus(status, '');
     } catch (error) {
       rangeValid = false;
@@ -483,11 +487,11 @@ export function mountHexEditor(parent, { onUseBytes } = {}) {
         id = ++searchRequest,
         generation = fileGeneration;
       const start =
-        lastMatch === selection.offset
+        lastMatch === selection.start
           ? direction === 'next'
-            ? selection.offset + 1
-            : selection.offset - 1
-          : selection.offset;
+            ? selection.start + 1
+            : selection.start - 1
+          : selection.start;
       const currentWorker = takeWorker(new URL('./search-worker.js', import.meta.url), {
         type: 'module',
       });

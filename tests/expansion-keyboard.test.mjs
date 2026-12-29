@@ -41,6 +41,49 @@ test('nine-key coordinate conversion retains four-letter keys 7/9 and explicit w
   );
 });
 
+test('九键按完整分隔符读回，编码和解码在同一处拒绝歧义标记', () => {
+  for (const separator of [' - ', ' + ', '-', '+', ' / ', ' |', '| ', ' 🌧 ', '', ' ']) {
+    const options = { separator, wordSeparator: '/' };
+    const encoded = runKeyboard('ninekey', 'key key', options);
+    assert.equal(encoded.text, ['52', '32', '93', '/', '52', '32', '93'].join(separator));
+    const decoded = runKeyboard('ninekey', encoded.text, { ...options, direction: 'decrypt' });
+    assert.equal(decoded.text, 'key key');
+    assert.equal(decoded.details.unknownCount, 0);
+  }
+  for (const direction of ['encrypt', 'decrypt']) {
+    for (const [separator, wordSeparator] of [
+      ['/', '/'],
+      ['/', '//'],
+      ['//', '/'],
+    ]) {
+      assert.throws(
+        () => runKeyboard('ninekey', 'key', { direction, separator, wordSeparator }),
+        /分隔符.*词间标记/,
+      );
+    }
+    assert.throws(
+      () =>
+        runKeyboard('ninekey', 'a', {
+          direction,
+          sourceMap: 'a b',
+          targetMap: '11 /',
+          wordSeparator: '/',
+        }),
+      /词间标记.*映射编码/,
+    );
+    assert.throws(
+      () =>
+        runKeyboard('ninekey', 'a', {
+          direction,
+          sourceMap: 'a b',
+          targetMap: '11 -',
+          separator: '-',
+        }),
+      /分隔符.*映射编码/,
+    );
+  }
+});
+
 test('all 12 original rows survive extraction, including source ambiguities and historical symbols', () => {
   assert.equal(ORIGINAL_MAPPING_ROWS.length, 12);
   assert.equal(KEYBOARD_MAPPINGS.length, 12);

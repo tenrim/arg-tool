@@ -118,7 +118,7 @@ mountAnalysisUnlock($('main'), { navigate: panel });
 const state = { panel: 'crypto' };
 let hexEditor, knowledge;
 const huntUI = await mountStep(initHuntTools);
-await mountStep(initPaper);
+await mountStep(initPaper, openRegisteredCapability);
 await initRoundOne(mountStep, (id, input) =>
   openRegisteredCapability({ id, direction: 'decode' }, input),
 );
@@ -327,7 +327,10 @@ async function panel(route) {
     subgroup = '';
     notebookDock.close({ restoreFocus: false });
   }
-  let entry, operation, direction;
+  let entry,
+    operation,
+    direction,
+    selectionReadable = true;
   if (
     !notebookView &&
     (taskId ||
@@ -365,6 +368,7 @@ async function panel(route) {
       !params.has('view')
     ) {
       const saved = rememberedToolSelection(entry.id);
+      selectionReadable = saved !== undefined;
       if (saved) {
         const restored = resolveCapability(
           registry,
@@ -373,7 +377,10 @@ async function panel(route) {
           saved.direction,
           saved.variant,
         );
-        if (restored.entry?.id === entry.id) ({ entry, op: operation, direction } = restored);
+        // A recipe seed is a one-time link instruction, never a preference,
+        // including seeds saved by an older build.
+        if (restored.entry?.id === entry.id && restored.entry.open.kind !== 'recipe')
+          ({ entry, op: operation, direction } = restored);
       }
     }
     if (!entry) {
@@ -382,7 +389,7 @@ async function panel(route) {
         entry,
         op: operation,
         direction,
-      } = selectPanelTask(registry, name, {
+      } = selectPanelTask(registry, path, {
         remembered: lastTaskRoutes.get(name),
         operation: controller?.getOperation(),
       }));
@@ -445,8 +452,15 @@ async function panel(route) {
   if (name === 'browse') capabilityWorkspace.showOverview(group, subgroup);
   const title =
     [...toolPages, ...sitePages].find((page) => page.route === name)?.title || '工具导航';
+  // The same deep link can be opened again deliberately. Only the history
+  // entry that consumed its seed may restore the draft. Never persist steps.
+  const recipeVisit =
+    name === 'cyberchef'
+      ? (location.hash === '#' + route && history.state?.recipeVisit) ||
+        performance.timeOrigin + ':' + revision
+      : null;
   history.replaceState(
-    null,
+    recipeVisit ? { recipeVisit } : null,
     '',
     '#' + (notebookView?.route || (entry ? capabilityRoute(entry, operation, direction) : target)),
   );
@@ -460,7 +474,12 @@ async function panel(route) {
   }
   if (entry) {
     currentCapability = entry;
-    const selection = { id: entry.id, op: operation, direction, variant: entry.variantId };
+    const selection = {
+      id: entry.id,
+      op: entry.open.kind === 'recipe' ? undefined : operation,
+      direction,
+      variant: entry.variantId,
+    };
     lastTaskRoutes.set(entry.open.panel, selection);
     await capabilityWorkspace.activate(entry, { direction });
     if (revision !== routingRevision) return;
@@ -471,14 +490,6 @@ async function panel(route) {
       }
       if (entry.open.kind === 'learning') {
         knowledge.activateArticle(entry.open.articleId);
-      } else if (entry.open.kind === 'recipe') {
-        const catalogue = await getCatalogue();
-        if (revision !== routingRevision) return;
-        await chef.openRecipe(
-          [{ op: operation, args: defaults(catalogue.operations[operation]) }],
-          undefined,
-          { navigate: false, isCurrent: () => revision === routingRevision },
-        );
       } else if (entry.open.kind === 'operation') {
         if (
           !(await chefTools.selectCapability({
@@ -493,11 +504,28 @@ async function panel(route) {
           throw Error('该操作尚未就绪，请重新选择功能。');
         if (revision !== routingRevision) return;
         nativeWorkspaces.activateOperation(entry);
-      } else if (!(await nativeWorkspaces.activateNative(entry, { op: operation, direction })))
+      } else if (
+        entry.open.kind !== 'recipe' &&
+        !(await nativeWorkspaces.activateNative(entry, { op: operation, direction }))
+      )
         throw Error('无法切换到该功能，请重新选择。');
       if (revision !== routingRevision) return;
+      if (recipeVisit) {
+        let seed;
+        if (entry.open.kind === 'recipe') {
+          const catalogue = await getCatalogue();
+          if (revision !== routingRevision) return;
+          seed = [{ op: operation, args: defaults(catalogue.operations[operation]) }];
+        }
+        await chef.openRecipe(seed, undefined, {
+          recipeVisit,
+          navigate: false,
+          isCurrent: () => revision === routingRevision,
+        });
+        if (revision !== routingRevision) return;
+      }
       activateToolPreferences(destination, entry, operation);
-      rememberToolSelection(entry.id, { op: operation, direction, variant: entry.variantId });
+      if (selectionReadable) rememberToolSelection(entry.id, selection);
       inputSession.adopt(entry, inputController(entry));
       referenceWorkspaces.activate(entry.route, entry);
       // The shared source owner finalizes after the real controller has mounted
@@ -526,9 +554,12 @@ document.querySelector('.skip').addEventListener('click', (event) => {
 const imageTools = await mountStep(initImageTools);
 await mountStep(initHuntMedia, huntUI, imageTools.getImage, audioTools.snapshot, {
   beginBarcode: imageTools.beginExternalTextResult,
+  drawImage: imageTools.draw,
 });
 const roundTwo = await mountStep(initRoundTwo, {
+  openCapability: openRegisteredCapability,
   getImage: imageTools.getImage,
+  decodeImage: imageTools.decodeImage,
   getAudio: audioTools.snapshot,
   getFile: () => fileTools.snapshot(),
 });

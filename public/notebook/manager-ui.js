@@ -15,10 +15,17 @@ import {
   FormGrid,
   CheckGroup,
 } from '../ui/index.js';
-import { cloneNote, removeAsset, copyDrawing, noteLink, noteLinks } from './management.js';
+import {
+  cloneNote,
+  removeAsset,
+  copyDrawing,
+  noteLink,
+  noteLinks,
+  restoreNoteVersion,
+} from './management.js';
 import { validateNote, exportBackup } from './model.js';
 import { drawingsIn, putDrawing } from '../graphics/model.js';
-import { snapshot } from '../handoff/model.js';
+import { snapshotFile } from '../handoff/model.js';
 
 // All writes run through the notebook's existing transaction queue. The modal
 // captures IDs/revisions, never a second selected-note or persistence owner.
@@ -36,15 +43,21 @@ export function mountNotebookManager({ store, perform, current, show, download }
   document.body.append(dialog);
   const modal = dialogController(dialog, { closeButton: close, initialFocus: close });
   let generation = 0;
-  const run = (fn) =>
-    perform(async () => {
+  const run = (fn) => {
+    const rev = generation;
+    const failed = (error) => {
+      if (dialog.open && generation === rev) updateStatus(status, error.message, 'error');
+    };
+    return perform(async () => {
+      if (rev !== generation || !dialog.open) return;
       try {
         await fn();
       } catch (e) {
-        updateStatus(status, e.message, 'error');
+        failed(e);
         throw e;
       }
-    });
+    }).catch(failed);
+  };
   async function open(mode) {
     const id = current()?.id,
       rev = ++generation;
@@ -72,7 +85,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
   }
   function organize(note) {
     const folder = Input({ value: note.folder || '', attrs: { maxlength: 120 } }),
-      tags = Input({ value: (note.tags || []).join('，'), attrs: { maxlength: 1600 } }),
+      tags = Input({ value: (note.tags || []).join('，') }),
       pinned = Input({ type: 'checkbox', attrs: { checked: !!note.pinned } }),
       order = Input({ type: 'number', value: String(note.order || 0), attrs: { step: 1 } });
     body.append(
@@ -108,7 +121,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
                       order: Number(order.value),
                       updated: new Date().toISOString(),
                     }),
-                    { checkpoint: true },
+                    { checkpoint: true, mustExist: true },
                   );
                   modal.close();
                 }),
@@ -164,7 +177,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
                 if (preview) preview.name = name.value + '.png';
               } else
                 next.assets.find((item) => item.id === a.id).name = name.value.trim() || a.name;
-              await store.save(validateNote(next), { checkpoint: true });
+              await store.save(validateNote(next), { checkpoint: true, mustExist: true });
               await reloadAssets(note.id);
             }),
         },
@@ -175,7 +188,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
         on: {
           click: () =>
             run(async () => {
-              await store.save(removeAsset(note, a.id), { checkpoint: true });
+              await store.save(removeAsset(note, a.id), { checkpoint: true, mustExist: true });
               await reloadAssets(note.id);
               updateStatus(status, '已删除，可在历史版本中恢复；正文引用已标记为移除。', 'success');
             }),
@@ -199,10 +212,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
           if (file)
             run(async () => {
               if (file.size > 32 * 1024 * 1024) throw Error('单附件最多 32 MB。');
-              const data = snapshot({
-                  bytes: new Uint8Array(await file.arrayBuffer()),
-                  name: file.name,
-                }),
+              const data = await snapshotFile(file),
                 next = structuredClone(note);
               next.assets[next.assets.findIndex((item) => item.id === a.id)] = {
                 id: a.id,
@@ -210,7 +220,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
                 mime: data.mime,
                 bytes: data.bytes,
               };
-              await store.save(validateNote(next), { checkpoint: true });
+              await store.save(validateNote(next), { checkpoint: true, mustExist: true });
               await reloadAssets(note.id);
             });
         });
@@ -232,7 +242,10 @@ export function mountNotebookManager({ store, perform, current, show, download }
                 run(async () => {
                   const dst = target.value === note.id ? note : await store.get(target.value);
                   if (!dst) throw Error('目标笔记已删除。');
-                  await store.save(copyDrawing(note, a.id, dst), { checkpoint: true });
+                  await store.save(copyDrawing(note, a.id, dst), {
+                    checkpoint: true,
+                    mustExist: true,
+                  });
                   await reloadAssets(note.id);
                   updateStatus(status, '图稿已复制。', 'success');
                 }),
@@ -311,15 +324,10 @@ export function mountNotebookManager({ store, perform, current, show, download }
               click: () =>
                 run(async () => {
                   const h = records[Number(list.value)];
-                  await store.save(
-                    {
-                      ...structuredClone(h),
-                      revision: note.revision,
-                      updated: new Date().toISOString(),
-                      history: note.history,
-                    },
-                    { checkpoint: true },
-                  );
+                  await store.save(restoreNoteVersion(note, h), {
+                    checkpoint: true,
+                    mustExist: true,
+                  });
                   modal.close();
                 }),
             },
@@ -361,7 +369,7 @@ export function mountNotebookManager({ store, perform, current, show, download }
                   markdown: note.markdown + '\n\n' + noteLink(n),
                   updated: new Date().toISOString(),
                 },
-                { checkpoint: true },
+                { checkpoint: true, mustExist: true },
               );
               modal.close();
             }),

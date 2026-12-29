@@ -1,5 +1,6 @@
 import { translate, unitExpression } from './model.js';
 import { unitTitle, unitSymbol } from './unit-labels.js';
+import { verifyCurrency } from './currency.js';
 
 const categoryNames = {
   Mass: '质量',
@@ -40,8 +41,79 @@ const volume = new Set([
   'Volume/Imperial Capacity',
   'Volume/U.S. Capacity',
 ]);
+
+// The catalogue enumerates unit definitions, not all combinations with the
+// engine's SI prefixes. Apply a prefix to the numerator of the executable
+// notation, never to an internal unit ID or to a numerical conversion factor.
+const prefixLabels = { n: '纳', μ: '微', m: '毫', c: '厘', k: '千', M: '兆', G: '吉', p: '皮' };
+const numeratorPrefixes = {
+  Hz: 'kMG',
+  H_p_m: 'μn',
+  C_p_cum: 'mμ',
+  A_p_sqm: 'm',
+  F_p_m: 'np',
+  C_p_sqm: 'mμ',
+  cd: 'mk',
+  W_p_sqm_sr: 'mμ',
+  W_p_sr: 'mμ',
+  rad_p_sqs: 'm',
+  N_p_m: 'mk',
+  N_m: 'km',
+  J_p_kg_K: 'km',
+  W_p_m_K: 'mk',
+  J_p_mol: 'km',
+  J_p_mol_K: 'km',
+  J_p_cum: 'kM',
+  m_p_sfourth: 'mc',
+  m_p_sfifth: 'mc',
+  m_p_ssixth: 'mc',
+  kat_p_cum: 'mμ',
+  g_p_mol: 'km',
+};
+// These alternatives change the denominator or the unit itself. Their
+// dimensions are checked by Qalculate just like the fixed XML definitions.
+const compoundChoices = {
+  A_p_sqm: [
+    ['A_p_sqcm', '(A)*(cm)^(-2)', '安培每平方厘米'],
+    ['mA_p_sqcm', '(mA)*(cm)^(-2)', '毫安培每平方厘米'],
+  ],
+  N_m: [
+    ['N_cm', '(N)*(cm)', '牛顿厘米'],
+    ['N_mm', '(N)*(mm)', '牛顿毫米'],
+  ],
+  rad_p_sqs: [['deg_p_sqs', '(deg)*(s)^(-2)', '度每平方秒']],
+  cum_p_kg: [
+    ['L_p_kg', '(L)*(kg)^(-1)', '升每千克'],
+    ['mL_p_kg', '(mL)*(kg)^(-1)', '毫升每千克'],
+  ],
+  kg_p_kg: [
+    ['g_p_kg', '(g)*(kg)^(-1)', '克每千克'],
+    ['mg_p_kg', '(mg)*(kg)^(-1)', '毫克每千克'],
+  ],
+};
+function unitChoices(base, prefixes) {
+  const choices = [];
+  for (const prefix of numeratorPrefixes[base.name] || '') {
+    if (!prefixes.has(prefix)) continue;
+    const expression = base.expression.replace(/[A-Za-z]+/, (symbol) => prefix + symbol);
+    choices.push([prefix + base.name, expression, prefixLabels[prefix] + base.label]);
+  }
+  choices.push(...(compoundChoices[base.name] || []));
+  return choices.map(([name, expression, label]) => ({
+    name,
+    title: label,
+    label,
+    expression,
+    symbol: unitSymbol(expression),
+    aliases: [name],
+    active: base.active,
+    category: base.category,
+    derivedFrom: base.name,
+  }));
+}
 export function unitGroups(catalogue, definitions, translations = {}) {
-  const groups = new Map();
+  const groups = new Map(),
+    prefixes = new Set(catalogue.prefixes?.map((p) => p.name));
   for (const unit of catalogue.units) {
     const expression =
       definitions.notation[unit.name] ||
@@ -58,12 +130,13 @@ export function unitGroups(catalogue, definitions, translations = {}) {
           .join(' / '),
         units: [],
       });
-    groups.get(category).units.push({
+    const base = {
       ...unit,
       expression,
       symbol: unitSymbol(expression),
       label: unitTitle(unit.title, translations),
-    });
+    };
+    groups.get(category).units.push(base, ...unitChoices(base, prefixes));
   }
   return [...groups.values()].sort((a, b) => {
     const rank = (g) => (common.includes(g.id) ? common.indexOf(g.id) : common.length);
@@ -79,6 +152,17 @@ export function findUnit(groups, value) {
   );
 }
 export function conversionRequest(value, from, to, category) {
+  if (
+    category === 'Energy/Power' &&
+    ['dBm', 'dBW'].includes(to) &&
+    !['dBm', 'dBW'].includes(from)
+  ) {
+    // Check the decimal significand rather than coercing to Number. Positive
+    // values such as 1e-400 remain valid in the arbitrary-precision engine.
+    const mantissa = value.split(/[eE]/, 1)[0];
+    if (mantissa.startsWith('-') || !/[1-9]/.test(mantissa))
+      throw Error('换算为 ' + to + ' 时，输入功率必须大于 0。');
+  }
   // Qalculate can return the source unchanged for an incompatible target.
   // Check dimensions in the engine, independently of the entered magnitude.
   const reciprocal = category === 'Speed' || category === 'Volume/Fuel Economy';
@@ -86,7 +170,7 @@ export function conversionRequest(value, from, to, category) {
   const check = reciprocal ? ratio + ' || isNumber((' + from + ')*(' + to + '))' : ratio;
   return { category, expressions: [check, unitExpression(value, from, to)] };
 }
-export function checkedConversion(result, category) {
+export function checkedConversion(result, category, target) {
   const [check, answer] = result.values;
   const errors = result.values
     .flatMap((v) => v.messages)
@@ -117,6 +201,7 @@ export function checkedConversion(result, category) {
   if (errors.length) throw Error('无法确认换算结果。' + errors.map((m) => m.text).join('\n'));
   if (check.output !== '1' || !answer?.output)
     throw Error('原单位与目标单位量纲不匹配，无法换算。');
+  if (category === 'Currency') verifyCurrency(answer.output, target);
   return { ...result, values: [answer] };
 }
 export function calculatorInsertion(source, start, end, token) {

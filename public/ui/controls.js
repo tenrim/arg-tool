@@ -126,6 +126,14 @@ export function SearchField(options = {}) {
   }
   return node;
 }
+const fileNameRefresh = new WeakMap();
+// Restoring a selection must not start a second read in the owning controller.
+export function setFilePickerFiles(input, files, { sourceName = '' } = {}) {
+  // Clearing .value mutates the live FileList the caller may need to restore.
+  input.files = files ?? new DataTransfer().files;
+  // A consumed import can be selected again while its source remains visible.
+  fileNameRefresh.get(input)?.(files ? '' : sourceName);
+}
 export function FilePicker(options = {}) {
   const node = create('file-picker', options.tag || 'label', options);
   if (options.input) {
@@ -144,13 +152,23 @@ export function FilePicker(options = {}) {
       });
       node.append(trigger);
       if (options.showFilename !== false) {
-        const filename = create('file-name', 'span', { text: '尚未选择文件' });
-        const changed = () => {
+        const filename = create('file-name', 'span');
+        const refresh = (sourceName = '') => {
           filename.textContent =
-            [...options.input.files].map((file) => file.name).join('、') || '尚未选择文件';
+            [...options.input.files].map((file) => file.name).join('、') ||
+            sourceName ||
+            '尚未选择文件';
         };
-        options.input.addEventListener('change', changed);
-        onDisconnect(node, () => options.input.removeEventListener('change', changed));
+        const changed = () => refresh();
+        refresh();
+        fileNameRefresh.set(options.input, refresh);
+        // Some controllers are mounted before the wrapper and can finish
+        // synchronously. Their accepted or restored source must win.
+        options.input.addEventListener('change', changed, true);
+        onDisconnect(node, () => {
+          options.input.removeEventListener('change', changed, true);
+          if (fileNameRefresh.get(options.input) === refresh) fileNameRefresh.delete(options.input);
+        });
         node.append(filename);
       }
     }

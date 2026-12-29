@@ -733,6 +733,7 @@ try {
         await page
           .locator('#panel-basics:not([hidden]) [data-current-capability="topic:text-escapes"]')
           .waitFor({ state: 'attached' });
+        await page.locator('#panel-basics').waitFor({ state: 'visible' });
         await page.locator('#basics-input').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#panel-basics').isVisible(), true);
         await page.locator('#basics-direction').waitFor({ state: 'visible' });
@@ -1263,6 +1264,15 @@ try {
           'To Base64',
           'late request cannot replace user edited steps with Fork',
         );
+        await openCapability(page, 'native:ascii');
+        await page.goBack();
+        await page.waitForSelector('#panel-cyberchef:not([hidden]):not([data-motion-pending])');
+        assert.deepEqual(
+          await exportedRecipe(page),
+          recipe,
+          'returning to the edited visit cannot replay its abandoned Fork seed',
+        );
+        assert.equal(await page.locator('#chef-input').inputValue(), 'typed while engine starts');
       } finally {
         release();
         await context.close();
@@ -1270,6 +1280,108 @@ try {
     },
   );
 
+  await scenario(
+    'editing only the input during recipe startup keeps an intentionally empty draft',
+    async () => {
+      const { context, page } = await newPage(1440);
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      try {
+        await openPendingFork(context, page, gate);
+        await page.locator('#chef-input').fill('keep only this clue');
+        release();
+        await page.waitForSelector(
+          '#panel-cyberchef:not([data-motion-pending]) #cyberchef-stage[data-ready="true"]',
+        );
+        assert.deepEqual(await exportedRecipe(page), []);
+        await openCapability(page, 'native:ascii');
+        await page.goBack();
+        await page.waitForSelector('#panel-cyberchef:not([hidden]):not([data-motion-pending])');
+        assert.deepEqual(await exportedRecipe(page), []);
+        assert.equal(await page.locator('#chef-input').inputValue(), 'keep only this clue');
+      } finally {
+        release();
+        await context.close();
+      }
+    },
+  );
+  await scenario(
+    'a pending recipe follows the latest same-panel link and keeps the unused link available on Back',
+    async () => {
+      const { context, page } = await newPage(1440);
+      const { promise: gate, resolve: release } = Promise.withResolvers();
+      try {
+        await openPendingFork(context, page, gate);
+        const forkVisit = await page.evaluate(() => history.state.recipeVisit);
+        await openCapability(page, 'op:Comment');
+        await page.waitForFunction(
+          (visit) => history.state?.recipeVisit && history.state.recipeVisit !== visit,
+          forkVisit,
+        );
+        assert.equal(await page.locator('#chef-recipe .chef-step').count(), 0);
+        release();
+        const settled = '#panel-cyberchef:not([hidden]):not([data-motion-pending])';
+        await page.waitForSelector(settled);
+        assert.deepEqual(
+          (await exportedRecipe(page)).map((step) => step.op),
+          ['Comment'],
+        );
+        await page.goBack();
+        await page.waitForSelector(settled);
+        assert.equal(await page.evaluate(() => history.state.recipeVisit), forkVisit);
+        assert.deepEqual(
+          (await exportedRecipe(page)).map((step) => step.op),
+          ['Fork'],
+        );
+      } finally {
+        release();
+        await context.close();
+      }
+    },
+  );
+  for (const edit of [false, true])
+    await scenario(
+      edit
+        ? 'a failed recipe startup remains retryable after editing the input and steps'
+        : 'a failed recipe startup retries the requested operation without inserting it early',
+      async () => {
+        const { context, page } = await newPage(1440);
+        try {
+          await context.route('**/vendor/cyberchef/ChefWorker.js', (route) => route.abort(), {
+            times: 1,
+          });
+          await openCapability(page, 'op:Fork');
+          const retry = page.locator('#cyberchef-retry');
+          await retry.waitFor({ state: 'visible' });
+          assert.equal(await page.locator('#chef-recipe .chef-step').count(), 0);
+          if (edit) {
+            await page.locator('#chef-input').fill('newer draft');
+            assert.ok(await retry.isVisible(), 'an edit must not hide the engine retry');
+            await page.locator('#chef-category').selectOption('all');
+            await page.locator('#chef-search').fill('To Base64');
+            await page.locator('#chef-operations [data-operation="To Base64"]').click();
+            assert.equal(await page.locator('#chef-recipe .chef-step').count(), 1);
+            assert.ok(await page.locator('#chef-run').isDisabled());
+          }
+          await retry.click();
+          await page.waitForSelector('#cyberchef-stage[data-ready="true"]');
+          assert.deepEqual(
+            (await exportedRecipe(page)).map((step) => step.op),
+            [edit ? 'To Base64' : 'Fork'],
+          );
+          assert.equal(await retry.isVisible(), false);
+          if (edit) {
+            assert.equal(await page.locator('#chef-input').inputValue(), 'newer draft');
+            await page.locator('#chef-run').click();
+            await page.waitForFunction(
+              (value) => document.getElementById('chef-output').value === value,
+              Buffer.from('newer draft').toString('base64'),
+            );
+          }
+        } finally {
+          await context.close();
+        }
+      },
+    );
   await scenario(
     'task-only routing keeps favorites, recents, page preferences and task links in the same workspace',
     async () => {

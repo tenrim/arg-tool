@@ -7,6 +7,11 @@ const root = 'upstream/expansion/hunt',
   out = 'public/vendor/expansion/hunt';
 await mkdir(out, { recursive: true });
 const read = (project, file) => readFile(`${root}/${project}/${file}`, 'utf8');
+function replacePinned(source, original, replacement) {
+  if (!source.includes(original) || source.indexOf(original) !== source.lastIndexOf(original))
+    throw Error('Pinned matcher no longer has a unique match for ' + original);
+  return source.replace(original, () => replacement);
+}
 const evaluate = (text, expression) =>
   runInNewContext(text + ';' + expression, { windows: {}, window: {} }, { timeout: 20000 });
 const english = {};
@@ -70,6 +75,19 @@ if (codeStart < 0) throw Error('Pinned code boundary no longer matches');
 oneWord =
   oneWord.slice(0, codeStart) +
   '    // Code predicates are owned by expansion/word-code.js in an isolated QuickJS VM.\n}\n';
+// Compare the same projection on both sides while returning the exact source spelling.
+oneWord = replacePinned(
+  oneWord,
+  'permutation(letters) {',
+  `permutation(letters) {
+        const normalize = value => value.toLowerCase().replace(/\\s/g, '');
+        letters = normalize(letters);`,
+);
+oneWord = replacePinned(
+  oneWord,
+  'if(containsHelp(letterSet, word)) {\n                    console.info(word);',
+  'if(containsHelp(letterSet, normalize(word))) {',
+);
 await writeFile(`${out}/one-word.js`, oneWord);
 let logic = chineseHtml.split('    <script>')[1].split('    </script>')[0];
 logic = logic.slice(0, logic.indexOf("        $('#chinese-btn')"));
@@ -85,10 +103,69 @@ logic = logic.replace(
   "const end = pattern.indexOf('}', i);",
   "const end = pattern.indexOf('}', i);if(end<0)throw Error('缺少右花括号');",
 );
+// The trailing empty line in factorHan.js is not a dictionary record. Indexing
+// it would add undefined to the words and the string "undefined" to stroke 1.
+logic = replacePinned(
+  logic,
+  'for (const char of hans) {',
+  'for (const char of hans) {\n            if (!char) continue;',
+);
+// Capture the first # in the matched word, not the template's string index:
+// a preceding * may consume several characters. Missing slots cannot match.
+logic = replacePinned(
+  logic,
+  "const pos = pa.indexOf('#');",
+  "if (!pa.includes('#')) throw Error('组词条件 z 需要用 # 标出目标字，例如 {z黑#}。');",
+);
+logic = replacePinned(
+  logic,
+  'const _regex = getRegex(pa);',
+  "const _regex = getRegex(pa.replace('#', '(?<slot>#)'));",
+);
+logic = replacePinned(
+  logic,
+  'if (_regex.test(w)) {',
+  'const slot = _regex.exec(w)?.groups?.slot;\n                                    if (slot) {',
+);
+logic = replacePinned(logic, 'ret.push(w[pos]);', 'ret.push(slot);');
 // Upstream dereferences absent property sets. Preserve an empty set as a real
 // no-match instead of throwing halfway through a valid conjunction.
 for (const expression of ['conponentRev[c]', 'ord[num]'])
   logic = logic.replaceAll(expression, `(${expression}||[])`);
+// A plain numbered syllable names one key. Keep the upstream regex syntax
+// for patterns such as {p.+u\d}, but compile the expression only once.
+logic = replacePinned(
+  logic,
+  'const pinyin = Object.keys(spell);',
+  `const exact = /^[a-zü]+[0-9]$/i.test(pa);
+                                const pinyin = exact ? [pa.toLowerCase()] : Object.keys(spell);
+                                const match = exact ? null : new RegExp(pa);`,
+);
+logic = replacePinned(
+  logic,
+  'if (new RegExp(pa).test(p))',
+  'if (exact ? spell[p] : match.test(p))',
+);
+// A missing filter is a wildcard only for a named variable. A real empty
+// intersection can never match. At a repeated variable check its local filter
+// without consuming a second character, then match the earlier capture.
+logic = replacePinned(
+  logic,
+  'if (id) {',
+  `const candidates = result.length ? result.join('|') : '(?!)';
+                    if (id) {`,
+);
+logic = replacePinned(
+  logic,
+  "return '(\\\\k<' + id + '>)';",
+  "return (initFlag ? '' : '(?=' + candidates + ')') + '(\\\\k<' + id + '>)';",
+);
+logic = replacePinned(logic, "initFlag ? '.' : result.join('|')", "initFlag ? '.' : candidates");
+logic = replacePinned(
+  logic,
+  "return '(' + result.join('|') + ')';",
+  "return '(' + candidates + ')';",
+);
 const originalData = await Promise.all(
   ['out.js', 'factorHan.js', 'spell.js'].map((f) => read('chinese-puzzle', f)),
 );

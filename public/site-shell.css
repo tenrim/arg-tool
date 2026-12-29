@@ -1,6 +1,7 @@
 /* Shared presentation, based on the supplied ARG Chronicle navbar, archive header and form surfaces. */
 html {
   scroll-padding-top: calc(var(--site-header-height) + 58px);
+  scroll-padding-bottom: var(--ui-floating-clearance, 0px);
 }
 body.site-ui {
   margin: 0;

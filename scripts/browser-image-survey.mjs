@@ -3,11 +3,13 @@ import { resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from '../public/vendor/round2/fflate.js';
 import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   jpeg,
   thumbnail,
   xmp,
   withAttachments,
+  withPngXmp,
   wideStrings,
 } from '../tests/fixtures/image-survey.mjs';
 import { chooseNativeTask } from './browser-navigation.mjs';
@@ -41,7 +43,9 @@ async function checkPng(page, panel) {
     return c.toDataURL().split(',')[1];
   });
   const clue = 'MIST_IMAGE_SURVEY_PROOF';
-  const buffer = Buffer.concat([Buffer.from(data, 'base64'), Buffer.from(clue)]);
+  const testXmp = process.argv.includes('--xmp');
+  const png = Buffer.from(data, 'base64');
+  const buffer = Buffer.concat([testXmp ? withPngXmp(png) : png, Buffer.from(clue)]);
   await panel
     .locator('input[type=file]')
     .first()
@@ -64,7 +68,10 @@ async function checkPng(page, panel) {
     );
   assert.deepEqual(failures, []);
   const stats = await panel.getByText(/^检查完成 \d+ 项，未检出/).innerText();
-  assert.match(stats, /检查失败 0 项，有提示 1 项，未执行 0 项。$/, stats);
+  assert.ok(
+    stats.endsWith('检查失败 0 项，有提示 ' + (testXmp ? 2 : 1) + ' 项，未执行 0 项。'),
+    stats,
+  );
   const zsteg = panel.getByRole('region', { name: 'PNG／BMP 隐写检测与提取', exact: true });
   assert.match(await zsteg.innerText(), /结束块后还有 23 字节/);
   assert.ok((await zsteg.innerText()).includes(clue));
@@ -127,6 +134,16 @@ async function checkPng(page, panel) {
     new TextDecoder().decode(archive[paths.find((n) => n.endsWith('/trailing_data.bin'))]),
     clue,
   );
+  if (testXmp) {
+    const packet = paths.find((n) => n.endsWith('/files/metadata.xmp'));
+    assert.ok(packet);
+    assert.deepEqual(Buffer.from(archive[packet]), xmp);
+    assert.ok(paths.some((n) => n.endsWith('/files/logs/xmp/logs/01-stderr.bin')));
+    const card = panel.getByRole('region', { name: '完整文件元数据', exact: true });
+    assert.match(await card.innerText(), /原始 XMP 已保留.*23 字节/);
+    assert.match(await card.innerText(), /ExifTool Version Number/);
+    assert.equal(await card.locator('a[download="metadata.xmp"]').count(), 1);
+  }
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await tail.getByRole('button', { name: '进入具体功能：图片尾随数据' }).click();
   const target = page.locator('#panel-forensics-stegoveritas');
@@ -143,6 +160,25 @@ async function checkPng(page, panel) {
     .waitFor({ timeout: 45000 });
   const content = await single.getByRole('textbox', { name: '完整诊断输出' }).inputValue();
   assert.ok(content.includes(clue) && content.includes('extradata:0'));
+  if (testXmp) {
+    await chooseNativeTask(page, 'native:forensics-image-survey');
+    const card = panel.getByRole('region', { name: '完整文件元数据', exact: true });
+    await card.getByRole('button', { name: /进入具体功能/ }).click();
+    const exif = page.locator('#panel-forensics-exiftool');
+    await exif.locator('select:has(option[value="xmp"])').selectOption('xmp');
+    await delay(2050); // Respect the service's two-second admission interval.
+    await exif.getByRole('button', { name: '上传并处理' }).click();
+    await exif
+      .getByText(/原始 XMP 已保留.*23 字节/)
+      .first()
+      .waitFor({ timeout: 45000 });
+    const packetDownload = page.waitForEvent('download');
+    await exif.locator('a[download="metadata.xmp"]').click();
+    const packetFile = await packetDownload;
+    assert.equal(packetFile.suggestedFilename(), 'metadata.xmp');
+    assert.deepEqual(await readFile(await packetFile.path()), xmp);
+    console.log('真实 PNG 同时保留 XMP、尾随数据和诊断，综合 ZIP 与单项下载逐字节一致。');
+  }
   console.log(
     '真实隔离分析通过：错扩展名 PNG、40 个位平面、8 个重映射、21 个增强视图、原始尾部载荷、ZIP 和手机宽度。',
   );
@@ -162,10 +198,17 @@ async function checkJpeg(page, panel) {
   const status = await panel
     .getByText(/^检查完成 .*未检出 .*未执行/)
     .innerText({ timeout: 255000 });
-  assert.match(status, /检查失败 0 项，未能判定 1 项，未执行 0 项。$/, status);
+  assert.equal(
+    status,
+    '检查完成 11 项，未检出 4 项，不适用 1 项，检查失败 0 项，未能判定 2 项，未执行 0 项。',
+  );
   const openstego = panel.getByRole('region', { name: 'OpenStego 隐写提取', exact: true });
+  const jpseek = panel.getByRole('region', { name: 'JPHide／JPSeek 隐写提取', exact: true });
   const steghide = panel.getByRole('region', { name: 'Steghide 隐写提取', exact: true });
+  assert.match(await openstego.innerText(), /未能判定/);
   assert.match(await openstego.innerText(), /两种模式均未能提取/);
+  assert.match(await jpseek.innerText(), /未能判定/);
+  assert.match(await jpseek.innerText(), /JPSeek 未能完整还原文件。已保留 10 字节/);
   assert.match(await steghide.innerText(), /使用当前口令未能提取数据/);
   const download = page.waitForEvent('download');
   await panel.getByRole('button', { name: '打包下载已返回结果' }).click();
@@ -179,6 +222,15 @@ async function checkJpeg(page, panel) {
   assert.deepEqual(entry('metadata.xmp'), xmp);
   assert.deepEqual(entry('trailing_data.bin'), wideStrings());
   assert.equal(JSON.parse(entry('-openstego/report.json')).status, 'error');
+  // This fixture has no JPHide attachment. The engine keeps ten candidate
+  // bytes even with an incomplete recovery and a nominally successful exit.
+  const recovery = JSON.parse(entry('-jpseek/report.json'));
+  assert.match(recovery.output.trim(), /^File not completely recovered\.?$/);
+  const candidate = entry('/files/jpseek/jpseek.out');
+  assert.equal(candidate.length, 10);
+  const direct = page.waitForEvent('download');
+  await jpseek.locator('a[download="jpseek.out"]').click();
+  assert.deepEqual(await readFile(await (await direct).path()), candidate);
   const strings = entry('-strings/report.json').toString();
   const rendered = await panel.innerText();
   for (const term of ['MIST_ASCII', '迷雾测试盒子', 'LITTLE16', 'BIG16', 'LITTLE32', 'BIG32']) {
@@ -189,7 +241,7 @@ async function checkJpeg(page, panel) {
   console.log(
     '深入 JPEG 验收通过',
     status,
-    '缩略图、XMP、尾部字节、字符串、两种口令诊断和 ZIP 均已核对，耗时',
+    '缩略图、XMP、尾部字节、字符串、口令诊断、JPSeek 部分恢复和 ZIP 均已核对，耗时',
     Math.round((Date.now() - start) / 1000),
     '秒。',
   );

@@ -35,10 +35,11 @@ async function png(img, width, height) {
   if (!blob) throw Error('图片太大，请导出 SVG 或分段处理。');
   return new Uint8Array(await blob.arrayBuffer());
 }
-export function resultPanel({ view, id, recording, error, choose, continueWith, drawing }) {
+export function resultPanel({ view, id, recording, action, error, choose, continueWith, drawing }) {
   let completed,
     player,
     shown,
+    displayRevision = 0,
     files = [],
     urls = [];
   const extra = Box({ className: 'codec-extras' });
@@ -80,7 +81,6 @@ export function resultPanel({ view, id, recording, error, choose, continueWith, 
     extra.replaceChildren();
     more.replaceChildren();
     note.textContent = '';
-    recording.clear();
   }
   function url(data, type) {
     const address = URL.createObjectURL(new Blob([data], { type }));
@@ -88,6 +88,7 @@ export function resultPanel({ view, id, recording, error, choose, continueWith, 
     return address;
   }
   function show() {
+    displayRevision++;
     const { bytes, text } = completed;
     const format = display.value;
     shown = format === 'primary' ? text : bytesView(bytes.subarray(0, maxPreview), format);
@@ -98,16 +99,18 @@ export function resultPanel({ view, id, recording, error, choose, continueWith, 
     if (completed) show();
   });
   view.copy.onclick = async () => {
-    const previous = completed;
+    const previous = completed,
+      revision = displayRevision,
+      current = action();
+    const live = () => current() && revision === displayRevision;
     try {
       const all =
         display.value === 'primary' || previous.bytes.length <= maxPreview
           ? shown
           : bytesView(previous.bytes, display.value);
-      await copy(all);
-      if (previous === completed) updateStatus(view.status, '已复制。', 'success');
+      if ((await copy(all, live)) && live()) updateStatus(view.status, '已复制。', 'success');
     } catch (e) {
-      if (previous === completed) error(e.message);
+      if (live()) error(e.message);
     }
   };
   view.save.onclick = () => {
@@ -136,15 +139,16 @@ export function resultPanel({ view, id, recording, error, choose, continueWith, 
       id: id + '-png',
       on: {
         click: async () => {
+          const live = action();
           savePng.disabled = true;
           try {
             const bytes = await png(img, width, height);
-            if (current !== completed) return;
+            if (!live()) return;
             if (!files.some((x) => x.name.endsWith('.png')))
               files.push({ name: id + '.png', bytes });
             download(bytes, id + '.png', 'image/png');
           } catch (e) {
-            if (current === completed) error(e.message);
+            if (live()) error(e.message);
           } finally {
             savePng.disabled = false;
           }

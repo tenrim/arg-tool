@@ -1,4 +1,5 @@
 import { element, Box } from '../ui/index.js';
+import { textPrefix } from '../handoff/model.js';
 import { mountMindmapControls } from './mindmap-ui.js';
 import { WHITEBOARD_STATE_KEYS, validateLibrary, reconcileOutline } from './model.js';
 const base = new URL('../vendor/graphics/', import.meta.url),
@@ -90,8 +91,10 @@ const bytes = async (blob) => {
   return new Uint8Array(await blob.arrayBuffer());
 };
 async function dimensions(dataURL) {
-  const blob = await (await fetch(dataURL)).blob(),
-    image = await createImageBitmap(blob);
+  const blob = await (await fetch(dataURL)).blob();
+  const image = await createImageBitmap(blob).catch(() => {
+    throw Error('无法读取图片，请检查文件是否完整或改用其他图片。');
+  });
   try {
     if (image.width * image.height > 32e6) throw Error('图片最多 3,200 万像素。');
     return { width: image.width, height: image.height };
@@ -154,9 +157,11 @@ export async function createGraphicEngine(
       },
       excalidrawAPI: (value) => {
         api = value;
-        resolveReady();
       },
       onChange: (elements, appState, files) => {
+        // The API is exposed before Excalidraw has restored initialData. Inserts
+        // and exports need the restored paper, stroke, elements and files.
+        if (quiet && api && !appState.isLoading) resolveReady();
         const signature =
           elements.map((e) => e.id + ':' + e.version + ':' + e.isDeleted).join('|') +
           ';' +
@@ -235,10 +240,11 @@ export async function createGraphicEngine(
       async updateSource(source) {
         const old = api.getSceneElements().find((e) => e.id === source.id && e.type === 'text');
         if (!old) throw Error('关联的文字对象已删除。');
-        const text = source.text || source.name,
-          next = lib.convertToExcalidrawElements([
-            { ...old, text, originalText: text, version: old.version + 1 },
-          ])[0];
+        const text = source.text ?? source.name,
+          next = lib.convertToExcalidrawElements(
+            [{ ...old, text, originalText: text, version: old.version + 1 }],
+            { regenerateIds: false },
+          )[0];
         api.updateScene({
           elements: api.getSceneElements().map((e) => (e.id === old.id ? next : e)),
           captureUpdate: lib.CaptureUpdateAction.IMMEDIATELY,
@@ -251,12 +257,13 @@ export async function createGraphicEngine(
         const title = [source.name, source.tool ? `来源：${source.tool}` : '']
           .filter(Boolean)
           .join('\n');
-        const text =
-          source.text === null
+        const text = source.noteId
+          ? source.text
+          : source.text === null
             ? title
             : title +
               '\n' +
-              source.text.slice(0, 3000) +
+              textPrefix(source.text, 3000) +
               (source.text.length > 3000 ? '\n…（完整内容保存在来源附件）' : '');
         const additions = [];
         if (/^image\/(png|jpeg|webp|gif)$/.test(source.mime)) {
@@ -266,6 +273,7 @@ export async function createGraphicEngine(
             id = crypto.randomUUID();
           api.addFiles([{ id, dataURL: url, mimeType: source.mime, created: Date.now() }]);
           additions.push({
+            id: crypto.randomUUID(),
             type: 'image',
             fileId: id,
             x,
@@ -289,7 +297,10 @@ export async function createGraphicEngine(
           ...(source.noteId ? { link: 'notebook-note:' + source.noteId } : {}),
         });
         api.updateScene({
-          elements: [...elements, ...lib.convertToExcalidrawElements(additions)],
+          elements: [
+            ...elements,
+            ...lib.convertToExcalidrawElements(additions, { regenerateIds: false }),
+          ],
           captureUpdate: lib.CaptureUpdateAction.IMMEDIATELY,
         });
         api.scrollToContent();
@@ -297,12 +308,14 @@ export async function createGraphicEngine(
       async png(options = {}) {
         const data = exportData(options);
         if (!data.elements.length)
-          return blankPNG(data.appState.viewBackgroundColor, options.transparent);
+          return blankPNG(data.appState.viewBackgroundColor, options.transparent, options.size);
         return bytes(
           await lib.exportToBlob({
             ...data,
             mimeType: 'image/png',
-            maxWidthOrHeight: options.size || 2048,
+            ...(options.size
+              ? { getDimensions: (width, height) => fitPNG(width, height, options.size) }
+              : { maxWidthOrHeight: 2048 }),
           }),
         );
       },
@@ -324,9 +337,10 @@ export async function createGraphicEngine(
     };
   }
   await style('mind-elixir/MindElixir.css');
-  const [{ default: MindElixir }, { zh_CN }] = await Promise.all([
+  const [{ default: MindElixir }, { zh_CN }, { exportMindmapSvg }] = await Promise.all([
     import('../vendor/graphics/mind-elixir/MindElixir.js'),
     import('../vendor/graphics/mind-elixir/i18n.js'),
+    import('./mindmap-svg.js'),
   ]);
   let controls;
   const closeMenu = () => {
@@ -492,8 +506,8 @@ export async function createGraphicEngine(
   host.addEventListener('click', visitNote, true);
   // Focus is a temporary view. Saved previews must still cover the complete
   // document, including branches outside the focused subtree.
-  const fullSvg = () => {
-    if (!mind.isFocusMode) return mind.exportSvg(true);
+  const svgBlob = (options) => {
+    if (!mind.isFocusMode) return exportMindmapSvg(mind, options);
     const mount = Box({ className: 'graphic-engine-mount' }),
       stage = Box({
         className: 'mindmap-export-stage',
@@ -513,19 +527,11 @@ export async function createGraphicEngine(
     });
     try {
       whole.init(get());
-      return whole.exportSvg(true);
+      return exportMindmapSvg(whole, options);
     } finally {
       whole.destroy();
       stage.remove();
     }
-  };
-  const svgBlob = async ({ transparent = false } = {}) => {
-    const blob = fullSvg();
-    if (!transparent) return blob;
-    const doc = new DOMParser().parseFromString(await blob.text(), 'image/svg+xml');
-    if (doc.documentElement.firstElementChild?.localName === 'rect')
-      doc.documentElement.firstElementChild.remove();
-    return new Blob([new XMLSerializer().serializeToString(doc)], { type: 'image/svg+xml' });
   };
   return {
     get,
@@ -545,7 +551,7 @@ export async function createGraphicEngine(
         ? { ...outline, id: source.id, root: false }
         : {
             id: source.id,
-            topic: source.text === null ? source.name : source.text.slice(0, 3000),
+            topic: source.text === null ? source.name : textPrefix(source.text, 3000),
             children: [],
           };
       if (source.tool) node.tags = [source.tool];
@@ -554,11 +560,7 @@ export async function createGraphicEngine(
         const url = `data:${source.mime};base64,${source.base64}`,
           size = await dimensions(url),
           scale = Math.min(1, 240 / size.width, 180 / size.height);
-        node.image = {
-          url,
-          width: Math.round(size.width * scale),
-          height: Math.round(size.height * scale),
-        };
+        node.image = { url, ...scaledPixels(size.width, size.height, scale) };
       }
       if (nodeId && node.image) await mind.reshapeNode(mind.findEle(nodeId), { image: node.image });
       else await mind.addChild(mind.currentNodes[0] || mind.findEle(mind.nodeData.id), node);
@@ -586,14 +588,25 @@ export async function createGraphicEngine(
     },
   };
 }
-async function blankPNG(background, transparent) {
+function scaledPixels(width, height, scale) {
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+function fitPNG(width, height, size) {
+  const scale = size / Math.max(width, height);
+  return { ...scaledPixels(width, height, scale), scale };
+}
+async function blankPNG(background, transparent, size = 640) {
   const canvas = Box({ tag: 'canvas' });
-  canvas.width = 640;
-  canvas.height = 360;
+  const { width, height } = fitPNG(640, 360, size);
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!transparent) {
     ctx.fillStyle = background;
-    ctx.fillRect(0, 0, 640, 360);
+    ctx.fillRect(0, 0, width, height);
   }
   return bytes(await new Promise((r) => canvas.toBlob(r)));
 }
@@ -603,10 +616,10 @@ async function rasterSVG(blob, { size = 2048, transparent = false } = {}) {
   try {
     img.src = url;
     await img.decode();
-    const scale = size / Math.max(img.naturalWidth, img.naturalHeight),
+    const { width, height } = fitPNG(img.naturalWidth, img.naturalHeight, size),
       canvas = Box({ tag: 'canvas' });
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!transparent) {
       ctx.fillStyle = '#0b1019';

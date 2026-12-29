@@ -154,9 +154,13 @@ try {
   assert.equal(await page.locator('#tool-help-crypto .ct-instructions').isVisible(), true);
   await page.locator('#panel-crypto .tool-help-button').click();
   // Every navigation destination must exist, and subgroup links must select the promised task category.
+  const movedGroups = new Map([
+    ['mathlab/maths', ['qalculate', 'native:qalculate']],
+    ['mathlab/units', ['unitconvert', 'native:units-everyday']],
+  ]);
   for (const [route] of toolGroups.flatMap((g) => g.items)) {
-    await go(page, route);
-    const [panel, group] = route.split('/');
+    const [panel, expectedTask] = movedGroups.get(route) || [route.split('/')[0]];
+    await go(page, route, panel);
     await page.waitForSelector('#panel-' + panel + ':not([hidden])');
     if (!['knowledge'].includes(panel))
       assert.ok(
@@ -165,6 +169,7 @@ try {
       );
     const selection = new URLSearchParams(new URL(page.url()).hash.split('?')[1]),
       sourceTask = selection.get('view') || selection.get('task');
+    if (expectedTask) assert.equal(sourceTask, expectedTask, route);
     const implementation = await page.evaluate(
       (id) =>
         Object.fromEntries(
@@ -191,6 +196,14 @@ try {
         true,
       );
   }
+  await chooseOperation(page, 'Analyse UUID');
+  const uuidRoute = new URL(page.url()).hash;
+  assert.equal(uuidRoute.split('?')[0], '#mathlab/units');
+  await page.reload();
+  await page.waitForSelector(
+    '#panel-mathlab:not([hidden]) .ct-tool[data-operation="Analyse UUID"]',
+  );
+  assert.equal(new URL(page.url()).hash, uuidRoute, 'Explicit UUID links still reload directly');
   for (const width of [320, 390, 768, 820, 1365]) {
     await page.setViewportSize({ width, height: 900 });
     for (const route of ['crypto', 'encoding', 'language']) {

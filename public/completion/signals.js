@@ -9,6 +9,7 @@ const numeral = 2 | 4,
   rest = 32,
   letter = letters.J;
 function tokens(text) {
+  if (/[^A-Za-z0-9 ]/.test(text)) throw Error('旗语接受 A–Z、数字和空格。');
   let numeric = false;
   const out = [];
   for (const c of text.toUpperCase()) {
@@ -22,7 +23,6 @@ function tokens(text) {
       out.push(SemaphoreEncoding['Number' + c]);
       continue;
     }
-    if (!letters[c]) throw Error('旗语接受 A–Z、数字和空格。');
     if (numeric) out.push(letter);
     numeric = false;
     out.push(letters[c]);
@@ -74,15 +74,18 @@ export function semaphore(
       .trim()
       .split(/[;；\n]+/)
       .map((group) => {
-        const values = group
-          .trim()
-          .split(/[,，\s]+/)
-          .map(Number);
-        if (values.length < 1 || values.length > 2 || values.some((v) => !Number.isFinite(v)))
-          throw Error('每个符号使用两个角度，以逗号分隔；符号间分号。');
-        const degrees = values.map((v) => (representation === 'clock' ? (v % 12) * 30 : v));
+        const fields = group.trim().split(/\s*[,，]\s*|\s+/);
+        if (fields.length > 2 || fields.some((v) => !/^\d+(?:\.\d+)?$/.test(v)))
+          throw Error('每个符号使用两个角度，以逗号分隔。休止符可单独写 180° 对应的数值。');
+        const degrees = fields.map((value) => {
+          const v = Number(value);
+          return representation === 'clock' ? (v === 12 ? 0 : v * 30) : v;
+        });
         if (degrees.some((v) => v < 0 || v >= 360 || v % 45))
           throw Error('角度必须是 0–315 间的 45° 倍数；钟面以 1.5 小时为间隔。');
+        if (degrees.length === 1 && degrees[0] !== 180)
+          throw Error('请填写两个方向，只有休止符可以单独输入。');
+        if (degrees[0] === degrees[1]) throw Error('双臂方向不能相同。');
         return degrees.reduce((n, d) => n | (2 << (d / 45)), 0);
       });
   }

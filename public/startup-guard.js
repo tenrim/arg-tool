@@ -22,14 +22,16 @@
   } catch {
     // Storage access is optional; the stylesheet still respects the system setting.
   }
-  startup.hidden = false;
+  startup.setAttribute('aria-busy', 'true');
+  document.getElementById('startup-message').textContent = '正在准备工具…';
   startup.dataset.animate = 'true';
   const prepare = () => {
     const retry = document.getElementById('startup-retry');
     if (!retry || retry.dataset.retryBound) return;
     retry.dataset.retryBound = 'true';
-    retry.href = location.href;
-    retry.addEventListener('click', (event) => {
+    retry.form.removeAttribute('target');
+    retry.textContent = '重新加载';
+    retry.form.addEventListener('submit', (event) => {
       event.preventDefault();
       location.reload();
     });
@@ -51,7 +53,7 @@
     else show();
   }
   window.addEventListener('error', failed, true);
-  document.addEventListener('DOMContentLoaded', prepare, { once: true });
+  prepare();
   document.addEventListener(
     'arg:startupcomplete',
     () => window.removeEventListener('error', failed, true),

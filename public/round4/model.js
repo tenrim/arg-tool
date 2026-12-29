@@ -1,5 +1,5 @@
 import { takeWorker } from '../prepared-worker.js';
-import { render as uiRender, onDisconnect } from '../ui/index.js';
+import { render as uiRender, onDisconnect, setFilePickerFiles } from '../ui/index.js';
 import * as T from '../vendor/round4/model.js';
 import {
   $,
@@ -148,8 +148,11 @@ export function init(root) {
   const camera = new T.PerspectiveCamera(45, 1, 0.01, 100),
     controls = new T.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = false;
-  const plane = new T.Plane(new T.Vector3(1, 0, 0), 0);
+  class ClipError extends Error {}
+  const clipError = '请填写 −1.8 至 1.8 之间的剖切位置，或关闭剖切。';
+  const picker = $('model-file');
   let object = null,
+    loadedFiles = picker.files,
     token = 0,
     loading = false,
     loadTimer = null,
@@ -159,6 +162,7 @@ export function init(root) {
     active = !$('panel-model').hidden;
   function cancelLoad(message) {
     ++token;
+    if (message && loading) setFilePickerFiles(picker, loadedFiles);
     loading = false;
     clearTimeout(loadTimer);
     loadTimer = null;
@@ -234,27 +238,67 @@ export function init(root) {
     frame = requestAnimationFrame(animate);
   }
   controls.addEventListener('change', render);
-  function appearance() {
-    if (object)
-      object.traverse((n) => {
+  function appearance(target) {
+    const axis = $('model-clip').value;
+    const planes = [];
+    if (axis !== 'none') {
+      let offset;
+      try {
+        offset = finite($('model-offset').value, -1.8, 1.8);
+      } catch {
+        throw new ClipError(clipError);
+      }
+      const normal = new T.Vector3(
+        axis === 'x' ? 1 : 0,
+        axis === 'y' ? 1 : 0,
+        axis === 'z' ? 1 : 0,
+      );
+      planes.push(new T.Plane(normal, offset));
+    }
+    if (target)
+      target.traverse((n) => {
         if (n.isMesh)
           for (const m of Array.isArray(n.material) ? n.material : [n.material]) {
             m.wireframe = $('model-style').value === 'wire';
-            m.clippingPlanes = $('model-clip').value === 'none' ? [] : [plane];
+            m.clippingPlanes = planes;
             m.side = T.DoubleSide;
             m.needsUpdate = true;
           }
       });
-    const axis = $('model-clip').value;
-    plane.normal.set(axis === 'x' ? 1 : 0, axis === 'y' ? 1 : 0, axis === 'z' ? 1 : 0);
-    plane.constant = finite($('model-offset').value, -1.8, 1.8);
-    render();
   }
-  $('model-file').onchange = async () => {
+  function replaceModel(candidate, info, kind) {
+    // Validate and configure the candidate before releasing the last usable model.
+    appearance(candidate);
+    const previous = object,
+      position = camera.position.clone(),
+      target = controls.target.clone();
+    if (previous) scene.remove(previous);
+    scene.add(candidate);
+    try {
+      home();
+    } catch (error) {
+      scene.remove(candidate);
+      if (previous) scene.add(previous);
+      camera.position.copy(position);
+      controls.target.copy(target);
+      controls.update();
+      throw error;
+    }
+    object = candidate;
+    loadedFiles = picker.files;
+    $('model-info').textContent = info;
+    $('model-info').dataset.kind = kind;
+    dispose(previous);
+    animate();
+  }
+  picker.onchange = async () => {
     cancelLoad();
     const version = token,
-      file = $('model-file').files[0];
-    if (!file) return;
+      file = picker.files[0];
+    if (!file) {
+      setFilePickerFiles(picker, loadedFiles);
+      return;
+    }
     loading = true;
     stopButton.disabled = false;
     loadTimer = setTimeout(() => cancelLoad('读取超过 30 秒，已停止，原模型保留。'), 30000);
@@ -318,7 +362,8 @@ export function init(root) {
       });
       if (!meshes || !vertices) throw Error('模型没有可显示的三角网格。');
       if (vertices > 1000000) throw Error('模型超过 100 万顶点。');
-      const bounds = new T.Box3().setFromObject(next),
+      // A rotated local bounding box can extend well beyond the actual vertices.
+      const bounds = new T.Box3().setFromObject(next, true),
         size = bounds.getSize(new T.Vector3()),
         center = bounds.getCenter(new T.Vector3()),
         extent = Math.max(size.x, size.y, size.z);
@@ -327,22 +372,21 @@ export function init(root) {
       wrapper.add(next);
       next.position.sub(center);
       wrapper.scale.setScalar(2 / extent);
-      if (object) {
-        scene.remove(object);
-        dispose(object);
-      }
-      object = wrapper;
-      scene.add(object);
-      $('model-info').textContent =
-        `${file.name}\n网格 ${meshes} · 顶点 ${vertices} · 三角面 ${Math.round(triangles)}\n原始包围盒 ${size.x.toPrecision(5)} × ${size.y.toPrecision(5)} × ${size.z.toPrecision(5)}（模型单位）`;
-      $('model-info').dataset.kind = 'mesh';
-      home();
-      appearance();
-      animate();
+      const info = `${file.name}\n网格 ${meshes} · 顶点 ${vertices} · 三角面 ${Math.round(triangles)}\n原始包围盒 ${size.x.toPrecision(5)} × ${size.y.toPrecision(5)} × ${size.z.toPrecision(5)}（模型单位）`;
+      replaceModel(wrapper, info, 'mesh');
       setStatus('model-status', '模型已载入，文件未上传。');
     } catch (e) {
       dispose(next);
-      if (version === token) setStatus('model-status', '无法读取模型：' + e.message, true);
+      if (version === token) {
+        // Keep CIF repeat bound to the displayed model. Leaving the rejected
+        // path selected suppresses change when the user tries that file again.
+        setFilePickerFiles(picker, loadedFiles);
+        setStatus(
+          'model-status',
+          e instanceof ClipError ? e.message : '无法读取模型：' + e.message,
+          true,
+        );
+      }
     } finally {
       if (version === token) {
         loading = false;
@@ -354,7 +398,7 @@ export function init(root) {
   };
   stopButton.onclick = () => cancelLoad('已停止读取，原模型保留。');
   $('model-repeat').onchange = () => {
-    if (/\.cif$/i.test($('model-file').files[0]?.name || '')) $('model-file').onchange();
+    if (/\.cif$/i.test(picker.files[0]?.name || '')) picker.onchange();
   };
   $('model-reset').onclick = home;
   $('model-style').onchange =
@@ -362,7 +406,10 @@ export function init(root) {
     $('model-offset').oninput =
       () => {
         try {
-          appearance();
+          appearance(object);
+          render();
+          if ($('model-status').textContent === clipError)
+            setStatus('model-status', object ? '剖切设置已更新，当前模型保留。' : '请打开模型。');
         } catch (e) {
           setStatus('model-status', e.message, true);
         }
@@ -465,26 +512,16 @@ export function init(root) {
       wrapper.add(next);
       next.position.sub(center);
       wrapper.scale.setScalar(2 / extent);
-      if (object) {
-        scene.remove(object);
-        dispose(object);
-      }
-      object = wrapper;
-      scene.add(object);
       const counts = {};
       for (const atom of model.atoms) counts[atom.element] = (counts[atom.element] || 0) + 1;
-      $('model-info').textContent =
-        `${fileName}\n${model.title} · ${model.formula}\n空间群 ${model.group || '未提供'} · ${model.repeat} × ${model.repeat} × ${model.repeat} 晶胞\n独立位点 ${model.sites} · 每晶胞展开 ${model.unitAtoms} 原子 · 当前 ${model.atoms.length} 原子\n${Object.entries(
-          counts,
-        )
-          .map(([k, v]) => k + ': ' + v)
-          .join(
-            ' · ',
-          )}\n晶胞 a/b/c：${model.cell.join(' / ')} Å\nα/β/γ：${model.angles.join(' / ')}°\n${model.citation}\n球体大小仅为示意，不代表真实原子半径；透明度表示部分占位，不推断化学键。`;
-      $('model-info').dataset.kind = 'crystal';
-      home();
-      appearance();
-      animate();
+      const info = `${fileName}\n${model.title} · ${model.formula}\n空间群 ${model.group || '未提供'} · ${model.repeat} × ${model.repeat} × ${model.repeat} 晶胞\n独立位点 ${model.sites} · 每晶胞展开 ${model.unitAtoms} 原子 · 当前 ${model.atoms.length} 原子\n${Object.entries(
+        counts,
+      )
+        .map(([k, v]) => k + ': ' + v)
+        .join(
+          ' · ',
+        )}\n晶胞 a/b/c：${model.cell.join(' / ')} Å\nα/β/γ：${model.angles.join(' / ')}°\n${model.citation}\n球体大小仅为示意，不代表真实原子半径；透明度表示部分占位，不推断化学键。`;
+      replaceModel(wrapper, info, 'crystal');
       setStatus('model-status', '晶体已载入，文件未上传，可拖动、缩放、剖切或下载视图。');
     } catch (e) {
       dispose(next);

@@ -127,6 +127,7 @@ export function mountOnlineQuery(main) {
     downloadRecord = Button({ id: 'oeis-download', text: '下载当前记录', disabled: true });
   let lease = null,
     page = null,
+    retryPage = null,
     selected = null,
     controller = null,
     timer = null,
@@ -173,7 +174,7 @@ export function mountOnlineQuery(main) {
     notes.setEnabled(Boolean(lease));
     panel.setAttribute('aria-busy', String(busy));
   }
-  function clear(message) {
+  function clear(message, failedPage = null) {
     revision++;
     clearTimeout(timer);
     timer = null;
@@ -181,18 +182,24 @@ export function mountOnlineQuery(main) {
     controller = null;
     lease = null;
     page = null;
+    retryPage = failedPage;
+    run.textContent = retryPage ? '重试第 ' + (retryPage.start / 10 + 1) + ' 页' : '查询 OEIS';
     selected = null;
-    records.replaceChildren(EmptyState({ text: '尚未查询。' }));
+    records.replaceChildren(
+      EmptyState({ text: retryPage ? '本页查询失败，可按上方提示重试。' : '尚未查询。' }),
+    );
     detail.replaceChildren(EmptyState({ text: '选择查询结果后在这里查看完整记录。' }));
     summary.textContent = '';
-    pageNumber.textContent = '尚未查询';
+    pageNumber.textContent = retryPage
+      ? '第 ' + (retryPage.start / 10 + 1) + ' 页查询失败'
+      : '尚未查询';
     updateStatus(status, message);
     buttons();
   }
   const lifecycle = mountTaskLifecycle(panel, {
-    isBusy: () => Boolean(controller || page || lease),
+    isBusy: () => Boolean(controller || page || lease || retryPage),
     invalidate: () => {
-      if (controller || page || lease) clear('');
+      if (controller || page || lease || retryPage) clear('');
     },
     dispose() {
       disposed = true;
@@ -202,6 +209,7 @@ export function mountOnlineQuery(main) {
       controller?.abort();
       controller = null;
       lease = null;
+      retryPage = null;
     },
   });
   function select(record) {
@@ -247,7 +255,7 @@ export function mountOnlineQuery(main) {
     buttons();
     const timeout = setTimeout(() => {
       if (current === revision && controller === request) {
-        clear('查询超时，请手动重试或前往 OEIS。');
+        clear('查询超时，请手动重试或前往 OEIS。', parameters);
         updateStatus(status, '查询超时，请手动重试或前往 OEIS。', 'error');
       }
     }, 30000);
@@ -279,7 +287,6 @@ export function mountOnlineQuery(main) {
         throw Error(message + (retry ? ' 请在 ' + retry + ' 秒后重试。' : ''));
       }
       const result = parseQueryResponse(text, parameters);
-      controller = null;
       page = result;
       summary.textContent = `本页 ${result.records.length} 条${result.total === null ? '；OEIS 未提供匹配总数。' : '；共 ' + result.total + ' 条。'}`;
       pageNumber.textContent = '第 ' + (result.start / 10 + 1) + ' 页';
@@ -301,18 +308,24 @@ export function mountOnlineQuery(main) {
       );
       if (result.records.length) select(result.records[0]);
       else {
-        records.append(EmptyState({ text: '没有找到匹配数列，请修改查询条件。' }));
-        detail.replaceChildren(EmptyState({ text: '没有匹配记录。' }));
+        const empty =
+          result.start > 0
+            ? '本页没有更多数列，可返回上一页。'
+            : '没有找到匹配数列，请修改查询条件。';
+        records.append(EmptyState({ text: empty }));
+        detail.replaceChildren(EmptyState({ text: empty }));
       }
       updateStatus(status, '查询完成，资料来自 OEIS 在线服务。', 'success');
+      controller = null;
       buttons();
     } catch (error) {
       if (current !== revision || disposed || controller !== request) return;
-      const message =
-        error instanceof TypeError
+      const message = page
+        ? '无法显示本次 OEIS 记录，请重试或前往原站。'
+        : error instanceof TypeError
           ? '无法连接本站在线查询服务，请检查联网状态或前往 OEIS。'
           : error?.message || '无法连接本站在线查询服务，请重试或前往 OEIS。';
-      clear(message);
+      clear(message, parameters);
       updateStatus(status, message, 'error');
     } finally {
       clearTimeout(timeout);
@@ -325,7 +338,7 @@ export function mountOnlineQuery(main) {
   };
   const submit = (event) => {
     event.preventDefault();
-    execute();
+    execute(retryPage?.query === input.value.trim() ? retryPage.start : 0);
   };
   form.addEventListener('submit', submit);
   input.addEventListener('input', inputChanged);

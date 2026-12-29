@@ -156,10 +156,23 @@ const serviceContracts = new Map([
     ],
   ],
   ['services/code-runner/index.mjs', ['public/coderunner/server-catalog.js']],
+  [
+    'services/code-runner/process.mjs',
+    ['services/sandbox/job-cleanup.mjs', 'public/coderunner/server-result.js'],
+  ],
   ['services/forensics/index.mjs', ['public/forensics/catalog.js']],
+  ['services/forensics/process.mjs', ['services/sandbox/job-cleanup.mjs']],
   [
     'services/forensics/image-survey.mjs',
     ['public/forensics/catalog.js', 'public/forensics/image-plan.js'],
+  ],
+  [
+    'services/forensics/image-supplements.mjs',
+    [
+      'public/forensics/catalog.js',
+      'public/forensics/image-format.js',
+      'public/forensics/exiftool-output.js',
+    ],
   ],
   [
     'services/sandbox/start.mjs',

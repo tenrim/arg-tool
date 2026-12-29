@@ -6,13 +6,14 @@ import {
   Box,
   TabList,
   Button,
+  copyText,
   tabsController,
 } from '../ui/index.js';
 import { bytesToHex } from '../engine.js';
-import { hexDump, fileAnalysis, asciiStrings } from '../media.js';
+import { byteReport, fileAnalysis, printableReport } from '../media.js';
 import { mountHexEditor } from '../hex/editor.js';
 import { resultRecording } from '../result-recording.js';
-import { $, MAX_FILE, escape, setStatus, createActions, copy, bindDrop } from './io.js';
+import { $, MAX_FILE, escape, setStatus, createActions, download, bindDrop } from './io.js';
 
 // Owns the original upload and analysis; hex edits are adopted only through
 // an explicit navigation lease supplied by the router.
@@ -40,8 +41,19 @@ export function mountFileWorkspace({ navigate, routeState }) {
     }),
   );
   const fileActions = fileAnalysisSurface.querySelector('.button-row');
+  const save = Button({
+    id: 'file-save-text',
+    text: '下载完整结果',
+    variant: 'quiet',
+    disabled: true,
+  });
   const fileResult = Box({
-    children: [fileAnalysisSurface.querySelector('.field-label'), $('file-output'), $('file-copy')],
+    children: [
+      fileAnalysisSurface.querySelector('.field-label'),
+      $('file-output'),
+      $('file-copy'),
+      save,
+    ],
   });
   fileAnalysisSurface.replaceChildren(
     SplitView({ minPaneWidth: '340px', children: [fileActions, fileResult] }),
@@ -101,16 +113,40 @@ export function mountFileWorkspace({ navigate, routeState }) {
     hexEditor.setActive(editing);
   }
   const fileResultRecording = resultRecording({ id: 'file-analysis', anchor: $('file-copy') });
-  let fileAnalysisRevision = 0;
-  const clearFileAnalysis = () => {
-    fileAnalysisRevision++;
-    fileResultRecording.clear();
-    $('file-output').value = '';
-    setStatus('file-status', '');
+  let fileAnalysisRevision = 0,
+    readReport;
+  const publishFileAnalysis = (report) => {
+    const revision = ++fileAnalysisRevision;
+    const text = typeof report === 'string' ? report : report.preview;
+    $('file-output').value =
+      text + (report.truncated ? '\n… 仅预览部分内容。复制、下载和加入笔记均使用完整结果。' : '');
+    save.disabled = $('file-copy').disabled = !text;
+    readReport = async () => {
+      const chunks = [];
+      let tick = performance.now();
+      for (const part of report.truncated ? report.parts() : [text]) {
+        chunks.push(new Blob([part]));
+        if (performance.now() - tick >= 20) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          if (revision !== fileAnalysisRevision) return null;
+          tick = performance.now();
+        }
+      }
+      return new File(chunks, '文件分析.txt', { type: 'text/plain;charset=utf-8' });
+    };
+    if (text && !report.truncated) fileResultRecording.publish({ text, name: '文件分析.txt' });
+    else if (text) {
+      const read = readReport;
+      fileResultRecording.publish(async () => {
+        const file = await read();
+        if (!file) throw Error('文件分析结果已失效。');
+        return { files: [file] };
+      });
+    } else fileResultRecording.clear();
   };
-  const publishFileAnalysis = () => {
-    fileAnalysisRevision++;
-    fileResultRecording.publish($('file-output').value ? { text: $('file-output').value } : null);
+  const clearFileAnalysis = () => {
+    publishFileAnalysis('');
+    setStatus('file-status', '');
   };
   const fileButtons = ['file-hash', 'file-strings', 'file-hex'];
   async function loadFile(
@@ -118,15 +154,14 @@ export function mountFileWorkspace({ navigate, routeState }) {
     { preserveEditor = false, bytes: providedBytes, isCurrent = () => true } = {},
   ) {
     if (!isCurrent()) return false;
-    document.dispatchEvent(new Event('arg:filechange'));
     if (!preserveEditor) hexEditor.load(null);
     const generation = ++state.fileGeneration;
     state.file = null;
     state.fileSource = null;
+    document.dispatchEvent(new Event('arg:filechange'));
     preview.show(null);
     fileButtons.forEach((id) => ($(id).disabled = true));
     $('file-stats').textContent = '';
-    $('file-output').value = '';
     setStatus('file-status', '正在读取文件…');
     try {
       if (file.size > MAX_FILE) throw new Error('文件超过 32 MB。');
@@ -145,9 +180,11 @@ export function mountFileWorkspace({ navigate, routeState }) {
         `<div class="stat"><span>文件类型（按文件头）</span><strong>${escape(info.type)}</strong></div><div class="stat"><span>文件大小</span><strong>${bytes.length.toLocaleString()} 字节</strong></div><div class="stat"><span>字节熵 / 0–8</span><strong>${info.entropy}</strong></div>`,
       );
       $('hex-offset').value = '0';
-      $('file-output').value = `文件名：${file.name}\n文件头：${info.header}\n\n${hexDump(bytes)}`;
-      publishFileAnalysis();
-      setStatus('file-status', '文件已载入');
+      publishFileAnalysis(byteReport(bytes, 0, `文件名：${file.name}\n文件头：${info.header}\n\n`));
+      setStatus(
+        'file-status',
+        bytes.length > 8192 ? '文件已载入，预览前 8 KB，完整结果包含全部字节。' : '文件已载入',
+      );
       return true;
     } catch (error) {
       if (generation === state.fileGeneration) setStatus('file-status', error.message, true);
@@ -161,20 +198,26 @@ export function mountFileWorkspace({ navigate, routeState }) {
   $('hex-offset').addEventListener('input', clearFileAnalysis);
   action('file-hex', 'file-status', () => {
     if (!state.file) throw new Error('请先选择文件。');
-    const offset = +$('hex-offset').value;
-    if (!Number.isInteger(offset) || offset < 0 || offset > state.file.length)
-      throw new Error('起始偏移超出文件范围。');
-    $('file-output').value = hexDump(state.file, 8192, offset);
-    publishFileAnalysis();
+    const offset = $('hex-offset').valueAsNumber;
+    if (!Number.isInteger(offset)) throw new Error('请填写完整的整数起始偏移。');
+    if (offset < 0 || offset >= state.file.length) throw new Error('起始偏移超出文件范围。');
+    const report = byteReport(state.file, offset);
+    publishFileAnalysis(report);
+    setStatus(
+      'file-status',
+      `从偏移 ${offset} 到文件末尾，共 ${state.file.length - offset} 字节。${report.truncated ? '仅预览前 8 KB。' : ''}`,
+    );
   });
   action('file-strings', 'file-status', () => {
     if (!state.file) throw new Error('请先选择文件。');
-    const found = asciiStrings(state.file);
-    $('file-output').value = found.length
-      ? found.map((x) => `0x${x.offset.toString(16).padStart(8, '0')}  ${x.text}`).join('\n')
-      : '未找到至少 4 个连续字符的可打印 ASCII 字符串。';
-    publishFileAnalysis();
-    setStatus('file-status', `显示 ${found.length} 个字符串（最多 1000 个）`);
+    const report = printableReport(state.file);
+    publishFileAnalysis(report);
+    setStatus(
+      'file-status',
+      report.truncated
+        ? '预览最多 1000 个字符串或 20 万字符，完整结果包含全部匹配项。'
+        : `显示 ${report.count} 个字符串。`,
+    );
   });
   action('file-hash', 'file-status', async () => {
     if (!state.file) throw new Error('请先选择文件。');
@@ -189,13 +232,23 @@ export function mountFileWorkspace({ navigate, routeState }) {
       '',
     );
     if (generation !== state.fileGeneration || analysisVersion !== fileAnalysisRevision) return;
-    $('file-output').value = 'SHA-256\n' + hash;
-    publishFileAnalysis();
+    publishFileAnalysis('SHA-256\n' + hash);
     setStatus('file-status', '摘要计算完成');
   });
-  action('file-copy', 'file-status', async () => {
-    await copy($('file-output').value);
-    setStatus('file-status', '结果已复制');
+  // The same file can produce several different reports during a pending read.
+  const reportAction = createActions(() => fileAnalysisRevision);
+  reportAction('file-copy', 'file-status', async (isCurrent) => {
+    const file = await readReport();
+    if (!file || !isCurrent()) return;
+    const text = await file.text();
+    if (!isCurrent()) return;
+    if (!text) throw new Error('还没有可复制的结果。');
+    if (await copyText(text, isCurrent, '复制失败，请选择结果后手动复制。'))
+      setStatus('file-status', '结果已复制');
+  });
+  reportAction('file-save-text', 'file-status', async (isCurrent) => {
+    const file = await readReport();
+    if (file && isCurrent()) download(file, file.name);
   });
 
   const fileRecording = resultRecording({
@@ -214,7 +267,9 @@ export function mountFileWorkspace({ navigate, routeState }) {
   });
   document.addEventListener('arg:nativetaskchange', (e) => {
     if (e.detail.panel !== 'file') return;
-    $('file-output').value = '';
+    // A completed upload is shared with the hex and archive views. A read
+    // still waiting for arrayBuffer must not publish into a later task.
+    if (e.detail.reason === 'leave' && !state.file) state.fileGeneration++;
     clearFileAnalysis();
     setStatus('file-status', '');
     if (state.file) fileRecording.publish({ bytes: state.file, name: state.fileSource?.name });

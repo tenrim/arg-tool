@@ -4,6 +4,15 @@ export const codePoints = (text) =>
   Array.from(text, (c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join(
     ' ',
   );
+export function filterGlyphs(points, query) {
+  if (!query) return points;
+  const value = query.trim() || query;
+  if (/^U\+/i.test(value)) {
+    const prefix = value.slice(2).toUpperCase();
+    return points.filter((n) => n.toString(16).toUpperCase().padStart(4, '0').startsWith(prefix));
+  }
+  return points.filter((n) => value.includes(String.fromCodePoint(n)));
+}
 const scriptNames = {
   ...Object.fromEntries(LANGUAGES.filter((l) => l.script).map((l) => [l.script, l.title])),
   Hiragana: '平假名',
@@ -122,9 +131,15 @@ export function characterModel(data) {
     return result;
   }
   function search(language, view, query = '') {
-    const rows = entries(language, view),
-      value = query.trim();
-    if (!value) return rows;
+    const rows = entries(language, view);
+    if (!query) return rows;
+    // A space can itself be a character in this repertoire (e.g. U+1680).
+    // Only trim surrounding whitespace when interpreting a textual query.
+    const value = query.trim();
+    if (query !== value) {
+      const literal = rows.filter((r) => r.text === query);
+      if (literal.length || !value) return literal;
+    }
     const numericQuery = /^(?:数值|value)\s*[:=：]\s*(-?\d+(?:\/\d+)?)$/i.exec(value);
     if (numericQuery) return rows.filter((r) => r.numericValues.includes(numericQuery[1]));
     const points = /^(?:U\+|0x)([0-9a-f]{1,6})$/i.exec(value);

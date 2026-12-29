@@ -40,7 +40,9 @@ export async function inspectPuzzle({
       position === undefined
         ? leaves.length
         : Math.min(leaves.length, Math.max(0, Number(position) || 0)),
-    effective = [setup, ...leaves.slice(0, step)].join(' ').trim(),
+    // Join expanded moves, not raw formulas: a final // comment in the
+    // setup must never absorb moves from the separate observation sequence.
+    effective = [...startLeaves, ...leaves.slice(0, step)].join(' '),
     current = new Alg(effective),
     pattern = kpuzzle.defaultPattern().applyAlg(current),
     transformation = kpuzzle.algToTransformation(current);

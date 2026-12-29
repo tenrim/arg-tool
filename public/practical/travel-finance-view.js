@@ -70,8 +70,6 @@ const forms = {
 const fmt = (n, unit = '') =>
   Number(n.toPrecision(9)).toLocaleString('zh-CN', { maximumSignificantDigits: 9 }) +
   (unit ? ' ' + unit : '');
-const yuan = (n) =>
-  n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' 元';
 function rowsFor(id, r) {
   switch (id) {
     case 'trip-pace':
@@ -86,9 +84,9 @@ function rowsFor(id, r) {
     case 'trip-cost':
       return [
         ['行程能耗', fmt(r.amount, r.unit)],
-        ['能源费用', yuan(r.energyCost)],
-        ['总费用', yuan(r.total)],
-        ['每人分摊', yuan(r.perPerson)],
+        ['能源费用', money(r.energyCostCents) + ' 元'],
+        ['总费用', money(r.totalCents) + ' 元'],
+        ['每人分摊', money(r.perPersonCents) + ' 元'],
         ['每公里费用', fmt(r.perKm, '元/km')],
       ];
     case 'stopping-distance':
@@ -102,9 +100,9 @@ function rowsFor(id, r) {
       ];
     case 'interest-growth':
       return [
-        ['投入本金', yuan(r.principal)],
-        ['累计利息（估算）', yuan(r.interest)],
-        ['期末本息（估算）', yuan(r.balance)],
+        ['投入本金', money(r.principalCents) + ' 元'],
+        ['累计利息（估算）', money(r.interestCents) + ' 元'],
+        ['期末本息（估算）', money(r.balanceCents) + ' 元'],
         ['折合年数', fmt(r.years, '年')],
         ...(r.effective === null ? [] : [['有效年利率', fmt(r.effective, '%')]]),
       ];

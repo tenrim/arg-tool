@@ -30,6 +30,26 @@ test('task lifecycle: leaving synchronously cancels pending work before old resu
   owner.enter('home');
   assert.equal(stops, 1);
 });
+test('task lifecycle: completed results survive visits but pending actions do not', () => {
+  const owner = createTaskLifecycleOwner({ panelId: 'calendar', taskId: 'native:calendar' });
+  const lease = owner.register('calendar', { invalidate: () => assert.fail('idle result lost') });
+  const first = lease.action();
+  owner.enter('calendar', 'native:calendar');
+  assert.equal(first(), true);
+  owner.enter('home');
+  const hidden = lease.action();
+  owner.enter('calendar', 'native:calendar');
+  assert.equal(first(), false);
+  assert.equal(hidden(), false);
+  const second = lease.action();
+  assert.equal(second(), true);
+  owner.leave('calendar');
+  owner.enter('calendar', 'native:calendar');
+  assert.equal(second(), false);
+  const third = lease.action();
+  lease.destroy();
+  assert.equal(third(), false);
+});
 test('task lifecycle: same-panel task identity invalidates completed output exactly once', () => {
   const owner = createTaskLifecycleOwner({ panelId: 'chemistry', taskId: 'native:chemistry' });
   const changes = [];

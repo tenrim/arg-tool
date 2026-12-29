@@ -425,6 +425,21 @@
 .site-ui.workbench-app [data-ui='provenance'] .project-notices > ul > li {
   margin-block: 4px;
 }
+/* Keep line endings in the original text. Inline blocks introduce no extra
+   line breaks when selecting across the boundaries of large license files. */
+.site-ui.workbench-app .project-notices pre > span.notice-section {
+  display: inline-block;
+  vertical-align: top;
+  width: 100%;
+  font: inherit;
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--notice-height);
+}
+html[data-result-wrap='scroll'] .site-ui.workbench-app .project-notices pre > span.notice-section {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
 .site-ui.workbench-app .ui-conversion-panes[data-layout='stacked'] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -459,6 +474,8 @@
     max-inline-size: none;
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
     background: var(--bg);
+    /* The opaque mobile bar covers controls. Only desktop gaps are transparent. */
+    pointer-events: auto;
     border-block-start: 1px solid var(--line);
     flex-direction: row;
     justify-content: flex-end;
@@ -466,9 +483,6 @@
   .site-ui.workbench-app [data-ui='floating-actions'] > [data-floating-priority='primary'] {
     min-block-size: 44px;
     padding: 8px 14px;
-  }
-  .site-ui.workbench-app :is(textarea, input, button, [data-ui='select']) {
-    scroll-margin-bottom: 112px;
   }
 }
 .site-ui.workbench-app .material-workspace {

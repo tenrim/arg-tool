@@ -33,13 +33,13 @@ export function mountDates(main) {
         ),
       ],
       () => {
-        const sign = op.value === 'subtract' ? -1 : 1,
-          r = shiftDate(start.value, {
-            years: Number(ys.value) * sign,
-            months: Number(ms.value) * sign,
-            weeks: Number(ws.value) * sign,
-            days: Number(ds.value) * sign,
-          });
+        const r = shiftDate(start.value, {
+          years: ys.value,
+          months: ms.value,
+          weeks: ws.value,
+          days: ds.value,
+          subtract: op.value === 'subtract',
+        });
         return {
           rows: [
             ['起始日期', start.value],

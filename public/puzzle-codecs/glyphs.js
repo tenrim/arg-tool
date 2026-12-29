@@ -3,10 +3,22 @@ import { requireCodec } from './bits.js';
 import { tokenize } from './radix.js';
 
 const latin = Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
-import { similar } from './symbol-sets.js';
+import { gameRowBreak, similar } from './symbol-sets.js';
 const privateUse = latin.map((_, i) => String.fromCodePoint(0xeb40 + i));
 const aliases = { '!': '!', K: 'K/Q', U: 'U/V' };
-const moveNames = { UP: '↑', DOWN: '↓', LEFT: '←', RIGHT: '→', 上: '↑', 下: '↓', 左: '←', 右: '→' };
+const moveNames = {
+  UP: '↑',
+  DOWN: '↓',
+  LEFT: '←',
+  RIGHT: '→',
+  上: '↑',
+  下: '↓',
+  左: '←',
+  右: '→',
+  跳: 'A',
+  跳跃: 'A',
+  JUMP: 'A',
+};
 const alternate = { '３': '3', '４': '4', '５': '5', '６': '6', '７': '7' };
 const alphabets = {
   'noita-runes': [runes, 5, 6],
@@ -39,12 +51,29 @@ export function glyphTable(id, options = {}) {
 function sortGroup(key) {
   return latin.includes(key) ? 0 : /\d/.test(key) ? 1 : 2;
 }
-function readKeys(text, table, o) {
-  const { kind, cells } = table;
-  let keys;
-  if (kind === 'fez' && o.fezSet === 'numbers') {
-    const s = text.trim();
-    keys = s.split(/[\s,，]+/u);
+// Retain original spans. One tile may be several letters, a shared-glyph
+// label, a direction with no delimiter, or a two-digit number.
+function inputTiles(text, kind, o) {
+  if (kind === 'moves') return text.matchAll(/[↑→↓←上下左右]|跳跃?|[^\s,，↑→↓←上下左右跳]+/gu);
+  if (kind === 'fez' && o.fezSet === 'numbers') return text.matchAll(/[^\s,，]+/gu);
+  return text.matchAll(kind === 'fez' ? /\[(?:k\/q|u\/v)\]|\r\n|./gisu : /\r\n|./gsu);
+}
+export function undoGlyphInput(id, text, options) {
+  let end = 0,
+    previous = 0;
+  for (const match of inputTiles(text, glyphType(id, options), options)) {
+    previous = end;
+    end = match.index + match[0].length;
+  }
+  return text.slice(0, previous);
+}
+function readKeys(text, { kind, cells }, o) {
+  const numbers = kind === 'fez' && o.fezSet === 'numbers';
+  if (numbers || kind === 'moves')
+    requireCodec(!/^[,，]|[,，]$/u.test(text.trim()), '开头和结尾请勿使用逗号。');
+  else requireCodec(/^[\x20-\x7e\n\r]*$/.test(text), '请使用当前游戏字表中的拉丁字母或标点。');
+  let keys = Array.from(inputTiles(text, kind, o), ([raw]) => raw.toUpperCase());
+  if (numbers) {
     requireCodec(
       keys.every((c) => /^(?:[0-9３-７]|10)$/.test(c)),
       'FEZ 数字为 0 至 10，多枚数字请用空格隔开。',
@@ -54,20 +83,14 @@ function readKeys(text, table, o) {
         Number(k) >= 3 && Number(k) <= 7 ? String.fromCharCode(0xff10 + Number(k)) : k,
       );
   } else if (kind === 'moves') {
-    const s = text
-      .toUpperCase()
-      .replace(/跳跃?|JUMP/g, 'A')
-      .replace(/\b(?:UP|DOWN|LEFT|RIGHT)\b|[上下左右]/gu, (word) => moveNames[word])
-      .replace(/[↑→↓←]/gu, (m) => ' ' + m + ' ')
-      .trim();
-    keys = s.split(/[\s,，]+/u);
+    keys = keys.map((k) => moveNames[k] || k);
   } else {
-    requireCodec(/^[\x20-\x7e\n\r]*$/.test(text), '请使用当前游戏字表中的拉丁字母或标点。');
-    const upper = text.toUpperCase();
-    const letters =
-      kind === 'fez' ? upper.replaceAll('[K/Q]', 'K').replaceAll('[U/V]', 'U') : upper;
-    keys = Array.from(letters.replace(/\r?\n|\r/g, ' '));
-    if (kind === 'fez') keys = keys.map((c) => (c === 'Q' ? 'K' : c === 'V' ? 'U' : c));
+    keys = keys.map((k) => {
+      if (k === '\r' || k === '\n' || k === '\r\n') return ' ';
+      if (kind === 'fez' && (k === 'Q' || k === '[K/Q]')) return 'K';
+      if (kind === 'fez' && (k === 'V' || k === '[U/V]')) return 'U';
+      return k;
+    });
   }
   const allowed = new Set(cells.map((x) => x.key));
   const bad = keys.findIndex((k) => k !== ' ' && !allowed.has(k));
@@ -86,13 +109,24 @@ function arrange(keys, vertical, wrap) {
   return rows;
 }
 function flatten(rows, vertical) {
-  if (!vertical) return rows.flat();
-  const max = Math.max(...rows.map((r) => r.length));
+  if (!vertical) {
+    const keys = rows.flat();
+    requireCodec(!keys.includes(''), '只有竖排末列可以含空缺。');
+    return keys;
+  }
+  const max = rows.reduce((n, row) => Math.max(n, row.length), 0);
   const out = [];
+  let gap = false;
   for (let x = 0; x < max; x++)
-    for (const row of rows) {
+    for (const [y, row] of rows.entries()) {
       const cell = row.at(-1 - x);
-      if (cell !== undefined && cell !== '') out.push(cell);
+      const empty = cell === undefined || cell === '';
+      requireCodec(
+        empty ? x === max - 1 && y > 0 : !gap,
+        '从右数第 ' + (x + 1) + ' 列第 ' + (y + 1) + ' 格有误，只有竖排末列底部可以连续补空。',
+      );
+      if (empty) gap = true;
+      else out.push(cell);
     }
   return out;
 }
@@ -124,7 +158,7 @@ function parseMatrix(input, { w, h, cells }) {
     .trim()
     .replace(/[█#■]/gu, '1')
     .replace(/[.·□]/gu, '0')
-    .split(/\r?\n/)
+    .split(gameRowBreak)
     .map((line) => line.trim())
     .filter(Boolean);
   requireCodec(
@@ -181,7 +215,6 @@ export function glyphCodec(id, input, decode, options = {}) {
     } else {
       rows = parseMatrix(input, table);
       keys = flatten(rows, vertical);
-      requireCodec(!keys.includes(''), '只有竖排末列可以含空缺。');
     }
     text = decodeKeys(keys, table, options);
   } else keys = readKeys(input, table, options);

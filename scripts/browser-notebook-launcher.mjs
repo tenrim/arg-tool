@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { createDevServer, closeDevServer } from './server.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
+const screenshots = await mkdtemp(join(tmpdir(), 'arg-notebook-launcher-'));
 const server = createDevServer({
   env: {},
   feedbackStarter: async () => ({ state: 'unconfigured', close: async () => {} }),
@@ -46,6 +49,39 @@ try {
     const narrow = width <= 600;
     assert(placed.x >= 0 && placed.x + placed.width <= width - (narrow ? 12 : 16));
     assert(placed.y + placed.height <= 900 - (narrow ? 8 : 16));
+    if (width === 320) {
+      for (const phone of [320, 390, 600]) {
+        await page.setViewportSize({ width: phone, height: 530 });
+        const point = await page.evaluate(async () => {
+          const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          await frame();
+          await frame();
+          const bar = document.querySelector('[data-ui=floating-actions]'),
+            rect = bar.getBoundingClientRect(),
+            y = rect.top + rect.height / 2;
+          const field = [...document.querySelectorAll('#panel-byte-codecs textarea')].find(
+            (node) => {
+              const box = node.getBoundingClientRect();
+              return box.left < 100 && box.top + box.height / 2 >= y && !node.disabled;
+            },
+          );
+          const box = field.getBoundingClientRect(),
+            x = box.left + 20;
+          window.scrollBy({ top: box.top + box.height / 2 - y, behavior: 'instant' });
+          await frame();
+          await frame();
+          const stack = document.elementsFromPoint(x, y);
+          return { x, y, covered: stack.includes(field), shielded: stack[0] === bar };
+        });
+        assert(point.covered, phone + 'px: a real editor is behind the blank part of the bar');
+        await page.touchscreen.tap(point.x, point.y);
+        assert(point.shielded, phone + 'px: taps land on the opaque bar');
+        assert.equal(await page.locator('#panel-byte-codecs textarea:focus').count(), 0);
+      }
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    }
     await input.fill('ABC');
     await input.evaluate((node) => node.setSelectionRange(1, 2));
     const keyboard = page.locator('.completion-keyboard-trigger');
@@ -56,6 +92,19 @@ try {
       narrow ? keyBox.x + keyBox.width <= noteBox.x - 7 : keyBox.y + keyBox.height <= noteBox.y - 7,
       'floating actions have separate hit targets',
     );
+    if (!narrow) {
+      const point = {
+        x: noteBox.x + noteBox.width / 2,
+        y: (keyBox.y + keyBox.height + noteBox.y) / 2,
+      };
+      assert(
+        await page.evaluate(
+          ({ x, y }) => !document.elementFromPoint(x, y).closest('[data-ui=floating-actions]'),
+          point,
+        ),
+        'the transparent desktop gap remains clickable underneath',
+      );
+    }
     assert.equal(
       await keyboard.evaluate(
         (node) => node.parentElement === document.querySelector('#notebook-launcher').parentElement,
@@ -73,6 +122,54 @@ try {
     );
     await keyboard.click();
     await page.locator('dialog[open] .hg-button').first().waitFor();
+    if (width === 320) {
+      const text = page.locator('#virtual-keyboard-input'),
+        board = page.locator('dialog[open] .completion-keyboard');
+      await text.fill('MIST');
+      await text.press('End');
+      const touch = await context.newCDPSession(page);
+      await board.evaluate((node) => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      const pan = async (key, dx) => {
+        const box = await board
+          .locator('[data-skbtn="' + key + '"]')
+          .first()
+          .boundingBox();
+        const point = (i) => ({
+          x: box.x + box.width / 2 + (dx * i) / 10,
+          y: box.y + box.height / 2,
+        });
+        const left = await board.evaluate((node) => node.scrollLeft);
+        await touch.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [point(0)],
+        });
+        for (let i = 1; i <= 10; i++)
+          await touch.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [point(i)],
+          });
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await page.waitForFunction(
+          (left) => document.querySelector('dialog[open] .completion-keyboard').scrollLeft !== left,
+          left,
+        );
+        assert.equal(
+          await text.inputValue(),
+          'MIST',
+          'scrolling over ' + key + ' must not edit text',
+        );
+      };
+      await pan('e', -56);
+      await board.evaluate((node) => {
+        node.scrollLeft = node.scrollWidth;
+      });
+      await pan('{bksp}', 55);
+      await touch.detach();
+      await board.locator('[data-skbtn="e"]').first().tap();
+      assert.equal(await text.inputValue(), 'MISTe');
+      await board.locator('[data-skbtn="{bksp}"]').first().tap();
+      assert.equal(await text.inputValue(), 'MIST');
+    }
     await page.locator('#virtual-keyboard-input').fill('字');
     await page.getByRole('button', { name: '插入所选输入框', exact: true }).click();
     assert.equal(await input.inputValue(), 'A字C');
@@ -96,6 +193,24 @@ try {
       () => document.querySelector('#notebook-status')?.textContent === '已保存到本机',
     );
     assert.equal(await page.locator('#notebook-editor').count(), 1);
+    if (width !== 1440) {
+      const editor = page.locator('#notebook-editor .vditor-ir [contenteditable=true]');
+      await editor.fill('MIST');
+      await editor.press('End');
+      for (const height of [899, 480, 900]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+        );
+        assert(
+          await editor.evaluate(
+            (el) => el === document.activeElement && el.contains(getSelection().anchorNode),
+          ),
+        );
+        await page.keyboard.type('42');
+      }
+      assert.equal((await editor.textContent()).trim(), 'MIST424242');
+    }
     await page.evaluate(() => (window.launcherEditor = document.querySelector('#notebook-editor')));
     await page.getByRole('button', { name: '关闭笔记本侧栏', exact: true }).click();
     await page.locator('.ui-dock').waitFor({ state: 'hidden' });
@@ -131,8 +246,7 @@ try {
       'launcher stays anchored while scrolling',
     );
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await mkdir('outputs/notebook-launcher-20261028', { recursive: true });
-    await page.screenshot({ path: 'outputs/notebook-launcher-20261028/' + width + '.png' });
+    await page.screenshot({ path: join(screenshots, width + '.png') });
     assert.deepEqual(errors, []);
     checks.push({
       width,
@@ -147,7 +261,7 @@ try {
     });
     await context.close();
   }
-  console.log(JSON.stringify({ checks }, null, 2));
+  console.log(JSON.stringify({ checks, screenshots }, null, 2));
 } finally {
   await browser.close();
   await closeDevServer(server);

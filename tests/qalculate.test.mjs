@@ -20,13 +20,16 @@ import {
   unitGroups,
 } from '../public/qalculate/player-model.js';
 import { unitSymbol } from '../public/qalculate/unit-labels.js';
+import { calculateWorksheet } from '../public/qalculate/worksheet.js';
 
 const q = await create({ print: () => {}, printErr: () => {} });
 test('单位显示名称与记号不泄漏内部标识，保留原始计算表达式', async () => {
   const definitions = JSON.parse(await readFile('public/qalculate/unit-definitions.json', 'utf8')),
     zh = JSON.parse(await readFile('public/vendor/qalculate/zh-CN.json', 'utf8'));
   const units = unitGroups(q.catalog(), definitions, zh).flatMap((group) => group.units);
-  assert.equal(units.length, 452);
+  assert.equal(units.filter((u) => !u.derivedFrom).length, 452);
+  assert.equal(units.filter((u) => u.derivedFrom).length, 52);
+  assert.equal(new Set(units.map((u) => u.name)).size, 504);
   assert.deepEqual(
     units.filter((unit) => !/[\u4e00-\u9fff]/.test(unit.label)).map((unit) => unit.title),
     [],
@@ -36,6 +39,23 @@ test('单位显示名称与记号不泄漏内部标识，保留原始计算表�
   assert.equal(unitSymbol('(ℏ_unit)*(c_unit)*(eV)^(-1)'), 'ℏ·c·eV⁻¹');
   assert.equal(unitSymbol('light_second'), '');
   assert.equal(units.find((unit) => unit.name === 'cm_c').expression, '(cm)');
+  for (const [id, label] of [
+    ['zentner', '德制担（Zentner，50 千克）'],
+    ['mol_p_cum', '摩尔每立方米'],
+    ['mol_p_cudm', '摩尔每立方分米'],
+    ['erg_p_g', '尔格每克'],
+    ['recs_mol', '摩尔每秒'],
+    ['C_m', '库仑米'],
+    ['d', '日'],
+    ['month', '月'],
+  ]) {
+    assert.equal(units.find((u) => u.name === id).label, label);
+    assert(catalogueItems({ units }, 'units', label, '', zh).some((u) => u.name === id));
+  }
+  assert(!units.some((u) => u.label === '公担'));
+  assert(
+    !UNIT_DISCIPLINES.find((d) => d.id === 'currency').aliases.some((a) => /美元|人民币/.test(a)),
+  );
 });
 test('分类换算保留全部真实单位，并使用实际输入语法而非内部目录标识', async () => {
   const definitions = JSON.parse(await readFile('public/qalculate/unit-definitions.json', 'utf8')),
@@ -47,7 +67,13 @@ test('分类换算保留全部真实单位，并使用实际输入语法而非�
     definitions.sha256,
   );
   const groups = unitGroups(q.catalog(), definitions, zh);
-  assert.equal(groups.flatMap((g) => g.units).length, 452);
+  assert.deepEqual(
+    groups.flatMap((g) => g.units.filter((u) => !u.derivedFrom).map((u) => u.name)).sort(),
+    q
+      .catalog()
+      .units.map((u) => u.name)
+      .sort(),
+  );
   assert.ok(groups.find((g) => g.id === 'Volume').units.some((u) => u.name === 'US_teaspoon'));
   assert.ok(!groups.find((g) => g.id === 'Volume').units.some((u) => u.name === 'l_p_s'));
   for (const [amount, from, to, expected] of [
@@ -58,6 +84,11 @@ test('分类换算保留全部真实单位，并使用实际输入语法而非�
     ['1', 'kbyte_c', 'byte', /^1000/],
     ['1', 'Kibyte_c', 'byte', /^1024/],
     ['1', 'L', 'ml_c', /^1000/],
+    ['1', 'zentner', 'kg_c', /^50 kg$/],
+    ['1', 'mol_p_cum', 'mol_p_cudm', /^0\.001 mol/],
+    ['1', 'erg_p_g', 'Gy', /^0\.0001 Gy$/],
+    ['1', 'recs_mol', 'kat', /^1 kat$/],
+    ['1', 'd', 'h', /^24 h$/],
   ]) {
     const result = q.calculate(
       unitExpression(amount, findUnit(groups, from).expression, findUnit(groups, to).expression),
@@ -78,7 +109,7 @@ test('全部单位相邻换算的量纲、六组原子单位双向数值及异�
   const convert = (from, to, category, amount = '2') => {
     const { expressions } = conversionRequest(amount, from, to, category);
     const values = expressions.map((expression) => engine.calculate(expression));
-    const checked = checkedConversion({ values }, category);
+    const checked = checkedConversion({ values }, category, findUnit(groups, to));
     assert.equal(checked.values.length, 1);
     assert.equal(checked.values[0], values[1]);
     return checked.values[0].output;
@@ -91,7 +122,33 @@ test('全部单位相邻换算的量纲、六组原子单位双向数值及异�
       count++;
     }
   }
-  assert.equal(count, 452);
+  assert.equal(count, 504);
+  assert.equal(groups.length, 81);
+  assert.equal(groups.filter((g) => g.units.some((u) => u.derivedFrom)).length, 24);
+  for (const group of groups) {
+    assert.ok(group.units.filter((u) => u.active).length >= 2, group.id);
+    for (const choice of group.units.filter((u) => u.derivedFrom)) {
+      const base = group.units.find((u) => u.name === choice.derivedFrom);
+      const forward = parseFloat(convert(base.expression, choice.expression, group.id, '1'));
+      const reverse = parseFloat(convert(choice.expression, base.expression, group.id, '1'));
+      assert.notEqual(forward, 1, choice.name);
+      assert.ok(Math.abs(forward * reverse - 1) < 1e-12, choice.name);
+    }
+  }
+  assert.equal(convert('Hz', 'kHz', 'Time/Frequency', '1500'), '1.5 kHz');
+  assert.match(convert('(N)*(m)', '(N)*(cm)', 'Force/Moment of Force', '1'), /^100 cm/);
+  assert.match(
+    convert('(A)*(m)^(-2)', '(mA)*(cm)^(-2)', 'Electricity/Current Density', '1'),
+    /^0\.1 mA/,
+  );
+  for (const log of ['dBm', 'dBW']) {
+    for (const value of ['-1', '0', '0E10', '-2.3e-22'])
+      assert.throws(() => convert('W', log, 'Energy/Power', value), /功率必须大于 0/);
+  }
+  assert.match(convert('dBm', 'W', 'Energy/Power', '0'), /^0\.001 W/);
+  assert.match(convert('dBm', 'dBW', 'Energy/Power', '-1'), /^−31/);
+  assert.match(convert('W', 'dBm', 'Energy/Power', '1e-400'), /^−3970/);
+  assert.match(engine.calculate('(-1) W to dBm').output, /i\)/);
   for (const [name, si, expected] of [
     ['bohr_unit', 'm', 5.2917721e-11],
     ['bohr_Ha_p_planck', 'm_p_s', 2187691.262],
@@ -114,6 +171,121 @@ test('全部单位相邻换算的量纲、六组原子单位双向数值及异�
   assert.throws(() => convert('m', 's', 'Length'), /量纲/);
   assert.throws(() => convert('a_0unit', 'm', 'Length'), /无法确认/);
   assert.throws(() => convert('mph', '(min)*(km)^(-1)', 'Speed', '0'), /无法确认/);
+  assert.throws(
+    () =>
+      checkedConversion(
+        {
+          values: [
+            { output: '1', messages: [] },
+            { output: '€1', messages: [] },
+          ],
+        },
+        'Currency',
+        findUnit(groups, 'FRF'),
+      ),
+    /目标货币/,
+  );
+});
+test('计算工作表复用内核数值，保留精确分数与大整数，不泄漏内部变量', async () => {
+  const engine = await create({ print() {}, printErr() {} });
+  const calculate = (expression) => {
+    const result = calculateWorksheet(engine, [expression]);
+    assert.doesNotMatch(recordJSON(result), /mistResult/);
+    return result;
+  };
+  const a = calculate('2/3').operand;
+  assert.equal(a, '2/3');
+  assert.equal(calculate('(' + a + ')*3').operand, '2');
+  assert.equal(calculate('1/3+1/6').operand, '1/2');
+  assert.equal(calculate('123456789123456789+1').operand, '123456789123456790');
+  const memory = calculate(memoryExpression('', calculate('1/3').operand, 'store'));
+  assert.equal(calculate(memoryExpression(memory.operand, '2/3', 'add')).operand, '1');
+  calculate('save(1/3,"clue")');
+  const multiplied = calculate('clue*3');
+  assert.equal(multiplied.operand, '1');
+  assert.match(multiplied.definitions.temporary, /<names>clue<\/names>/);
+  assert.equal(engine.setOption('print.base 2'), true);
+  const binary = calculate('2+5');
+  assert.equal(binary.operand, '7');
+  assert.equal(calculate('(' + binary.operand + ')+1').values[0].output, '0000 1000');
+  assert.equal(engine.setOption('print.base 10'), true);
+  const random = calculate('rand()');
+  assert.equal(calculate(random.operand).values[0].output, random.values[0].output);
+  for (const [expression, expected] of [
+    ['sqrt(9', '3'],
+    ['sqrt((25', '5'],
+    ['1/(2', '1/2'],
+    ['log10(100', '2'],
+    ['(2+3', '5'],
+  ]) {
+    const { values, operand } = calculate(expression);
+    assert.equal(operand, expected);
+    assert.equal(values[0].input, expression);
+  }
+  assert.equal(engine.setOption('evaluate.parse_options.parsing_mode 4'), true);
+  assert.equal(calculate('2 3 +').values[0].output, '5');
+});
+test('计算工作表拦截内核忽略的符号、除零和无效汇率，保留有效换算', async () => {
+  const engine = await create({ print() {}, printErr() {} });
+  const calculate = (expression) => calculateWorksheet(engine, [expression]).values[0].output;
+  for (const value of ['5*/2', '3/', '1.2.3', '1/0', '1 m to m@@'])
+    assert.throws(() => calculate(value), /算式有误/);
+  for (const value of [
+    '1 EUR to USD',
+    '1 USD to EUR',
+    '1USD to CNY',
+    '€1 -> usd',
+    '1 dollar to EUR',
+    '1 EUR to US Dollar',
+    '1 EUR to US$',
+    '1 EUR to yuan',
+    '1 EUR to USD/day',
+    '1 USD/day to EUR/hour',
+    '1 EUR to notacurrency',
+    '1 euro to yen',
+    '1 EUR in FRF',
+    '1 EUR to FRF to GBP',
+  ]) {
+    assert.throws(() => calculate(value), /货币/);
+  }
+  assert.match(calculate('1 EUR to FRF'), /₣6\.55957/);
+  assert.match(calculate('1 EUR to eurocent'), /100 eurocents/);
+  assert.match(calculate('1 EUR/day to FRF/hour'), /₣ ∕ h/);
+  assert.match(calculate('1 EUR to FRF to hex'), /₣ ⋅ 0x/);
+  assert.match(calculate('1 EUR to hex'), /€ ⋅ 0x/);
+  assert.equal(calculate('1 cup to ml'), '240 mL');
+  assert.equal(calculate('1 kg to g'), '1000 g');
+  for (const expression of [
+    '7 kg to cm',
+    '1 m to s',
+    '5 m to kg',
+    '7 kg -> cm',
+    '0 m to s',
+    '1 m/s to kg',
+    '1 yr to kg',
+    '1 kg to a_j',
+    'sqrt(9 m^2) to s',
+    '1e-60 m to s',
+    '1.2e-100 kg to meters',
+    '1 m to kilograms',
+    '1 m to Seconds',
+    '1 m to milliSeconds',
+    '1 m/s to kilogram',
+  ])
+    assert.throws(() => calculate(expression), /量纲/);
+  assert.equal(calculate('1 in to cm'), '2.54 cm');
+  assert.equal(calculate('5 m to m'), '5 m');
+  assert.equal(calculate('1 m/s to s/km'), '1000 s ∕ km');
+  assert.equal(calculate('1 yr to day'), '365 d + 6 h');
+  assert.equal(calculate('1 m/s to km'), '0.001 km ∕ s');
+  assert.equal(calculate('1 m/s to kilometres'), '0.001 km ∕ s');
+  assert.equal(calculate('1 m/s to hours'), '3600 m ∕ h');
+  assert.equal(calculate('1 m/s to seconds'), '1 m ∕ s');
+  assert.match(calculate('1 m/s to miles'), /^0\.00062137.* mi ∕ s$/);
+  assert.match(calculate('1 m^3 to feet'), /^35\.3146.* ft³$/);
+  assert.equal(calculate('1 g to KILOGRAMS'), '0.001 kg');
+  assert.equal(calculate('1e-60 m to cm'), '1E−58 cm');
+  assert.equal(calculate('1 kg to g to hex'), '0x3E8 ⋅ g');
 });
 test('计算键盘按真实选区插入函数、平方与正负号，内存保存可继续计算的值', () => {
   assert.deepEqual(calculatorInsertion('12+34', 3, 5, 'sqrt('), { text: '12+sqrt(34)', caret: 11 });
@@ -272,7 +444,7 @@ test('单位学科覆盖全部 452 项，类别唯一归属，学科实例交给
   const definitions = JSON.parse(await readFile('public/qalculate/unit-definitions.json')),
     zh = JSON.parse(await readFile('public/vendor/qalculate/zh-CN.json'));
   const groups = unitGroups(q.catalog(), definitions, zh);
-  assert.equal(groups.flatMap((g) => g.units).length, 452);
+  assert.equal(groups.flatMap((g) => g.units).filter((u) => !u.derivedFrom).length, 452);
   for (const group of groups)
     assert.ok(
       UNIT_DISCIPLINES.some((d) => d.id === unitDiscipline(group.id)),

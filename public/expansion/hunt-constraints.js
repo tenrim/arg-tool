@@ -1,12 +1,11 @@
 import { SudokuSolver } from '../vendor/expansion/cipher-constraints/solver.js';
-import { SolverParser } from '../vendor/expansion/cipher-constraints/solver-parser.js';
+import { parseGridRules } from './constraint-parser.js';
 import { Trie } from '../vendor/expansion/cipher-constraints/trie.js';
 import { SubstitutionSolver } from '../vendor/expansion/cipher-constraints/substitution.js';
 import { configureDictionary } from '../vendor/expansion/cipher-constraints/dictionary-context.js';
 export { CONSTRAINT_PRESETS, CONSTRAINT_RULE_REFERENCE } from './hunt-constraints-catalog.js';
 
 const MAX_CELLS = 1600,
-  MAX_RULES = 10000,
   MAX_RULE_TEXT = 128 * 1024;
 const cloneValue = (value) => (value === undefined ? null : structuredClone(value));
 const keyOf = (value) =>
@@ -26,36 +25,12 @@ function compilePuzzle(payload) {
   if (rows * columns > MAX_CELLS) throw Error(`题面最多 ${MAX_CELLS} 格。`);
   if (typeof payload.rules !== 'string' || payload.rules.length > MAX_RULE_TEXT)
     throw Error('中文规则须为不超过 128 KB 的文字。');
-  const rules = payload.rules
-    .split(/\r?\n/u)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (!rules.length || rules.length > MAX_RULES) throw Error('请填写 1–10,000 行中文规则。');
-  for (let lineNumber = 0; lineNumber < rules.length; lineNumber++) {
-    const line = rules[lineNumber];
-    let balance = 0;
-    for (const char of line) {
-      if (char === '[') balance++;
-      if (char === ']' && --balance < 0) break;
-    }
-    if (balance !== 0) throw Error(`第 ${lineNumber + 1} 行的方括号未配对。`);
-    for (const match of line.matchAll(/从(-?\d+)到(-?\d+)/gu)) {
-      if (
-        !Number.isSafeInteger(Number(match[1])) ||
-        !Number.isSafeInteger(Number(match[2])) ||
-        Number(match[2]) < Number(match[1]) ||
-        Number(match[2]) - Number(match[1]) > 4095
-      )
-        throw Error(`第 ${lineNumber + 1} 行取值范围须递增且最多 4,096 个值。`);
-    }
-  }
-  const globalRules = [],
-    globalFinalRules = [];
-  let parser;
-  try {
-    parser = new SolverParser(rules, rows, columns, globalRules, globalFinalRules);
-  } catch (error) {
-    throw Error(`中文规则解析失败：${error.message}`);
+  const { rules, parser } = parseGridRules(payload.rules, rows, columns);
+  const { globalRules, globalFinalRules } = parser;
+  const domains = new Set(),
+    wordLengths = new Set();
+  for (const entry of globalRules) {
+    if (entry.rules.set) for (const cell of entry.restrictAreas) domains.add(cell);
   }
   const inspect = (list) => {
     for (const entry of list) {
@@ -67,16 +42,24 @@ function compilePuzzle(payload) {
         )
       )
         throw Error('规则引用了题面之外的格子、行或列。');
-      const rule = entry.rules;
+      // The imported parser wraps a conditional's two parsed clauses. Its
+      // left clause owns both the original line number and the region here.
+      const conditional = entry.rules?.ifCondition;
+      const rule = conditional?.condition ?? entry.rules;
       if (!rule || typeof rule !== 'object') throw Error('存在未识别的中文规则。');
+      const fail = (reason) => {
+        throw Error(`中文规则解析失败：第 ${parser.lines.get(rule)} 行，${reason}`);
+      };
+      const missing = entry.restrictAreas.find((cell) => !domains.has(cell));
+      if (missing !== undefined) fail(`第 ${missing + 1} 格缺少取值范围，请先指定允许的值。`);
       if (rule.set && (!rule.set.length || rule.set.length > 4096))
-        throw Error('格子取值集合不能为空或超过 4,096 项。');
+        fail('格子取值集合不能为空或超过 4,096 项。');
       if (
         rule.linear &&
         (rule.linear.coefficient.length !== entry.restrictAreas.length ||
           !Number.isFinite(rule.linear.result))
       )
-        throw Error('线性规则的系数数量必须与区域格数一致。');
+        fail('线性规则的系数数量必须与区域格数一致。');
       if (
         rule.bars &&
         (rule.bars.list.some((value) => !Number.isInteger(value) || value < 0) ||
@@ -84,12 +67,12 @@ function compilePuzzle(payload) {
             Math.max(0, rule.bars.list.filter(Boolean).length - 1) >
             entry.restrictAreas.length)
       )
-        throw Error('连续黑格长度超出所选行列。');
-      if (rule.ifCondition) inspect(rule.ifCondition.statement);
+        fail('连续黑格长度超出所选行列。');
+      if (rule.isWord) wordLengths.add(entry.restrictAreas.length);
+      if (conditional) inspect(conditional.statement);
     }
   };
   inspect([...globalRules, ...globalFinalRules]);
-  const usesWords = rules.some((line) => line.includes('按顺序组成单词'));
   return {
     rows,
     columns,
@@ -98,7 +81,7 @@ function compilePuzzle(payload) {
     globalFinalRules,
     parser,
     ruleCount: rules.length,
-    usesWords,
+    wordLengths,
   };
 }
 
@@ -110,7 +93,7 @@ export function validateConstraintPuzzle(payload) {
     rules: result.rules.join('\n'),
     ruleCount: result.ruleCount,
     parsedRuleCount: result.globalRules.length + result.globalFinalRules.length,
-    usesWords: result.usesWords,
+    usesWords: result.wordLengths.size > 0,
   };
 }
 
@@ -121,7 +104,7 @@ function wordList(words) {
   return [];
 }
 
-function makeTrie(words, lengths) {
+function makeTrie(words, lengths, allowUppercase) {
   const trie = new Trie();
   let used = 0;
   for (const raw of wordList(words)) {
@@ -129,6 +112,15 @@ function makeTrie(words, lengths) {
     const word = raw.toLowerCase();
     if (lengths.has(word.length) && /^[a-z]+$/.test(word)) {
       trie.insert(word);
+      if (allowUppercase) {
+        // Match dictionary words without changing case-sensitive cell values.
+        // Both spellings share the same trie path and count as one entry.
+        let node = trie.root;
+        for (const letter of word) {
+          node[letter.toUpperCase()] = node[letter];
+          node = node[letter];
+        }
+      }
       used++;
     }
   }
@@ -314,16 +306,13 @@ export async function solveConstraints(
   };
   check();
   const solver = new SudokuSolver();
-  const lengths = new Set(
-    puzzle.globalRules
-      .filter((entry) => entry.rules.isWord)
-      .map((entry) => entry.restrictAreas.length),
-  );
-  for (const entry of puzzle.globalRules)
-    if (entry.rules.ifCondition)
-      for (const statement of entry.rules.ifCondition.statement)
-        if (statement.rules.isWord) lengths.add(statement.restrictAreas.length);
-  const dictionary = puzzle.usesWords ? makeTrie(words, lengths) : { trie: new Trie(), used: 0 };
+  const dictionary = puzzle.wordLengths.size
+    ? makeTrie(
+        words,
+        puzzle.wordLengths,
+        puzzle.rules.some((line) => /[A-Z]/u.test(line)),
+      )
+    : { trie: new Trie(), used: 0 };
   solver.trie = dictionary.trie;
   solver.checkCancelled = check;
   const solutions = [],
@@ -353,7 +342,7 @@ export async function solveConstraints(
           ) === 1,
       ) &&
       validLoops(cells, solver.globalRules, puzzle.columns) &&
-      validBridges(cells, solver.parser, puzzle.columns)
+      validBridges(cells, puzzle.parser, puzzle.columns)
     );
   };
   solver.onSolution = (cells) => {
@@ -373,7 +362,11 @@ export async function solveConstraints(
     });
   };
   solver.shouldContinue = () => solutions.length < maxSolutions;
-  await solver.solve(puzzle.rules, puzzle.rows, puzzle.columns, async () => {
+  // Reuse the validated expansions. Re-parsing the raw text here would apply
+  // the imported parser's different default-cell bookkeeping a second time.
+  solver.globalRules = puzzle.globalRules;
+  solver.globalFinalRules = puzzle.globalFinalRules;
+  await solver.solve([], puzzle.rows, puzzle.columns, async () => {
     check();
   });
   check();

@@ -8,6 +8,49 @@ export const ENGLISH_DATASETS = Object.freeze(
     ['idioms', '英语惯用语完整表'],
   ].map(([id, title]) => Object.freeze({ id, title })),
 );
+
+// A character class is one token. Only a standalone ? is OneWord's # alias.
+export function wildcardTokens(query) {
+  const tokens = [];
+  for (const [token] of query.matchAll(/\[[^\]]*\]|./gu)) {
+    if (token === '[') throw Error('请补全通配符字符组的右方括号。');
+    if (token === ']') throw Error('请补全通配符字符组的左方括号。');
+    if (token === '*' && tokens.at(-1) === '*') continue;
+    tokens.push(token === '?' ? '#' : token);
+  }
+  return tokens;
+}
+
+// The upstream parser uses parseInt for h and skips unrecognized conditions.
+// Reject incomplete conditions before they can broaden an intersection.
+function validateChineseConditions(query) {
+  for (const [, group] of query.matchAll(/\{([^}]*)\}/gu)) {
+    for (const condition of group.split('&')) {
+      if (condition.startsWith('h') && !/^\+?0*[1-9]\d*$/u.test(condition.slice(1).trim()))
+        throw Error('笔画数须为正整数，例如 {h4}。');
+      if (!/^[zbhpt]/u.test(condition) || !condition.slice(1).trim())
+        throw Error('请补全汉字条件，使用 z、b、h、p 或 t 开头，例如 {h4&b木}。');
+    }
+  }
+}
+
+export function validateWordLimits({ task, mode, query = '', min = 3, distance = 1 }) {
+  if (task === 'chinese') validateChineseConditions(query);
+  if (mode === 'wildcard') wildcardTokens(query);
+  if (task === 'wordsearch' && (!Number.isInteger(min) || min < 2 || min > 30))
+    throw Error('最少字数须为 2～30 之间的整数。');
+  if (mode === 'fuzzy' && (!Number.isInteger(distance) || distance < 1 || distance > 3))
+    throw Error('允许的编辑距离须为 1～3 之间的整数。');
+}
+
+// Cell coordinates belong to the original text. Case conversion, which can
+// expand a single scalar, is applied only after the rows have been split.
+export function wordGrid(text) {
+  return text
+    .trim()
+    .split(/\n/u)
+    .map((line) => [...line.replace(/\s/gu, '')]);
+}
 export async function loadEnglishRecords(
   id = 'standard',
   resourceBase = new URL('../', import.meta.url),

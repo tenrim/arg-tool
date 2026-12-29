@@ -314,6 +314,58 @@ async function runChecks() {
   await page.waitForSelector('#panel-classical-nihilist:not([hidden])');
   checks.push('workspace stylesheet failure retains error and retry restores the route');
   await context.close();
+  for (const missing of [
+    ['startup-guard.js', 'app.js'],
+    ['startup-guard.js', 'startup.js'],
+    ['ui-theme.css'],
+  ]) {
+    const fresh = await browser.newContext({ viewport: { width: 1290, height: 880 } });
+    let retryPage = await fresh.newPage();
+    const route = '#byte-codecs?task=native%3Abyte-codecs';
+    const blocked = (url) => missing.includes(url.pathname.slice(1));
+    await fresh.route(blocked, (request) => request.abort('internetdisconnected'));
+    await retryPage.goto(origin + '/index.html' + route);
+    // With both scripts missing the only possible fallback is the HTML itself.
+    if (!missing.includes('startup.js'))
+      await retryPage.waitForSelector('#app-startup[data-state=error]');
+    assert.match(await retryPage.locator('body').innerText(), /请检查网络/);
+    assert(await retryPage.locator('#startup-retry').isVisible());
+    assert.equal(await retryPage.locator('#byte-codecs-input:visible').count(), 0);
+    const retry = async () => {
+      const button = retryPage.locator('#startup-retry');
+      if (missing.includes('startup.js')) {
+        assert.match(await button.innerText(), /新标签页/);
+        const opened = fresh.waitForEvent('page');
+        await button.click();
+        retryPage = await opened;
+        await retryPage.waitForLoadState('load');
+        assert.equal(await retryPage.evaluate(() => window.opener === null), true);
+      } else {
+        assert.equal(await button.innerText(), '重新加载');
+        const loaded = retryPage.waitForEvent('load');
+        await button.click();
+        await loaded;
+        assert.equal(fresh.pages().length, 1);
+      }
+      assert.equal(new URL(retryPage.url()).hash, route);
+    };
+    // The first retry may still be offline. Repeating a GET may otherwise
+    // change just the fragment and never request the missing scripts again.
+    await retry();
+    assert(await retryPage.locator('#startup-retry').isVisible());
+    await fresh.unroute(blocked);
+    await retry();
+    await ready(retryPage);
+    assert.equal(new URL(retryPage.url()).hash, route);
+    const input = retryPage.locator('#byte-codecs-input');
+    await input.scrollIntoViewIfNeeded();
+    const box = await input.boundingBox();
+    await retryPage.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await retryPage.keyboard.type('abc');
+    assert.equal(await input.inputValue(), 'abc');
+    checks.push(missing.join(' + ') + ' failure preserves a usable deep link and input');
+    await fresh.close();
+  }
   const nojs = await browser.newContext({ javaScriptEnabled: false }),
     staticPage = await nojs.newPage();
   await staticPage.goto(origin + '/');

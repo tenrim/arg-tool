@@ -93,10 +93,8 @@ export function mountAnimation(panel, fileInput, mode) {
     updateStatus(status, '已停止；点击完整分析重新读取原文件。');
   });
   const play = button('play', '播放', () => {
-    if (playing) {
-      pause();
-      showFrame();
-    } else if (model) {
+    if (playing) pauseAtFrame();
+    else if (model && frameIndex() >= 0) {
       playing = true;
       loopsDone = 0;
       play.textContent = '暂停';
@@ -131,7 +129,7 @@ export function mountAnimation(panel, fileInput, mode) {
       'slice',
       {
         options: Object.fromEntries(
-          Object.entries(dimensions).map(([k, n]) => [k, Number(n.value)]),
+          Object.entries(dimensions).map(([k, n]) => [k, n.valueAsNumber]),
         ),
       },
       (r) => adopt(r),
@@ -211,10 +209,17 @@ export function mountAnimation(panel, fileInput, mode) {
   });
   // Keep recording actions inside their result card, not between the two panes.
   frameCard.append(recording.toolbar);
+  function frameIndex() {
+    const value = frame.valueAsNumber;
+    return model && Number.isInteger(value) && value >= 1 && value <= model.frames.length
+      ? value - 1
+      : -1;
+  }
   function state() {
     const ready = !!model;
     for (const node of controls) node.disabled = !ready || exporting;
     save.disabled = !current?.png || exporting || playing;
+    play.disabled = exporting || frameIndex() < 0;
     analyze.disabled = exporting;
     stop.disabled = !model && !exporting;
     restore.disabled = !ready || exporting || model?.format !== 'SPRITE';
@@ -230,6 +235,13 @@ export function mountAnimation(panel, fileInput, mode) {
     clearTimeout(clock);
     play.textContent = '播放';
   }
+  function pauseAtFrame() {
+    if (!playing) return;
+    // Playback requests skip PNG encoding. Once paused, fetch the selected
+    // frame in full so details, downloads and recording all agree.
+    pause();
+    showFrame();
+  }
   function clearCurrent() {
     selection++;
     current = null;
@@ -244,6 +256,7 @@ export function mountAnimation(panel, fileInput, mode) {
     pause();
     client.cancel();
     model = null;
+    frame.removeAttribute('aria-invalid');
     clearCurrent();
     info.replaceChildren();
     state();
@@ -259,6 +272,10 @@ export function mountAnimation(panel, fileInput, mode) {
   }
   async function analyzeFile() {
     cancel();
+    if (fileInput.files.length > 1) {
+      updateStatus(status, '逐帧分析每次处理一个文件，请重新选择单个 GIF、APNG 或 PNG。', 'error');
+      return;
+    }
     const file = fileInput.files[0];
     if (!file) {
       updateStatus(status, '请先选择 GIF、APNG 或 PNG。', 'error');
@@ -317,7 +334,7 @@ export function mountAnimation(panel, fileInput, mode) {
     showFrame();
   }
   async function showFrame() {
-    const index = Number(frame.value) - 1;
+    const index = frameIndex();
     pauseUnlessPlaying();
     const gen = revision,
       request = ++selection;
@@ -328,9 +345,16 @@ export function mountAnimation(panel, fileInput, mode) {
       detail.replaceChildren();
       canvas.width = canvas.height = 1;
     }
-    if (!model || !Number.isInteger(index) || index < 0 || index >= model.frames.length) {
+    if (index < 0) {
+      pause();
+      frame.setAttribute('aria-invalid', 'true');
+      state();
       updateStatus(status, '请输入有效帧编号。', 'error');
       return;
+    }
+    if (frame.hasAttribute('aria-invalid')) {
+      frame.removeAttribute('aria-invalid');
+      updateStatus(status, '');
     }
     try {
       const result = await client.run('frame', { index, view: view.value, previewOnly: playing });
@@ -426,11 +450,17 @@ export function mountAnimation(panel, fileInput, mode) {
   }
   function tick() {
     if (!playing || !model) return;
-    const f = model.frames[Number(frame.value) - 1];
+    const index = frameIndex();
+    if (index < 0) {
+      pause();
+      showFrame();
+      return;
+    }
+    const f = model.frames[index];
     clock = setTimeout(
       async () => {
         if (!playing || !model) return;
-        let n = Number(frame.value) + 1;
+        let n = index + 2;
         if (n > model.frames.length) {
           n = 1;
           loopsDone++;
@@ -443,14 +473,15 @@ export function mountAnimation(panel, fileInput, mode) {
                   ? model.loops + 1
                   : model.loops;
           if (loopsDone >= total) {
-            pause();
-            showFrame();
+            pauseAtFrame();
             return;
           }
         }
         frame.value = String(n);
-        await showFrame();
-        if (playing) tick();
+        const pending = showFrame(),
+          request = selection;
+        await pending;
+        if (playing && request === selection) tick();
       },
       Math.max(20, f.delayMs),
     );
@@ -509,19 +540,18 @@ export function mountAnimation(panel, fileInput, mode) {
   mode.addEventListener('input', sync);
   document.addEventListener('arg:panelchange', sync);
   const visibility = () => {
-    if (document.hidden) pause();
+    if (document.hidden) pauseAtFrame();
   };
   document.addEventListener('visibilitychange', visibility);
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)'),
-    reduce = () => pause();
-  reduced.addEventListener('change', reduce);
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  reduced.addEventListener('change', pauseAtFrame);
   onDisconnect(root, () => {
     cancel();
     fileInput.removeEventListener('change', change);
     mode.removeEventListener('input', sync);
     document.removeEventListener('arg:panelchange', sync);
     document.removeEventListener('visibilitychange', visibility);
-    reduced.removeEventListener('change', reduce);
+    reduced.removeEventListener('change', pauseAtFrame);
   });
   state();
   return root;

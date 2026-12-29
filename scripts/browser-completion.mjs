@@ -6,10 +6,11 @@ import assert from 'node:assert/strict';
 const require = createRequire(new URL('../test-tools/package.json', import.meta.url)),
   { chromium } = require('playwright');
 const root = resolve('public'),
-  scratch = resolve('.tmp-expansion-tests/completion');
+  scratch = resolve(process.env.COMPLETION_ARTIFACTS || '.tmp-expansion-tests/completion');
 await mkdir(scratch, { recursive: true });
 process.env.TEMP = scratch;
 process.env.TMP = scratch;
+process.env.TMPDIR = scratch;
 const server = createServer(async (req, res) => {
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
@@ -43,10 +44,302 @@ const browser = await chromium.launch({
   args: ['--no-sandbox', '--enable-unsafe-swiftshader'],
   downloadsPath: scratch,
 });
+async function checkOptionRetry() {
+  const base = 'http://127.0.0.1:' + server.address().port;
+  for (const [id, key, file, count, initial, input, expected] of [
+    [
+      'keyboard-extra',
+      'fromLayout',
+      'simple-keyboard-layouts/build/index.esm.js',
+      46,
+      'english',
+      'wind map',
+      /^2,3 2,9 4,7 3,4 \/ 4,8 3,2 2,11$/,
+    ],
+    [
+      'braille-languages',
+      'table',
+      'liblouis/tables.json',
+      268,
+      'en-ueb-g2.ctb',
+      'winter oak',
+      /^⠺⠔⠞⠻⠀⠕⠁⠅$/,
+    ],
+    [
+      'barcode-generate',
+      'symbology',
+      'bwip-js/bwip-js.mjs',
+      111,
+      'qrcode',
+      'Paper-Kite-3697',
+      /^<svg[^>]+>[\s\S]*<path /,
+    ],
+  ]) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const field = (suffix) => page.locator('#' + id + '-' + suffix);
+    const resource = base + '/vendor/completion/' + file;
+    const retry = field('options-retry');
+    const pending = Promise.withResolvers(),
+      release = Promise.withResolvers();
+    let attempts = 0;
+    await page.route(resource, async (route) => {
+      if (++attempts === 1)
+        return route.fulfill({ status: 503, headers: { 'Cache-Control': 'no-store' } });
+      pending.resolve();
+      await release.promise;
+      await route.continue();
+    });
+    try {
+      await page.goto(base + '/index.html#' + id + '?task=native%3A' + id);
+      await retry.waitFor({ timeout: 15000 });
+      assert.equal(await field(key).locator('option').count(), 0);
+      if (id === 'keyboard-extra') {
+        // A rule with no layout dependency still works while the list is missing.
+        await field('mode').selectOption('dvorak');
+        await field('input').fill('a/b');
+        await field('run').click();
+        await field('status').filter({ hasText: '已完成' }).waitFor();
+        assert.equal(await field('output').inputValue(), 'azx');
+        await field('mode').selectOption('layout-change');
+        assert(await field('run').isDisabled());
+        await field('mode').selectOption('layout-positions');
+      }
+      await field('input').fill(input);
+      assert.match(await field('options-status').innerText(), /加载失败/);
+      assert(await field('run').isDisabled());
+      await page.evaluate(async (id) => {
+        const { getExpansionSession } = await import('/expansion/session.js');
+        await getExpansionSession(id).run();
+      }, id);
+      assert.equal(attempts, 1);
+      assert.equal(await field('status').textContent(), '');
+      assert(await field('save').isDisabled());
+      await Promise.all([page.waitForRequest(resource), retry.click()]);
+      await pending.promise;
+      assert(await field('run').isDisabled());
+      assert(await retry.isHidden());
+      release.resolve();
+      await field(key).locator('option').first().waitFor({ state: 'attached' });
+      assert.equal(await field(key).locator('option').count(), count);
+      assert.equal(await field(key).inputValue(), initial);
+      assert.equal(await field('input').inputValue(), input);
+      assert.equal(await field('options-status').textContent(), '');
+      assert.equal(attempts, 2);
+      assert(await field('run').isEnabled());
+      await field('run').click();
+      await field('status').filter({ hasText: '已完成' }).waitFor();
+      assert.match(await field('output').inputValue(), expected);
+      assert(await field('save').isEnabled());
+      assert.deepEqual(errors, []);
+      console.log('PASS', id, 'first-load failure, retained draft, retry and real output');
+      await page.unroute(resource);
+      const remembered = {
+        'keyboard-extra': {
+          mode: 'layout-change',
+          fromLayout: 'french',
+          fromLayer: 'shift',
+          toLayout: 'english',
+        },
+        'braille-languages': { table: 'en-us-g1.ctb' },
+        'barcode-generate': { symbology: 'code128' },
+      }[id];
+      const sample = {
+        'keyboard-extra': 'AQZ',
+        'braille-languages': 'the',
+        'barcode-generate': 'Route-972',
+      }[id];
+      const convert = async () => {
+        await field('input').fill(sample);
+        await field('run').click();
+        await field('status').filter({ hasText: '已完成' }).waitFor();
+        return field('output').inputValue();
+      };
+      const taskURL = page.url();
+      await page.goto(base + '/index.html#settings');
+      await page.locator('#setting-rememberParameters').click();
+      await page.goto(taskURL);
+      for (const [name, value] of Object.entries(remembered)) await field(name).selectOption(value);
+      const before = await convert();
+      const held = Promise.withResolvers();
+      await page.route(resource, async (route) => {
+        await held.promise;
+        await route.continue();
+      });
+      try {
+        await page.reload({ waitUntil: 'commit' });
+        await field('options-status').filter({ hasText: '正在加载' }).waitFor();
+        assert(await field(key).isDisabled());
+      } finally {
+        held.resolve();
+      }
+      await field(key).locator('option').first().waitFor({ state: 'attached' });
+      for (const [name, value] of Object.entries(remembered))
+        assert.equal(await field(name).inputValue(), value);
+      assert.equal(await convert(), before);
+      assert.deepEqual(errors, []);
+      console.log('PASS', id, 'remembered values and real output after delayed option loading');
+    } finally {
+      release.resolve();
+      await page.close();
+    }
+  }
+}
+async function checkConversionInput() {
+  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const open = async (id, suffix = '') => {
+    await page.goto(
+      'http://127.0.0.1:' +
+        server.address().port +
+        '/index.html#' +
+        id +
+        '?task=native%3A' +
+        id +
+        suffix,
+    );
+    await page.waitForFunction(() => document.documentElement.dataset.startupState === 'ready');
+    const field = (key) => page.locator('#' + id + '-' + key);
+    await field('input').waitFor();
+    return field;
+  };
+  const rejected = async (field, limit) => {
+    assert.equal(await field('input').getAttribute('aria-invalid'), 'true');
+    assert.equal(
+      await field('input').getAttribute('aria-describedby'),
+      await field('status').getAttribute('id'),
+    );
+    assert.match(await field('status').innerText(), limit);
+    assert.equal(await field('output').inputValue(), '');
+    for (const key of ['save', 'copy', 'use']) assert(await field(key).isDisabled());
+  };
+  try {
+    const byte = await open('byte-codecs', '&dir=base65536-encode');
+    // The former maxlength cut right through this emoji. Exercise the actual
+    // editing path, a longer result, and the reverse operation on that result.
+    const sample =
+      '迷雾工具箱 🌕\nABC'.repeat(8).padEnd(65535, '文') + '🌊' + '末尾'.padEnd(155, 'Z');
+    await byte('input').focus();
+    await page.keyboard.insertText(sample);
+    assert.equal(await byte('input').inputValue(), sample);
+    await byte('input').press('Control+Enter');
+    await byte('status').filter({ hasText: '已完成' }).waitFor();
+    const encoded = await byte('output').inputValue();
+    assert(encoded.length > 65536);
+    await byte('use').click();
+    await byte('direction').selectOption('decode');
+    assert.equal(await byte('input').inputValue(), encoded);
+    await byte('run').click();
+    await byte('status').filter({ hasText: '已完成' }).waitFor();
+    assert.equal(await byte('output').inputValue(), sample);
+
+    // The displayed LF fits exactly. The original CRLF does not.
+    await page.evaluate(async () => {
+      const { getExpansionSession } = await import('/expansion/session.js');
+      const session = getExpansionSession('byte-codecs');
+      const text = 'A'.repeat(1999997) + '🌕\r\n';
+      if (
+        !session.adoptInput({ kind: 'text', source: 'text', text }) ||
+        session.getInput() !== text
+      )
+        throw Error('回填的原始换行丢失');
+      await session.run();
+    });
+    assert.equal(await byte('input').evaluate((el) => el.value.length), 2000000);
+    await rejected(byte, /2,000,000.*UTF-16/);
+    await byte('direction').selectOption('encode');
+    await rejected(byte, /2,000,000.*UTF-16/);
+    await byte('input').fill('ok');
+    assert.equal(await byte('input').getAttribute('aria-invalid'), null);
+    assert.equal(await byte('status').innerText(), '');
+    assert.equal(await byte('output').inputValue(), '');
+
+    const basic = await open('basics');
+    await basic('input').fill('A'.repeat(22000));
+    await basic('run').click();
+    await basic('status').filter({ hasText: '转换完成' }).waitFor();
+    await basic('use').click();
+    assert.equal(await basic('input').inputValue(), '65 '.repeat(22000).trimEnd());
+    await rejected(basic, /65,536.*UTF-8/);
+    await basic('direction').selectOption('decode');
+    await basic('input').press('Control+Enter');
+    await rejected(basic, /65,536.*UTF-8/);
+    console.log(
+      'PASS long Unicode conversion, adoption, CRLF draft, direction, shortcut and byte limits',
+    );
+
+    const roman = await open('roman');
+    const fit = ' '.repeat(65534) + '14';
+    await roman('input').fill(fit);
+    await roman('run').click();
+    await roman('status').filter({ hasText: '转换完成' }).waitFor();
+    assert.equal(await roman('output').inputValue(), 'XIV');
+    await roman('input').focus();
+    await roman('input').press('Control+End');
+    await page.keyboard.insertText('中');
+    assert.equal(await roman('input').inputValue(), fit + '中');
+    await rejected(roman, /65,536.*UTF-8/);
+    await roman('input').press('Control+z');
+    assert.equal(await roman('input').inputValue(), fit);
+    assert.equal(await roman('input').getAttribute('aria-invalid'), null);
+    assert.equal(await roman('output').inputValue(), '');
+    await roman('input').fill('中'.repeat(21845));
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: '汉', selectionStart: 1, selectionEnd: 1 });
+    assert.equal(await roman('input').getAttribute('aria-invalid'), null);
+    await page.keyboard.insertText('汉');
+    await rejected(roman, /65,536.*UTF-8/);
+    await cdp.detach();
+    await roman('input').fill('14');
+    await roman('run').click();
+    await roman('status').filter({ hasText: '转换完成' }).waitFor();
+    assert.equal(await roman('output').inputValue(), 'XIV');
+    console.log('PASS exact byte boundary, immediate invalidation, undo, IME and recovery');
+
+    await roman('input').evaluate((node) => {
+      const run = document.getElementById('roman-run');
+      const output = document.getElementById('roman-output');
+      const counts = { before: 0, inputs: 0, resets: 0, stale: false };
+      window.inputCounts = counts;
+      node.addEventListener('beforeinput', () => counts.before++);
+      node.addEventListener('input', () => {
+        counts.inputs++;
+        if (output.value) counts.stale = true;
+      });
+      new MutationObserver((list) => (counts.resets += list.length)).observe(run, {
+        attributeFilter: ['aria-busy'],
+      });
+    });
+    await roman('input').focus();
+    await roman('input').press('Control+a');
+    const lines = 'A\n'.repeat(64);
+    await page.keyboard.insertText(lines);
+    assert.equal(await roman('input').inputValue(), lines);
+    const counts = await page.evaluate(() => window.inputCounts);
+    assert(!counts.stale && counts.inputs >= 1 && counts.resets === 1 && counts.before === 1);
+    await page.keyboard.insertText('B');
+    await roman('input').evaluate((node) =>
+      node.dispatchEvent(new Event('input', { bubbles: true })),
+    );
+    assert.equal(await page.evaluate(() => window.inputCounts.resets), 3);
+    assert.equal(await roman('input').inputValue(), lines + 'B');
+    assert.deepEqual(errors, []);
+    console.log('PASS immediate multiline invalidation and independent edits', counts);
+  } finally {
+    await page.close();
+  }
+}
 try {
+  const optionsOnly = process.argv.includes('--case=options');
+  const inputsOnly = process.argv.includes('--case=inputs');
+  if (inputsOnly || (!optionsOnly && !process.env.COMPLETION_ENGINE_ONLY))
+    await checkConversionInput();
+  if (!inputsOnly && (!process.env.COMPLETION_ENGINE_ONLY || optionsOnly)) await checkOptionRetry();
   const page = await browser.newPage();
   await page.goto(`http://127.0.0.1:${server.address().port}/test`);
-  if (!process.env.COMPLETION_ENGINE_ONLY) {
+  if (!process.env.COMPLETION_ENGINE_ONLY && !optionsOnly && !inputsOnly) {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(
@@ -84,16 +377,70 @@ try {
     await page.getByRole('button', { name: '输入键盘', exact: true }).click();
     await page.waitForSelector('dialog[open] .hg-button');
     assert.equal(await page.locator('#virtual-keyboard-layout option').count(), 46);
-    await page.locator('#virtual-keyboard-input').fill('字');
+    const keyboardInput = (host) =>
+      host.getByRole('textbox', { name: '多语言键盘输入区', exact: true });
+    const virtualText = keyboardInput(page.getByRole('dialog', { name: '多语言输入键盘' }));
+    assert.equal(await virtualText.getAttribute('id'), 'virtual-keyboard-input');
+    await virtualText.fill('ABCD');
+    await virtualText.press('Home');
+    await virtualText.press('ArrowRight');
+    await page.locator('dialog[open] .hg-button[data-skbtn="5"]').click();
+    assert.deepEqual(await virtualText.evaluate((n) => [n.selectionStart, n.selectionEnd]), [2, 2]);
+    await page.keyboard.type('67');
+    assert.equal(await virtualText.inputValue(), 'A567BCD');
+    await virtualText.fill('字');
     await page.getByRole('button', { name: '插入所选输入框', exact: true }).click();
     assert.equal(await page.locator('#byte-codecs-input').inputValue(), 'A字C');
+    const field = (task, key) => page.locator('#' + task + '-' + key);
+    const run = async (task, error) => {
+      await field(task, 'run').click();
+      await field(task, 'status')
+        .filter({ hasText: error || '已完成' })
+        .waitFor();
+      assert.equal(await field(task, 'save').isDisabled(), Boolean(error));
+      return field(task, 'output').inputValue();
+    };
+    const keyboard = 'keyboard-extra';
+    await open(keyboard);
+    await field(keyboard, 'mode').selectOption('dvorak');
+    await field(keyboard, 'input').fill('a/b');
+    assert.equal(await run(keyboard), 'azx');
+    const saved = page.waitForEvent('download');
+    await field(keyboard, 'save').click();
+    assert.equal(await readFile(await (await saved).path(), 'utf8'), 'azx');
+    for (const mode of ['multitap', 'coordinates', 'column-row', 'layout-positions']) {
+      const original = '  cat  dog\n';
+      await field(keyboard, 'mode').selectOption(mode);
+      await field(keyboard, 'direction').selectOption('encode');
+      await field(keyboard, 'input').fill(original);
+      assert.match(await run(keyboard), /\\n$/);
+      await field(keyboard, 'use').click();
+      await field(keyboard, 'direction').selectOption('decode');
+      assert.equal(await run(keyboard), original, mode);
+    }
+    const flags = 'semaphore-batch';
+    for (const task of ['nato', flags]) {
+      await open(task);
+      await field(task, 'direction').selectOption('encode');
+      await field(task, 'input').fill('ß');
+      assert.equal(await run(task, /A–Z/), '');
+    }
+    await field(flags, 'direction').selectOption('decode');
+    await field(flags, 'input').fill('180');
+    assert.equal(await run(flags), ' ');
+    for (const invalid of ['180,', ',180', '90,']) {
+      await field(flags, 'input').fill(invalid);
+      assert.equal(await run(flags, /两个角度/), '');
+    }
     await open('origami');
     const fold = {
+      frame_unit: 'mm',
+      frame_attributes: ['2D'],
       vertices_coords: [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
+        [0, 0],
+        [120, 0],
+        [120, 90],
+        [0, 90],
       ],
       edges_vertices: [
         [0, 1],
@@ -117,6 +464,18 @@ try {
         !Array.from(document.querySelectorAll('#panel-origami button')).find(
           (n) => n.textContent === '导出 FOLD',
         ).disabled,
+    );
+    await page.getByRole('button', { name: '暂停', exact: true }).click();
+    await page.getByRole('button', { name: '复位', exact: true }).click();
+    const resetExport = page.waitForEvent('download');
+    await page.getByRole('button', { name: '导出 FOLD', exact: true }).click();
+    const flat = JSON.parse(await readFile(await (await resetExport).path(), 'utf8'));
+    assert.deepEqual(flat.mist_original, fold);
+    assert.deepEqual(flat.frame_attributes, ['3D']);
+    assert.equal(flat.frame_unit, 'mm');
+    assert.deepEqual(
+      flat.vertices_coords,
+      fold.vertices_coords.map(([x, y]) => [x, 0, y]),
     );
     await page.locator('#origami-input').fill('invalid');
     await page.getByRole('button', { name: '复位', exact: true }).click();
@@ -203,6 +562,11 @@ try {
         'origami',
       ]) {
         await open(id);
+        if (id === 'virtual-keyboard')
+          assert.equal(
+            await keyboardInput(page.locator('#panel-virtual-keyboard')).getAttribute('id'),
+            'virtual-keyboard-input',
+          );
         assert.ok(
           await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
           id + ' overflow ' + viewport.width,
@@ -214,7 +578,7 @@ try {
       'PASS actual task UI, source switching, input keyboard bridge, FOLD/SVG, stale export and desktop/mobile',
     );
   }
-  if (!process.env.COMPLETION_UI_ONLY) {
+  if (!process.env.COMPLETION_UI_ONLY && !optionsOnly && !inputsOnly) {
     await page.goto(`http://127.0.0.1:${server.address().port}/test`);
     for (const codec of ['aaencode', 'jjencode']) {
       const decoded = await page.evaluate(async (codec) => {

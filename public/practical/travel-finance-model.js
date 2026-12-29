@@ -1,16 +1,11 @@
 // Original fixed formula implementations. Rates and prices are user inputs;
 // this model never contacts a bank, pricing service, map or vehicle system.
+import { decimalInRange, decimalText, scaledDecimals } from './decimal.js';
+
 function value(v, label, min = 0, max = 1e9, { positive = false, integer = false } = {}) {
   if (v === undefined || v === null || String(v).trim() === '')
     throw Error('请填写' + label + '。');
-  const n = Number(v);
-  if (
-    !Number.isFinite(n) ||
-    n < min ||
-    n > max ||
-    (positive && n === 0) ||
-    (integer && !Number.isInteger(n))
-  )
+  if (!decimalInRange(v, min, max, { positive, integer }))
     throw Error(
       label +
         '须为' +
@@ -18,7 +13,7 @@ function value(v, label, min = 0, max = 1e9, { positive = false, integer = false
         (positive && min === 0 ? '大于 0 且不超过 ' + max : min + ' 至 ' + max) +
         '。',
     );
-  return n;
+  return Number(v);
 }
 const positive = (v, label, max = 1e9) => value(v, label, 0, max, { positive: true });
 function choice(v, choices) {
@@ -115,24 +110,34 @@ export function calculateTravelFinance(id, v) {
     case 'trip-cost': {
       const mode = choice(v.mode, ['fuel', 'electric']),
         distance = positive(v.distance, '路程（km）', 1e7),
-        consumption = value(
-          v.consumption,
-          mode === 'fuel' ? '百公里油耗（L/100 km）' : '百公里电耗（kWh/100 km）',
-          0,
-          1e6,
-        ),
-        price = value(v.price, mode === 'fuel' ? '油价（元/L）' : '电价（元/kWh）', 0, 1e6),
-        extra = value(v.extra, '其他费用（元）', 0, 1e9),
         people = value(v.people, '分摊人数', 1, 10000, { integer: true });
-      const amount = (distance * consumption) / 100,
-        energyCost = amount * price,
-        total = energyCost + extra;
+      value(
+        v.consumption,
+        mode === 'fuel' ? '百公里油耗（L/100 km）' : '百公里电耗（kWh/100 km）',
+        0,
+        1e6,
+      );
+      value(v.price, mode === 'fuel' ? '油价（元/L）' : '电价（元/kWh）', 0, 1e6);
+      value(v.extra, '其他费用（元）', 0, 1e9);
+      const {
+        integers: [km, consumption, price, extra],
+        denominator: scale,
+      } = scaledDecimals([v.distance, v.consumption, v.price, v.extra]);
+      const usage = km * consumption,
+        usageScale = 100n * scale * scale,
+        charge = usage * price,
+        chargeScale = usageScale * scale,
+        combined = charge + extra * usageScale,
+        total = Number(decimalText(combined, chargeScale));
       result = {
-        amount,
-        energyCost,
+        amount: Number(decimalText(usage, usageScale)),
+        energyCost: Number(decimalText(charge, chargeScale)),
         total,
         perPerson: total / people,
         perKm: total / distance,
+        energyCostCents: rounded(charge * 100n, chargeScale),
+        totalCents: rounded(combined * 100n, chargeScale),
+        perPersonCents: rounded(combined * 100n, chargeScale * BigInt(people)),
         unit: mode === 'fuel' ? 'L' : 'kWh',
       };
       break;
@@ -156,12 +161,19 @@ export function calculateTravelFinance(id, v) {
     }
     case 'interest-growth': {
       const mode = choice(v.mode, ['simple', 'compound']),
-        principal = decimal(v.principal, '本金（元）', 2, 1e9).n,
-        rate = decimal(v.rate, '名义年利率（%）', 6, 100).n / 100;
-      let years, factor, effective;
+        { n: principal, scaled: principalCents } = decimal(v.principal, '本金（元）', 2, 1e9),
+        { n: percent, scaled: rateUnits } = decimal(v.rate, '名义年利率（%）', 6, 100),
+        rate = percent / 100,
+        scale = 100_000_000n;
+      let years, interest, interestCents, effective;
       if (mode === 'simple') {
         years = value(v.years, '存续年数', 0, 100);
-        factor = 1 + rate * years;
+        const {
+          integers: [duration],
+          denominator,
+        } = scaledDecimals([v.years]);
+        interest = principal * rate * years;
+        interestCents = rounded(principalCents * rateUnits * duration, scale * denominator);
         effective = null;
       } else {
         const frequency = value(v.frequency, '每年复利次数', 1, 365, { integer: true }),
@@ -169,19 +181,26 @@ export function calculateTravelFinance(id, v) {
         if (![1, 2, 4, 12, 365].includes(frequency)) throw Error('请选择支持的复利周期。');
         years = periods / frequency;
         if (years > 100) throw Error('存续时间最多 100 年。');
-        factor = Math.exp(periods * Math.log1p(rate / frequency));
+        // Round once, at maturity. Fractional cents compound until that point.
+        const base = scale * BigInt(frequency),
+          power = BigInt(periods),
+          divisor = base ** power;
+        interestCents = rounded(principalCents * ((base + rateUnits) ** power - divisor), divisor);
+        interest = principal * Math.expm1(periods * Math.log1p(rate / frequency));
         effective = Math.expm1(frequency * Math.log1p(rate / frequency)) * 100;
       }
-      const interest =
-        mode === 'simple'
-          ? principal * rate * years
-          : principal *
-            Math.expm1(
-              (v.periods === undefined ? 0 : Number(v.periods)) *
-                Math.log1p(rate / Number(v.frequency)),
-            );
-      result = { principal, interest, balance: principal * factor, years, effective };
-      if (result.balance > 1e12)
+      const balanceCents = principalCents + interestCents;
+      result = {
+        principal,
+        interest,
+        balance: principal + interest,
+        principalCents,
+        interestCents,
+        balanceCents,
+        years,
+        effective,
+      };
+      if (balanceCents > 100_000_000_000_000n)
         throw Error('估算本息超过本工具 1 万亿元的显示范围，请减小本金、利率或期数。');
       break;
     }

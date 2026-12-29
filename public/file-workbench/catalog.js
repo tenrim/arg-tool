@@ -31,7 +31,12 @@ export const FILE_TASKS = Object.freeze([
     directions: BATCH_OPERATIONS.map(([id, label]) => ({
       id,
       label,
-      aliases: id === 'folder' ? ['批量改名', '文件夹去重'] : [],
+      aliases:
+        id === 'folder'
+          ? ['批量改名', '文件夹去重']
+          : id === 'sha256'
+            ? ['SHA256', 'SHA-256', 'SHA256 校验值']
+            : [],
       controls: [{ selector: '#file-batch-operation', value: id, event: 'change' }],
     })),
     aliases: [

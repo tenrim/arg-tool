@@ -9,7 +9,7 @@ const { fixtures, payload } = JSON.parse(
   await fs.readFile('outputs/forensics-build/fixtures.json', 'utf8'),
 );
 const site = await startBrowserTestSite({
-  env: { ...process.env, FORENSICS_ENABLED: '1', FORENSICS_TRANSPORT: 'ssh' },
+  env: { ...process.env, FORENSICS_ENABLED: '1' },
 });
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 try {

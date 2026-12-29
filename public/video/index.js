@@ -75,7 +75,7 @@ export function mountVideo(ui) {
       select('format', '输出格式', [
         ['mp4', 'MP4（H.264 / AAC）'],
         ['webm', 'WebM（VP8 / Vorbis）'],
-        ['mkv', 'MKV（保留原编码）'],
+        ['mkv', 'MKV（整段复制，片段重编码）'],
         ['mp3', 'MP3 音频'],
         ['wav', 'WAV 音频'],
         ['flac', 'FLAC 音频'],
@@ -94,7 +94,7 @@ export function mountVideo(ui) {
       field(
         'keep-audio',
         '同时倒放音轨',
-        Input({ id: 'video-keep-audio', type: 'checkbox', checked: true }),
+        Input({ id: 'video-keep-audio', type: 'checkbox', attrs: { checked: true } }),
       ),
       number('subtitle-track', '文字字幕轨（从 1 开始）', 1, { min: 1, step: 1 }),
     ],
@@ -228,6 +228,9 @@ export function mountVideo(ui) {
     advanced.hidden = mode !== 'native';
     sheetRun.hidden = mode !== 'frames';
     const multiple = MULTI_MODES.includes(mode);
+    // This picker is shared. Animated-image decoding owns exactly one
+    // canvas and cannot silently choose the first of multiple inputs.
+    file.multiple = mode !== 'animation';
     if (fileOrder.hidden === multiple) {
       fileOrder.hidden = !multiple;
       renderOrder();
@@ -244,7 +247,27 @@ export function mountVideo(ui) {
               ? '提取内嵌文字字幕，不识别烧录在画面中的字幕。'
               : '媒体在本机浏览器处理，不上传。输入合计最多 256 MB；完整输出最多 256 MB／1000 个文件。';
     if (mode === 'animation') help.textContent = '';
+    if (mode === 'mute')
+      help.textContent = limited
+        ? '指定片段精确截取画面并重编码为 H.264，不带声音。'
+        : '完整媒体保留第一条视频轨的编码，移除声音。';
+    if (mode === 'native' && !isCustom && controls.format.value === 'mkv')
+      help.textContent = limited
+        ? '指定片段按时间截取视频与音轨，重编码为 H.264 / PCM，不含字幕、附件和章节。如需保留全部原编码与其他轨道，请选择完整媒体。'
+        : '完整媒体保留全部轨道的原编码。';
+    if (mode === 'audio' && limited && controls['audio-format'].value === 'mka')
+      help.textContent = '原音轨模式按编码包边界截取，首尾可能有误差。需要精确片段请选择 WAV。';
     if (EDIT_HELP[mode]) help.textContent = EDIT_HELP[mode];
+    if (
+      (limited && mode === 'audio' && controls['audio-format'].value !== 'mka') ||
+      (limited &&
+        mode === 'native' &&
+        !isCustom &&
+        ['wav', 'mp3', 'flac'].includes(controls.format.value)) ||
+      (mode === 'segments' && controls['segment-kind'].value === 'audio')
+    )
+      help.textContent +=
+        ' 时间从媒体开头算起。片段与音轨仅部分重叠时，首尾空缺补静音。与音轨完全错开的片段无法导出。';
   }
   const changed = () => {
     cancel();

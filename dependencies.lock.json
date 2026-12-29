@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "snapshot": "v2.6-48d81bde4a09",
-  "description": "V2.6 固定第三方源码、引擎、数据、字表和字体。",
+  "snapshot": "v2.7-32011237bd46",
+  "description": "V2.7 固定第三方源码、引擎、数据、字表和字体，更新中英文检索适配文件。",
   "files": [
     {
       "path": "public/fonts/Inter-OFL.txt",
@@ -7881,7 +7881,7 @@
     {
       "path": "public/vendor/expansion/hunt/UPSTREAM.json",
       "size": 2802,
-      "sha256": "f9c01e6355e0306659dc63703d135506350cb105a7d521f58cd80a5c14b37395"
+      "sha256": "1620170776f8ab7543c9583f95bd0e19814360cfcbcffb46d731b37cfa9ef967"
     },
     {
       "path": "public/vendor/expansion/hunt/chinese-idioms.json",
@@ -7895,8 +7895,8 @@
     },
     {
       "path": "public/vendor/expansion/hunt/chinese-search.js",
-      "size": 991270,
-      "sha256": "984ab4cada9f2504c8b81a4e3b56d02d2ff837367b7eb40ba635fefc51fed62f"
+      "size": 991776,
+      "sha256": "3cff9a3ba6f46e8b02dcc553460b8d21c18b0ed9ec77e3874b938ce3f2cd2f07"
     },
     {
       "path": "public/vendor/expansion/hunt/cipher-machine-LICENSE.txt",
@@ -7940,8 +7940,8 @@
     },
     {
       "path": "public/vendor/expansion/hunt/one-word.js",
-      "size": 11108,
-      "sha256": "9b3b1bbf1f802843ea3eef7a2eff628d6f4377c167fc19e34307a65e16b40570"
+      "size": 11192,
+      "sha256": "11a13865c68e285b4fd6391ad09ed13641b8c1fe1249090c35efa0511bfb58ef"
     },
     {
       "path": "public/vendor/expansion/hunt/stroke-endpoints.json",
@@ -264290,8 +264290,8 @@
     }
   ],
   "bundle": {
-    "url": "https://github.com/tenrim/arg-tool/releases/download/dependencies-v2.6-48d81bde4a09/arg-tool-dependencies.zip",
-    "size": 645828080,
-    "sha256": "48d81bde4a096ac1032a2726fa85fb20cbace47a54d454aa6ce9c9ebaca0ba42"
+    "url": "https://github.com/tenrim/arg-tool/releases/download/dependencies-v2.7-32011237bd46/arg-tool-dependencies.zip",
+    "size": 637619589,
+    "sha256": "32011237bd46ec9d871e749b023b364ad9775002391f3644bc51e6ec4424f0ed"
   }
 }

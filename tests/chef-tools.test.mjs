@@ -4,6 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { classifyCatalogue, GROUPS, searchScore } from '../public/chef-tools/catalog.js';
 import { defaults, schemas, recipeArgs } from '../public/chef-tools/schema.js';
 import { checkImageSize } from '../public/chef-tools/limits.js';
+import { runImageOperation } from '../public/chef-tools/worker-image.js';
+import {
+  markStraightAlpha,
+  storedTiffInput,
+  tiffDirectory,
+  tiffToPng,
+  unassociateTiffPixels,
+} from '../public/image-tiff.js';
 import { fileKind } from '../public/chef-tools/result-view.js';
 import { createRegistry, CHEF_OPERATION_PAIRS } from '../public/capabilities/registry.js';
 import { operationFamilies, matchFamilies } from '../public/chef-tools/families.js';
@@ -68,6 +76,98 @@ test('every pinned operation has a destination and preserved upstream arguments'
   ]);
   assert.deepEqual(defaults(catalogue.operations['AES Encrypt'])[0], { option: 'Hex', string: '' });
 });
+test('TIFF 透明标志按目录和字节序定位，只对重新编码的图像生效', async () => {
+  for (const little of [true, false]) {
+    const bytes = new Uint8Array(100);
+    const view = new DataView(bytes.buffer);
+    bytes.fill(little ? 73 : 77, 0, 2);
+    view.setUint16(2, 42, little);
+    view.setUint32(4, 18, little);
+    const tags = [
+      [257, 4, 3],
+      [338, 3, 1],
+      [262, 3, 2],
+      [256, 3, 11],
+      [277, 3, 4],
+    ];
+    view.setUint16(18, tags.length, little);
+    for (const [i, [id, type, value]] of tags.entries()) {
+      const entry = 20 + i * 12;
+      view.setUint16(entry, id, little);
+      view.setUint16(entry + 2, type, little);
+      view.setUint32(entry + 4, 1, little);
+      if (type === 3) view.setUint16(entry + 8, value, little);
+      else view.setUint32(entry + 8, value, little);
+    }
+    const source = bytes.slice();
+    assert.throws(() => tiffDirectory(bytes.subarray(0, 83)), /目录/);
+    await assert.rejects(tiffToPng(bytes.buffer, 32), /超过/);
+    const stored = storedTiffInput(bytes.buffer);
+    assert.notEqual(stored, bytes.buffer);
+    assert.equal(tiffDirectory(new Uint8Array(stored)).tags.get(338).value, 2);
+    assert.deepEqual(bytes, source);
+    const embedded = await runImageOperation(
+      {},
+      'Extract LSB',
+      bytes.buffer,
+      [],
+      () => bytes.buffer,
+    );
+    assert.deepEqual(new Uint8Array(embedded), source);
+    assert.equal(tiffDirectory(bytes).width, 11);
+    assert.equal(tiffDirectory(bytes).height, 3);
+    markStraightAlpha(bytes.buffer);
+    assert.equal(view.getUint16(40, little), 2);
+    assert.equal(storedTiffInput(bytes.buffer), bytes.buffer);
+    assert.equal(bytes.filter((value, i) => value !== source[i]).length, 1);
+    view.setUint16(40, 3, little);
+    assert.throws(() => markStraightAlpha(bytes.buffer), /透明度标记/);
+  }
+});
+
+test('TIFF 预乘颜色按透明度还原，保留全透明和不透明样本', () => {
+  for (const Type of [Uint8Array, Uint8ClampedArray]) {
+    const samples = Type.of(7, 8, 9, 0, 0, 1, 0, 1, 86, 30, 107, 127, 225, 46, 79, 255);
+    assert.deepEqual(
+      [...unassociateTiffPixels(samples)],
+      [7, 8, 9, 0, 0, 255, 0, 1, 172, 60, 214, 127, 225, 46, 79, 255],
+    );
+  }
+});
+
+test('二维码按实际版本、留白和纠错级别限制 PNG 放大，不对矢量分配位图', async () => {
+  const op = 'Generate QR Code';
+  for (const [size, margin] of [
+    [0, 4],
+    [33, 4],
+    [1.5, 4],
+    [1, -1],
+    [1, 65],
+  ])
+    assert.throws(() => checkImageSize(op, ['PNG', size, margin], 1), /模块/);
+  const calls = [];
+  const encode = (text, args) => {
+    calls.push([text, ...args]);
+    const probe = new Uint8Array(24);
+    probe.set([137, 80, 78, 71, 13, 10, 26, 10]);
+    const size = (21 + 2 * args[2]) * args[1];
+    new DataView(probe.buffer).setUint32(16, size);
+    new DataView(probe.buffer).setUint32(20, size);
+    return probe.buffer;
+  };
+  const run = (format, margin) =>
+    runImageOperation({}, op, 'SQ', [format, 32, margin, 'High'], encode);
+  assert.equal(new DataView(await run('PNG', 4)).getUint32(16), 928);
+  assert.deepEqual(calls.splice(0), [
+    ['SQ', 'PNG', 1, 4, 'High'],
+    ['SQ', 'PNG', 32, 4, 'High'],
+  ]);
+  await assert.rejects(run('PNG', 64), /8 百万像素/);
+  assert.deepEqual(calls.splice(0), [['SQ', 'PNG', 1, 64, 'High']]);
+  await run('SVG', 64);
+  assert.deepEqual(calls, [['SQ', 'SVG', 32, 64, 'High']]);
+});
+
 test('image allocations and generated output formats retain actual binary semantics', () => {
   assert.doesNotThrow(() => checkImageSize('Resize Image', [50, 50, 'Percent'], 100, [1000, 1000]));
   assert.throws(() => checkImageSize('Resize Image', [500, 500, 'Percent'], 100, [2000, 2000]));

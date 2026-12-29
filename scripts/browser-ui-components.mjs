@@ -193,7 +193,10 @@ try {
       collection.remove();
       const data = ui.DataList({ items: [['编号', '008']] }),
         file = ui.Input({ type: 'file' }),
-        picker = ui.FilePicker({ tag: 'div', input: file, triggerLabel: '选择文件' });
+        selectedFiles = new DataTransfer();
+      selectedFiles.items.add(new File(['a'], '首份.stl'));
+      file.files = selectedFiles.files;
+      const picker = ui.FilePicker({ tag: 'div', input: file, triggerLabel: '选择文件' });
       right.append(data, picker);
       check(
         parseFloat(getComputedStyle(right).paddingInlineStart) > 0 &&
@@ -207,6 +210,46 @@ try {
           picker.querySelector('button').textContent === '选择文件',
         '自定义文件选择组件只显示中文触发控件，不重复显示原生输入',
       );
+      const shownName = picker.querySelector('[data-ui="file-name"]');
+      check(shownName.textContent === '首份.stl', '文件选择组件初始化读取已有选择');
+      let fileEvents = 0;
+      file.addEventListener('input', () => fileEvents++);
+      file.addEventListener('change', () => fileEvents++);
+      ui.setFilePickerFiles(file, null, { sourceName: '<棋谱>.sgf' });
+      check(
+        !file.files.length &&
+          shownName.textContent === '<棋谱>.sgf' &&
+          !shownName.children.length &&
+          fileEvents === 0,
+        '导入来源按纯文本显示，释放原生选择以便重选同一文件',
+      );
+      ui.setFilePickerFiles(file, null);
+      check(!file.files.length && shownName.textContent === '尚未选择文件', '清空文件同步显示');
+      ui.setFilePickerFiles(file, selectedFiles.files);
+      check(
+        file.files[0].name === shownName.textContent &&
+          shownName.textContent === '首份.stl' &&
+          fileEvents === 0,
+        '恢复文件同步显示，且不触发第二次读取',
+      );
+      file.value = '';
+      file.dispatchEvent(new Event('change'));
+      check(shownName.textContent === '尚未选择文件' && fileEvents === 1, '后续选择仍更新文件名');
+      const early = ui.Input({ type: 'file' });
+      early.onchange = () =>
+        ui.setFilePickerFiles(early, null, { sourceName: early.files[0].name });
+      const wrapped = ui.FilePicker({ input: early, triggerLabel: '打开文件' });
+      right.append(wrapped);
+      const imported = new DataTransfer();
+      imported.items.add(new File(['b'], '已采用.txt'));
+      early.files = imported.files;
+      early.dispatchEvent(new Event('change'));
+      check(
+        wrapped.querySelector('[data-ui="file-name"]').textContent === '已采用.txt' &&
+          !early.files.length,
+        '后装配的选择器保留原控制器同步确认的来源',
+      );
+      wrapped.remove();
       const search = ui.SearchField({
         label: '无页面样式的搜索',
         icon: ui.Icon('search'),

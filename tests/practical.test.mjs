@@ -53,6 +53,12 @@ test('公历日期：闰世纪、月末合并、减法、年界及无效日期',
   assert.throws(() => shiftDate('9999-12-31', { days: 1 }));
   assert.throws(() => shiftDate('0001-01-01', { days: -1 }));
   assert.throws(() => shiftDate('2024-01-01', { months: 1.2 }));
+  assert.equal(shiftDate('2024-03-01', { days: '1.0e0', subtract: true }).date, '2024-02-29');
+  assert.equal(shiftDate('2024-03-01', { days: '-1', subtract: true }).date, '2024-03-02');
+  for (const days of ['', '1.000000000000000001', '-1e-400']) {
+    assert.throws(() => shiftDate('2024-01-01', { days }), /整数/);
+  }
+  assert.throws(() => fromISOWeek(2024, '1.00000000000000001'), /整数/);
 });
 test('日期差：正反向、包含结束日、周末和日历月末口径', () => {
   assert.deepEqual(dateDifference('2024-02-28', '2024-03-01'), {
@@ -227,6 +233,17 @@ test('球面距离与三种方位：赤道、日期变更线、极点与对跖',
   assert.ok(distanceBearing(0, 179, 0, -179).distance < 223);
   assert.equal(distanceBearing(0, 0, 0, 0).bearing, null);
   assert.equal(distanceBearing(0, 0, 0, 180).bearing, null);
+  for (const longitude of [179.99999, 179.999999999, 1e-12]) {
+    const near = distanceBearing(0, 0, 0, longitude);
+    assert.equal(near.bearing, 90);
+    assert.equal(near.finalBearing, 90);
+    assert.equal(near.reverseBearing, 270);
+    assert.ok(Math.abs(near.distance - (6371.0088 * Math.PI * longitude) / 180) < 1e-9);
+    assert.equal(distanceBearing(0, 0, 0, -longitude).bearing, 270);
+  }
+  assert.equal(distanceBearing(23, -140, -23, 40).bearing, null);
+  assert.equal(distanceBearing(23, -140, -22.999999999, 40).bearing, 0);
+  assert.equal(distanceBearing(30, -180, 30, 180).bearing, null);
   assert.equal(distanceBearing(90, 0, 10, 10).bearing, null);
   assert.throws(() => distanceBearing(NaN, 0, 0, 0));
   const back = distanceBearing(51.5, -0.1, 39.9, 116.4),
@@ -259,6 +276,36 @@ test('摩尔质量：完整元素、方括号、Unicode 下标、结晶水和明
     'H2O**H2O',
   ])
     assert.throws(() => formula(s, elements), s);
+});
+test('几何与 BMI 保留输入的十进制精度，临界尺寸由完整内核计算', async () => {
+  const q = await create({ print: () => {}, printErr: () => {} });
+  q.setOption('precision 16');
+  const value = (id, inputs, index = 0) => {
+    const result = q.calculate(geometryExpressions(id, inputs)[index][1]);
+    assert.deepEqual(result.messages, []);
+    return Number(result.output.split('≈').at(-1).replaceAll('−', '-'));
+  };
+  const area = value('triangle', { a: '.1', b: '2e-1', c: '0.29999999999999999' });
+  assert.ok(Math.abs(area / Math.sqrt(3e-20) - 1) < 1e-14);
+  const ring = value('annulus', { r: '1.00000000000000001', i: '1' });
+  assert.ok(Math.abs(ring / (2e-17 * Math.PI) - 1) < 1e-14);
+  const perimeter = (angle) => value('sector', { r: '1', angle }, 2);
+  assert.ok(Math.abs(perimeter('359.9999999999999999') - (2 * Math.PI + 2)) < 1e-14);
+  assert.ok(Math.abs(perimeter('3.60E+2') - 2 * Math.PI) < 1e-14);
+  assert.throws(() => perimeter('360.0000000000000001'), /圆心角/);
+  assert.throws(() => geometryExpressions('polygon', { n: '3.00000000000000001', a: 1 }), /整数/);
+  assert.throws(
+    () => geometryExpressions('parallelogram', { a: 1, b: 1, h: '1.0000000000000001' }),
+    /高/,
+  );
+  assert.throws(() => geometryExpressions('square', { a: '1000000000000.000001' }), /不超过/);
+  assert.throws(() => geometryExpressions('square', { a: '1+2' }));
+  q.setOption('precision 12');
+  q.setOption('print.min_decimals 2');
+  const bmi = (kg) =>
+    q.calculate('round(' + bmiExpression(kg, 2, 'kg', 'm') + ',2) to decimals').output;
+  assert.equal(bmi('80.0199999999999999'), '20.00');
+  assert.equal(bmi('80.02'), '20.01');
 });
 test('19 种几何实际 Qalculate 输出与独立数值公式一致；BMI 支持英制单位', async () => {
   const q = await create({ print: () => {}, printErr: () => {} });
@@ -305,8 +352,14 @@ test('19 种几何实际 Qalculate 输出与独立数值公式一致；BMI 支�
       );
     }
   }
+  assert.equal(
+    geometryExpressions('triangle', { a: 0.1, b: 0.2, c: 0.29999999999999993 }).length,
+    2,
+  );
   for (const [id, p] of [
     ['triangle', { a: 1, b: 2, c: 3 }],
+    ['triangle', { a: 0.1, b: 0.2, c: 0.3 }],
+    ['triangle', { a: 3e-8, b: 2e-8, c: 1e-8 }],
     ['annulus', { r: 2, i: 3 }],
     ['parallelogram', { a: 4, b: 2, h: 3 }],
     ['polygon', { n: 2, a: 3 }],

@@ -180,14 +180,15 @@ const VIEW_HEADINGS = new Map([
 ]);
 function viewValue(value) {
   if (!value || typeof value !== 'object') return '';
-  const content = Array.isArray(value.StringWithMarkup)
-    ? value.StringWithMarkup.map((item) => item.String).filter(present)
-    : Array.isArray(value.Number)
-      ? value.Number
-      : Array.isArray(value.Boolean)
-        ? value.Boolean
-        : [];
-  return content.map(text).join('；') + (present(value.Unit) ? ` ${value.Unit}` : '');
+  const content = [
+    list(value.StringWithMarkup).map((item) => item?.String),
+    list(value.Number),
+    list(value.Boolean),
+  ].find((items) => items.some(present));
+  if (!content) return '';
+  return (
+    content.filter(present).map(text).join('；') + (present(value.Unit) ? ` ${value.Unit}` : '')
+  );
 }
 function pubchemView(record) {
   const view = record.fields.Record || {},
@@ -313,9 +314,10 @@ function pubchemReading(record, result) {
     };
   }
   const compound = Array.isArray(f.PC_Compounds)
-      ? f.PC_Compounds.find((item) => String(item.id?.id?.cid) === record.id) || f.PC_Compounds[0]
-      : f,
-    props = Array.isArray(compound.props) ? compound.props : [],
+    ? f.PC_Compounds.find((item) => String(item?.id?.id?.cid) === record.id)
+    : f;
+  if (!compound) throw Error('PubChem 没有返回与当前 CID 对应的结构，请重试。');
+  const props = Array.isArray(compound.props) ? compound.props : [],
     fields = [
       ['PubChem CID', compound.id?.id?.cid],
       ['总形式电荷', compound.charge],

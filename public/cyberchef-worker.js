@@ -5,6 +5,26 @@ const loadScripts = self.importScripts.bind(self);
 const fetchResource = self.fetch.bind(self);
 let resourceBase;
 let failureReported = false;
+const imageAdapters = new WeakSet();
+function adaptImageOperations(image) {
+  if (!image) return;
+  for (const [name, Operation] of Object.entries(image)) {
+    // Preserve file and metadata operations byte-for-byte. Pixel consumers
+    // share the same adaptation after the original corrections are installed.
+    if (['Extract EXIF', 'Remove EXIF', 'Render Image', 'Generate Image'].includes(name)) continue;
+    const prototype = Operation?.prototype;
+    if (typeof prototype?.run !== 'function' || imageAdapters.has(prototype)) continue;
+    imageAdapters.add(prototype);
+    const original = prototype.run;
+    prototype.run = async function (input, args) {
+      const url = new URL('./chef-tools/worker-image.js', resourceBase);
+      const { runImageOperation } = await import(url.href).catch(() => {
+        throw resourceFailure(url);
+      });
+      return runImageOperation(image, name, input, args, original.bind(this));
+    };
+  }
+}
 function resourceFailure(url) {
   const file = new URL(url).pathname.split('/').pop();
   const error = new Error(`CyberChef 运算组件 ${file} 载入失败，请刷新页面后重试。`);
@@ -40,7 +60,8 @@ self.importScripts = (...urls) => {
     const encodings = new URL('./vendor/cyberchef/modules/Encodings.js', resourceBase).href;
     const pgp = new URL('./vendor/cyberchef/modules/PGP.js', resourceBase).href;
     const crypto = new URL('./vendor/cyberchef/modules/Crypto.js', resourceBase).href;
-    if (!self.ChefWorkerCrypto && (scripts.includes(pgp) || scripts.includes(crypto)))
+    const ciphers = new URL('./vendor/cyberchef/modules/Ciphers.js', resourceBase).href;
+    if (!self.ChefWorkerCrypto && [pgp, crypto, ciphers].some((url) => scripts.includes(url)))
       loadScripts(new URL('./chef-tools/worker-crypto.js', resourceBase).href);
     let load = () => loadScripts(...scripts);
     if (self.CyberChefOperationCorrections && scripts.includes(encodings)) {
@@ -52,7 +73,8 @@ self.importScripts = (...urls) => {
   } catch {
     throw resourceFailure(scripts[0]);
   }
-  self.CyberChefOperationCorrections?.apply(self.OpModules);
+  self.CyberChefOperationCorrections?.apply(self.OpModules, resourceBase);
+  adaptImageOperations(self.OpModules?.Image);
 };
 function initialize({ data: message }) {
   if (message?.action !== 'initialize') return;
@@ -67,7 +89,7 @@ function initialize({ data: message }) {
     )
       throw new Error('CyberChef 组件资源地址无效，请刷新页面后重试。');
     resourceBase = base;
-    self.importScripts('./cyberchef-operation-corrections.js');
+    self.importScripts('./cyberchef-operation-corrections.js', './chef-tools/worker-media.js');
     self.importScripts('./vendor/cyberchef/ChefWorker.js');
   } catch (error) {
     if (!failureReported)
@@ -75,6 +97,13 @@ function initialize({ data: message }) {
   }
 }
 self.addEventListener('message', initialize);
+// The official getDishAs handler is asynchronous. A failed transfer rejects
+// its promise instead of raising worker.onerror on the owning page.
+self.addEventListener('unhandledrejection', (event) => {
+  if (event.reason?.name !== 'DataCloneError') return;
+  event.preventDefault();
+  self.postMessage({ action: 'bakeError', data: { error: '运算结果无法传递，请检查输出格式。' } });
+});
 // GCHQ CyberChef 11b86fec, src/core/ChefWorker.js:16 and Chef.mjs:20-22.
 // Replace only per-session state. OpModules and loaded scripts remain reusable.
 self.addEventListener('message', ({ data }) => {

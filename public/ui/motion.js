@@ -59,7 +59,7 @@ function animate(node, frames, { duration, easing, delay = 0 }) {
 }
 let preference,
   installed = false,
-  quietUntil = 0;
+  inputTimer;
 const enterNames = new Set(['tool-panel', 'tab-panel', 'card', 'result', 'notice']);
 
 function timing(style, token, fallback) {
@@ -80,6 +80,15 @@ export function motionAllowed() {
     document.documentElement.dataset.uiMotion !== 'reduce' &&
     document.visibilityState !== 'hidden'
   );
+}
+
+function motionReady() {
+  return inputTimer === undefined && motionAllowed();
+}
+
+function endContinuousInput() {
+  clearTimeout(inputTimer);
+  inputTimer = undefined;
 }
 
 // Keep the loading surface painted while final component mounts and their
@@ -162,8 +171,7 @@ export function animateDialog(node, open) {
 export function animatePresence(node, { kind = 'enter', delay = 0 } = {}) {
   if (node.dataset.motion === 'popover') return; // the presence surface owns both enter and exit
   if (
-    !motionAllowed() ||
-    performance.now() < quietUntil ||
+    !motionReady() ||
     !node.isConnected ||
     node.closest('[hidden],[inert],[data-motion-pending]') ||
     !node.getClientRects().length ||
@@ -237,12 +245,7 @@ export function animatePresence(node, { kind = 'enter', delay = 0 } = {}) {
 // Animate only the reserved gutter, never transform the workspace root (which
 // contains sticky/fixed tools). The update and focus changes happen immediately.
 export function animateLayoutChange(node, update) {
-  const allowed =
-    motionAllowed() &&
-    performance.now() >= quietUntil &&
-    node.isConnected &&
-    node.getClientRects().length &&
-    node.animate;
+  const allowed = motionReady() && node.isConnected && node.getClientRects().length && node.animate;
   const from = allowed ? getComputedStyle(node).paddingRight : null;
   cancelMotion(node);
   const result = update();
@@ -276,10 +279,7 @@ export function animateCollection(
 ) {
   const first = new Map(),
     allowed =
-      motionAllowed() &&
-      performance.now() >= quietUntil &&
-      !container.closest('[hidden],[inert]') &&
-      container.getClientRects().length;
+      motionReady() && !container.closest('[hidden],[inert]') && container.getClientRects().length;
   if (allowed)
     for (const node of [...container.children].slice(0, 48)) {
       const id = key(node);
@@ -342,7 +342,7 @@ export function installMotion({ registerControl } = {}) {
   if (installed) return;
   installed = true;
   motionAllowed();
-  configureAnimateUI(() => !motionAllowed() || performance.now() < quietUntil, registerControl);
+  configureAnimateUI(() => !motionReady(), registerControl);
   // Use the installed project's own physics/curves for the native top-layer
   // dialog and layout surfaces too. No second hand-tuned timing catalogue.
   for (const [name, token] of Object.entries({
@@ -360,7 +360,7 @@ export function installMotion({ registerControl } = {}) {
   const engage = (event) => {
     const node = event.target.closest?.('[data-ui=button],[data-ui=icon-button],a.rail-tool');
     if (node) {
-      quietUntil = 0;
+      endContinuousInput();
       if (node.matches('[data-ui=button],[data-ui=icon-button]')) attachAnimateButton(node);
       const owner = hoverOwner(node);
       if (owner) attachAnimateHoverGroup(owner);
@@ -385,21 +385,19 @@ export function installMotion({ registerControl } = {}) {
   document.addEventListener(
     'input',
     (event) => {
+      endContinuousInput();
       if (
-        event.detail?.uiSource !== 'navigation' &&
-        !event.target.matches?.('input[type=checkbox],input[type=radio]')
+        event.detail?.uiSource === 'navigation' ||
+        event.target.matches?.('input[type=checkbox],input[type=radio]')
       )
-        quietUntil = performance.now() + 180;
+        return;
+      // A timer task runs after this input and its MutationObserver deliveries,
+      // even if rendering a large filtered list takes longer than the interval.
+      inputTimer = setTimeout(endContinuousInput, 180);
     },
     { capture: true, passive: true },
   );
-  document.addEventListener(
-    'click',
-    () => {
-      quietUntil = 0;
-    },
-    { capture: true, passive: true },
-  );
+  document.addEventListener('click', endContinuousInput, { capture: true, passive: true });
 }
 
 export function motionBatch({ mounts, unmounts, states, content, componentOf }) {
@@ -472,8 +470,7 @@ export function motionBatch({ mounts, unmounts, states, content, componentOf }) 
         previous === value ||
         !icon ||
         !node.hasAttribute('data-favorite') ||
-        !motionAllowed() ||
-        performance.now() < quietUntil
+        !motionReady()
       )
         continue;
       const from = getComputedStyle(icon).transform;
@@ -503,7 +500,7 @@ export function motionBatch({ mounts, unmounts, states, content, componentOf }) 
     if (keys.has('disabled') && node.disabled) delete node.dataset.actionFeedback;
   for (const [node, keys] of states)
     if (keys.has('hidden') && node.hidden) cancelMotion(node, true);
-  if (!motionAllowed() || performance.now() < quietUntil) return;
+  if (!motionReady()) return;
   const candidates = new Map();
   for (const node of mounts) if (enterNames.has(componentOf(node))) candidates.set(node, 'enter');
   for (const [node, keys] of states) {

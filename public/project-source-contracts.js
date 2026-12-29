@@ -16,6 +16,16 @@ const cipher = 'https://github.com/philippica/cipher_machine';
 const chinese = 'https://github.com/philippica/ChinesePuzzleTool';
 const elements = 'https://github.com/Bowserinator/Periodic-Table-JSON';
 const quickjs = 'https://github.com/justjake/quickjs-emscripten';
+const pngRoles = {
+  'https://github.com/photopea/UPNG.js': '共享图片输入读取 PNG 时逐行还原滤波后的原始像素。',
+  'https://github.com/nodeca/pako': '对 PNG 的压缩图像数据进行有界解压校验和解码。',
+};
+const pngSources = Object.keys(pngRoles);
+const tiffRole = {
+  'https://github.com/gchq/CyberChef': '读取经典 TIFF 时，在本机将首图解码为 PNG 像素。',
+};
+const sharedImageRoles = { ...pngRoles, ...tiffRole };
+const sharedImageSources = Object.keys(sharedImageRoles);
 const entry = (id, panel, urls, roles = {}) => [
   'native:' + id,
   Object.freeze({ panel, urls: Object.freeze(urls), roles: Object.freeze(roles) }),
@@ -61,6 +71,7 @@ export const TASK_PROJECT_SOURCES = Object.freeze(
     ...Object.entries(CODEC_SOURCES).map(([id, urls]) => entry(id, id, urls)),
     ...FORENSICS_TASKS.map((t) =>
       entry(t.id, t.id, forensicSources(t), {
+        ...(t.engine === 'image-survey' ? tiffRole : {}),
         [APERI_SOURCE]: '固定版本的单项分析器与结果适配，不调用官网自动扫描。',
         [t.url]: t.description,
         'https://github.com/101arrowz/fflate': '将完整结果文件在浏览器内打包下载。',
@@ -190,9 +201,10 @@ export const TASK_PROJECT_SOURCES = Object.freeze(
         '固定本地 FFmpeg 核心的原生命令、格式、编解码器、滤镜及完整帮助；只处理显式选择的本机文件。',
     }),
     entry('radix', 'basics', []),
-    entry('image-steg', 'image', ['https://github.com/Ge0rg3/StegOnline'], {
+    entry('image-steg', 'image', ['https://github.com/Ge0rg3/StegOnline', ...sharedImageSources], {
+      ...sharedImageRoles,
       'https://github.com/Ge0rg3/StegOnline':
-        '浏览器内多位隐写提取、原生数据与图像嵌入、完整调色板及 RGBA 导出；PNG 原始像素由随包 PngToy 读取。',
+        '浏览器内多位隐写提取、原生数据与图像嵌入、完整调色板及 RGBA 导出。',
     }),
     ...REFERENCE_TOOLS.map((tool) => {
       const sources = referenceToolSources(tool);
@@ -263,14 +275,13 @@ export const TASK_PROJECT_SOURCES = Object.freeze(
       [
         'https://github.com/Sec-ant/zxing-wasm',
         'https://github.com/zxing-cpp/zxing-cpp',
-        'https://github.com/Ge0rg3/StegOnline',
+        ...sharedImageSources,
       ],
       {
         'https://github.com/Sec-ant/zxing-wasm':
           '本地 WASM 多制式条码读取接口；输入为原始图片或明确选择的当前视图像素。',
         'https://github.com/zxing-cpp/zxing-cpp': '实际二维码与条形码定位、纠错和内容解码核心。',
-        'https://github.com/Ge0rg3/StegOnline':
-          '共享图片输入读取 PNG 时使用随包 PngToy 原始像素解码（MIT）；此操作不调用隐写提取。',
+        ...sharedImageRoles,
       },
     ),
     entry(
@@ -279,14 +290,13 @@ export const TASK_PROJECT_SOURCES = Object.freeze(
       [
         'https://github.com/Merricx/qrazybox',
         'https://github.com/cozmo/jsQR',
-        'https://github.com/Ge0rg3/StegOnline',
+        ...sharedImageSources,
       ],
       {
         'https://github.com/Merricx/qrazybox':
           '二维码结构、格式、RS 错误／擦除恢复、码字编辑、解除掩码与填充恢复。',
         'https://github.com/cozmo/jsQR': '本地 Worker 中的二维码定位、纠错与修复矩阵解码。',
-        'https://github.com/Ge0rg3/StegOnline':
-          '共享图片输入读取 PNG 时使用随包 PngToy 原始像素解码（MIT）；此操作不调用隐写提取。',
+        ...sharedImageRoles,
       },
     ),
     ...Object.entries(codeProjects).map(([language, [url, role]]) =>
@@ -363,14 +373,10 @@ export const TASK_PROJECT_SOURCES = Object.freeze(
 export const OPERATION_PROJECT_SOURCES = Object.freeze({
   'Parse QR Code': Object.freeze({
     panel: 'image',
-    urls: Object.freeze([
-      'https://github.com/gchq/CyberChef',
-      'https://github.com/Ge0rg3/StegOnline',
-    ]),
+    urls: Object.freeze(['https://github.com/gchq/CyberChef', ...pngSources]),
     roles: Object.freeze({
       'https://github.com/gchq/CyberChef': '当前二维码识别操作的官方本地处理引擎。',
-      'https://github.com/Ge0rg3/StegOnline':
-        '沿用上方 PNG 原图的像素预览或当前视图时使用随包 PngToy 解码（MIT）；二维码识别仍由 CyberChef 执行，不调用隐写提取。',
+      ...pngRoles,
     }),
   }),
 });

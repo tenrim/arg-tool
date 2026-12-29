@@ -398,7 +398,15 @@ export function pdfCompare(getFiles) {
           ' 页',
       ),
       sheet,
-      action('下载当前视图 PNG', async () => download(await png(sheet), 'PDF页面比较.png')),
+      action('下载当前视图 PNG', async () => {
+        try {
+          const blob = await png(sheet);
+          ctx.check();
+          download(blob, 'PDF页面比较.png');
+        } catch (err) {
+          if (!ctx.signal.aborted) ctx.out.append(node('p', '视图导出失败：' + err.message));
+        }
+      }),
     );
   });
   s.sources([['PDF.js', 'https://mozilla.github.io/pdf.js/']]);

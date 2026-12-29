@@ -49,6 +49,24 @@ export function mountText(host, meta) {
     maxRows: 14,
     attrs: { maxlength: 16000064, 'aria-label': '输入文字' },
   });
+  // The textarea exposes LF for both CRLF and CR. Keep the loaded text until
+  // the user edits it, including when restoring an independent direction draft.
+  let original, adoptedBeast;
+  function readText() {
+    return original?.display === text.value ? original.value : text.value;
+  }
+  function writeText(value) {
+    setTextareaValue(text, value);
+    original = value.includes('\r') ? { value, display: text.value } : null;
+    adoptedBeast = null;
+  }
+  text.addEventListener('input', () => {
+    original = null;
+    adoptedBeast = null;
+  });
+  alphabet.addEventListener('input', () => {
+    adoptedBeast = null;
+  });
   const secretField = Field({ label: '需要隐藏的内容', control: secret });
   const stegFields = Box({ children: [encrypted.field, integrity.field] });
   const wmFields = Box({
@@ -82,20 +100,19 @@ export function mountText(host, meta) {
     text: '读取文件到输入框',
     on: {
       click: () =>
-        ui.execute(
-          async () => {
-            if (!upload.file || upload.file.size > 64_000_000)
-              throw Error('请选择最多 64 MB 的 UTF-8 文件。');
-            const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
-              await upload.file.arrayBuffer(),
-            );
-            if (content.length > 16000064) throw Error('文件文字超过 1600 万字符。');
-            return content;
-          },
-          (value) => {
-            setTextareaValue(text, value);
-          },
-        ),
+        ui.execute(async () => {
+          if (!upload.file || upload.file.size > 64_000_000)
+            throw Error('请选择最多 64 MB 的 UTF-8 文件。');
+          const bytes = await upload.file.arrayBuffer();
+          let content;
+          try {
+            content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+          } catch {
+            throw Error('文件不是有效的 UTF-8 文本，请检查文件编码。');
+          }
+          if (content.length > 16000064) throw Error('文件文字超过 1600 万字符。');
+          return content;
+        }, writeText),
     },
   });
   ui.input.append(textField);
@@ -152,17 +169,28 @@ export function mountText(host, meta) {
     position.control,
     index.control,
   ];
-  const snapshot = () => controls.map((c) => (c.type === 'checkbox' ? c.checked : c.value));
+  const snapshot = () =>
+    controls.map((c) => (c === text ? readText() : c.type === 'checkbox' ? c.checked : c.value));
   const initial = snapshot();
   function switchDraft() {
+    const nextKey = engine.control.value + '/' + direction.control.value;
+    if (nextKey === draftKey) return;
+    const adopted = adoptedBeast;
     drafts.set(draftKey, snapshot());
-    draftKey = engine.control.value + '/' + direction.control.value;
+    draftKey = nextKey;
     const values = drafts.get(draftKey) || initial;
     controls.forEach((c, i) => {
-      if (c.type === 'checkbox') c.checked = values[i];
+      if (c === text) writeText(values[i]);
+      else if (c.type === 'checkbox') c.checked = values[i];
       else if (c.tagName === 'TEXTAREA') setTextareaValue(c, values[i]);
       else c.value = values[i];
     });
+    // Explicit reuse can seed an empty opposite direction once. Never replace
+    // an existing draft, even if the whole text consists of whitespace.
+    if (adopted && !readText()) {
+      writeText(adopted.value);
+      alphabet.value = adopted.alphabet;
+    }
     sync();
   }
   engine.control.addEventListener('change', switchDraft);
@@ -190,7 +218,7 @@ export function mountText(host, meta) {
           zero: cp(zero.value),
           one: cp(one.value),
         };
-        return ui.job.run({ kind: 'text', task: meta.id, text: text.value, options }, progress);
+        return ui.job.run({ kind: 'text', task: meta.id, text: readText(), options }, progress);
       },
       (value) => {
         const result = Textarea({
@@ -211,7 +239,9 @@ export function mountText(host, meta) {
                 text: '作为输入',
                 on: {
                   click: () => {
-                    setTextareaValue(text, value);
+                    writeText(value);
+                    if (meta.id === 'beast-codec')
+                      adoptedBeast = { value, alphabet: alphabet.value };
                     ui.invalidate();
                   },
                 },
@@ -220,10 +250,12 @@ export function mountText(host, meta) {
                 text: '复制',
                 on: {
                   click: async () => {
+                    const current = ui.action();
                     try {
                       await navigator.clipboard.writeText(value);
                     } catch {
-                      updateStatus(ui.status, '复制失败，请选中结果手动复制。', 'error');
+                      if (current())
+                        updateStatus(ui.status, '复制失败，请选中结果手动复制。', 'error');
                     }
                   },
                 },

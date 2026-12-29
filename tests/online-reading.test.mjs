@@ -146,7 +146,77 @@ test('oversized actual-shape dictionary input obeys a total text and section bud
     view = onlineReading('zdic', freeze(row), value.result);
   assert.equal(view.truncated, true);
   assert.equal(view.sections.length, READING_LIMITS.sections);
+  for (const section of view.sections.slice(1)) {
+    assert.ok(section.title.startsWith('词义 '));
+    assert.match(section.paragraphs[0], /^原文字义。.*…$/u);
+  }
   assert.equal(JSON.stringify(row), original);
+  bounds(view);
+});
+
+test('all reading excerpts preserve whole characters at each UTF-16 boundary', () => {
+  for (const glyph of ['𠮷', 'e\u0301', '👩‍🔬']) {
+    const edge = (limit) => '甲'.repeat(limit - 2) + glyph + '末尾',
+      zdic = {
+        title: edge(400),
+        fields: { description: edge(900), sections: [{ title: '基本解释', text: edge(6000) }] },
+      },
+      dictionary = onlineReading('zdic', freeze(zdic), {}),
+      wiki = onlineReading(
+        'pokewiki',
+        {
+          title: '示例',
+          fields: {
+            revisions: [
+              {
+                slots: {
+                  main: {
+                    content: edge(1800) + '\n== 介绍 ==\n' + edge(1800),
+                  },
+                },
+              },
+            ],
+          },
+        },
+        {},
+      ),
+      formula = '甲'.repeat(2399) + glyph + '末尾',
+      oeis = onlineReading('oeis', { number: 1, formula: [formula] }, {});
+    assert.equal(dictionary.title, '甲'.repeat(398) + '…');
+    assert.equal(dictionary.summary, '甲'.repeat(898) + '…');
+    assert.equal(dictionary.sections[0].paragraphs[0], '甲'.repeat(5998) + '…');
+    assert.deepEqual(
+      wiki.sections.map((section) => section.paragraphs[0]),
+      Array(2).fill('甲'.repeat(1798) + '…'),
+    );
+    assert.match(oeis.sections[0].paragraphs[0], /^甲+…（节选/u);
+    for (const reading of [dictionary, wiki, oeis]) {
+      assert.ok(texts(reading).every((value) => value.isWellFormed()));
+      bounds(reading);
+    }
+    assert.equal(zdic.fields.sections[0].text, edge(6000));
+  }
+});
+
+test('reading cap keeps short fields and later table cells visible for a long rhyme list', () => {
+  const Chars = Array.from({ length: READING_LIMITS.rows }, (_, index) => ({
+    Char: '𠮷',
+    Comment: '释义'.repeat(1000),
+    Sames: '同韵' + index,
+  }));
+  const view = onlineReading(
+    'cnkgraph',
+    { title: '字表', fields: { Chars } },
+    { parameters: { mode: 'rhyme' } },
+  );
+  const { rows } = view.sections.find((section) => section.table).table;
+  assert.equal(view.truncated, true);
+  assert.equal(rows.length, Chars.length);
+  for (const [index, [char, comment, same]] of rows.entries()) {
+    assert.equal(char, Chars[index].Char);
+    assert.match(comment, /^释义.*…$/u);
+    assert.equal(same, Chars[index].Sames);
+  }
   bounds(view);
 });
 

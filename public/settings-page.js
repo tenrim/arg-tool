@@ -25,6 +25,7 @@ import {
   scanlinePreference,
   getPreferences,
   setPreferences,
+  setThemeStyle,
   resetPreferences,
   favoriteEntries,
   setFavorites,
@@ -32,6 +33,7 @@ import {
   preferenceTarget,
   startupTargets,
   clearRecent,
+  parsePreferencesBackup,
   importPreferences,
 } from './preferences.js';
 import { clearToolPreferences } from './tool-preferences.js';
@@ -53,11 +55,13 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
       saved ? text : '设置已应用；浏览器储存不可用，仅本次有效',
       saved ? 'success' : 'info',
     );
-  const change = (key, value) => {
-    revision++;
-    importFile.value = '';
-    report(setPreferences({ [key]: value }));
+  // A file can still be reading when the user edits a setting or a favorite.
+  // Both belong to this backup, so either edit supersedes the pending import.
+  const edit = (apply, text) => {
+    cancelImport();
+    report(apply(), text);
   };
+  const change = (key, value) => edit(() => setPreferences({ [key]: value }));
   function row(key, label, description, options) {
     const value = getPreferences()[key];
     let control;
@@ -154,12 +158,9 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
     });
   }
   const styleControls = new Map();
+  let displayedTheme;
   function customize(patch) {
-    const { theme, themeStyles } = getPreferences();
-    change('themeStyles', {
-      ...themeStyles,
-      [theme]: patch ? { ...themeStyles[theme], ...patch } : {},
-    });
+    edit(() => setThemeStyle(displayedTheme, patch));
   }
   const styleHeading = Box({ tag: 'h3' });
   const resetStyle = Button({
@@ -273,11 +274,12 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
           Box({ tag: 'summary', text: '查看快捷键' }),
           DataList({
             items: [
-              ['Ctrl / ⌘ + K', '聚焦工具搜索'],
+              ['Ctrl / ⌘ + K', '在笔记正文中插入链接，在其他工具中聚焦工具搜索'],
               ['↑ / ↓、Enter', '在搜索结果中选择并打开工具'],
               ['Escape', '关闭搜索浮层或当前弹窗'],
               ['Ctrl / ⌘ + Enter', '执行当前工具，受上方开关控制'],
               ['Tab / Shift + Tab', '向前／向后移动焦点'],
+              ['代码框中的 Tab', '插入制表符。先按 Esc 再按 Tab 移出代码框'],
             ],
           }),
         ],
@@ -304,19 +306,77 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
     type: 'file',
     attrs: { accept: '.json,application/json', 'aria-label': '导入设置文件（最多 64 KB）' },
   });
+  let pendingBackup;
+  function cancelImport() {
+    revision++;
+    pendingBackup = null;
+    partialImport.hidden = true;
+  }
+  const importWarning = Status({});
+  const partialImport = Box({
+    children: [
+      importWarning,
+      Toolbar({
+        children: [
+          Button({
+            text: '跳过未解锁工具，导入其他设置与收藏',
+            on: {
+              click: () => {
+                if (!pendingBackup) return;
+                const text = pendingBackup;
+                cancelImport();
+                try {
+                  report(
+                    importPreferences(text, { skipLocked: true }),
+                    '已跳过未解锁工具，其他设置与收藏已导入',
+                  );
+                } catch (error) {
+                  updateStatus(status, error.message, 'error');
+                }
+              },
+            },
+          }),
+          Button({
+            text: '取消导入',
+            on: {
+              click: () => {
+                cancelImport();
+                updateStatus(status, '已取消导入，原有设置与收藏未变。');
+              },
+            },
+          }),
+        ],
+      }),
+    ],
+  });
+  partialImport.hidden = true;
   importFile.addEventListener('change', async () => {
+    cancelImport();
     const file = importFile.files?.[0],
-      gen = ++revision;
+      gen = revision;
     if (!file) return;
+    importFile.value = '';
     try {
       if (file.size > 65536) throw Error('设置文件超过 64 KB。');
       const text = await file.text();
       if (gen !== revision) return;
+      const { locked } = parsePreferencesBackup(text);
+      if (locked) {
+        pendingBackup = text;
+        const notice = [
+          '备份包含本机尚未解锁的工具。',
+          locked.startPage ? '跳过后，启动页将设为首页。' : '',
+          locked.favorites ? '将跳过 ' + locked.favorites + ' 个收藏。' : '',
+          '也可以解锁后重新导入原备份。',
+        ].join('');
+        updateStatus(importWarning, notice);
+        partialImport.hidden = false;
+        updateStatus(status, '尚未导入，请确认是否跳过未解锁的工具。');
+        return;
+      }
       report(importPreferences(text), '设置与收藏已导入');
     } catch (error) {
       if (gen === revision) updateStatus(status, error.message, 'error');
-    } finally {
-      if (gen === revision) importFile.value = '';
     }
   });
   async function openNotebook(kind) {
@@ -367,6 +427,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
           }),
         ],
       }),
+      partialImport,
       Disclosure({
         children: [
           Box({ tag: 'summary', text: '重置与清理' }),
@@ -379,13 +440,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
               Button({
                 text: '恢复默认设置',
                 variant: 'danger',
-                on: {
-                  click: () => {
-                    revision++;
-                    importFile.value = '';
-                    report(resetPreferences(), '已恢复默认设置');
-                  },
-                },
+                on: { click: () => edit(resetPreferences, '已恢复默认设置') },
               }),
               Button({
                 text: '清除已记住的工具参数',
@@ -395,15 +450,21 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
                 text: '清空最近使用',
                 on: {
                   click: () => {
-                    clearRecent();
-                    updateStatus(status, '最近使用已清空', 'success');
+                    const saved = clearRecent();
+                    updateStatus(
+                      status,
+                      saved
+                        ? '最近使用已清空'
+                        : '本页记录已清空。浏览器储存受限，其他页面或下次启动时可能仍有记录。',
+                      saved ? 'success' : 'error',
+                    );
                   },
                 },
               }),
               Button({
                 text: '清空收藏',
                 variant: 'danger',
-                on: { click: () => report(setFavorites([]), '收藏已清空') },
+                on: { click: () => edit(() => setFavorites([]), '收藏已清空') },
               }),
             ],
           }),
@@ -460,13 +521,13 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
                   text: '上移',
                   disabled: p.favoriteSort !== 'manual' || index === 0,
                   attrs: { 'aria-label': '上移 ' + entry.title },
-                  on: { click: () => report(moveFavorite(entry.route, -1), '收藏顺序已保存') },
+                  on: { click: () => edit(() => moveFavorite(entry.route, -1), '收藏顺序已保存') },
                 }),
                 Button({
                   text: '下移',
                   disabled: p.favoriteSort !== 'manual' || index === entries.length - 1,
                   attrs: { 'aria-label': '下移 ' + entry.title },
-                  on: { click: () => report(moveFavorite(entry.route, 1), '收藏顺序已保存') },
+                  on: { click: () => edit(() => moveFavorite(entry.route, 1), '收藏顺序已保存') },
                 }),
               ],
             }),
@@ -497,6 +558,7 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
     for (const button of appearanceButtons.get('theme')) {
       applyThemeStyle(button.querySelector('.theme-preview'), { ...p, theme: button.value });
     }
+    displayedTheme = p.theme;
     styleHeading.textContent = THEMES[p.theme] + ' · 样式';
     resetStyle.disabled = !p.themeStyles[p.theme];
     const styles = themeStyle(p);
@@ -519,7 +581,10 @@ export function mountSettings({ navigate, notebook, downloadSettings }) {
   document.addEventListener('arg:collectionschange', drawFavorites);
   document.addEventListener('arg:panelchange', ({ detail }) => {
     if (detail.name === 'settings') void refreshStorage();
-    else storageRevision++;
+    else {
+      cancelImport();
+      storageRevision++;
+    }
   });
   controls
     .get('masterVolume')

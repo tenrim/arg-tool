@@ -1,8 +1,10 @@
 import { mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createDevServer, closeDevServer } from './server.mjs';
-import { THEMES } from '../public/preferences.js';
+import { STYLE_OPTIONS, THEMES } from '../public/preferences.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const server = createDevServer({
   env: {},
@@ -32,6 +34,18 @@ async function checkThemes(page) {
   const root = page.locator('html');
   assert.equal(await root.getAttribute('data-ui-theme'), 'chronicle');
   assert.equal(await root.getAttribute('data-ui-mode'), 'dark');
+  // The storage summary and the interactive select controls mount separately.
+  // Require every real trigger before measuring its font and contrast.
+  await page.waitForFunction(
+    (count) => {
+      const triggers = document.querySelectorAll('.settings-style-fields .ui-select-trigger');
+      return (
+        triggers.length === count && Array.from(triggers).every((n) => n.getClientRects().length)
+      );
+    },
+    Object.keys(STYLE_OPTIONS).length,
+    { timeout: 5000 },
+  );
   const palettes = new Set();
   for (const value of ['dark', 'light']) {
     await mode(value);
@@ -325,7 +339,7 @@ try {
       'safe native parameter restores after reload',
     );
     assert.equal(await input.inputValue(), '', 'tool input is never restored from preferences');
-    // This native form owns its direction as a parameter (no registered dir link).
+    // A bare legacy route restores the saved codec and its direction together.
     await page.goto(base + '/#byte-codecs?task=native%3Abyte-codecs');
     await ready(page);
     assert.equal(await page.locator('#byte-codecs-direction').inputValue(), 'decode');
@@ -580,6 +594,12 @@ try {
     assert.equal(await page.locator('#roman-output').inputValue(), '');
     assert.equal(await page.locator('#roman-run').isDisabled(), false);
     for (const [route, panel, inputId, runId] of [
+      [
+        'encoding/base?task=topic%3Abase-family&op=To+Base64',
+        'encoding',
+        '#panel-encoding .ct-input',
+        '#panel-encoding .ct-run',
+      ],
       ['code', 'code', '#code-source', '#code-run'],
       ['cyberchef', 'cyberchef', '#chef-input', '#chef-run'],
       ['qalculate', 'qalculate', '#qalculate-expression', '#qalculate-run'],
@@ -621,6 +641,13 @@ try {
       });
       await input.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, isComposing: true });
       assert.equal(await page.evaluate(() => window.settingsShortcutClicks), 0, route + ' IME');
+      await input.dispatchEvent('keydown', { key: 'Enter', ctrlKey: true, repeat: true });
+      await input.press('Control+Shift+Enter');
+      assert.equal(
+        await page.evaluate(() => window.settingsShortcutClicks),
+        0,
+        route + ' repeat or Shift',
+      );
       await input.press('Control+Enter');
       assert.equal(
         await page.evaluate(() => window.settingsShortcutClicks),
@@ -678,11 +705,12 @@ try {
     );
     await second.close();
     await go(page, 'settings', 'settings');
-    await mkdir('outputs', { recursive: true });
-    await page.screenshot({ path: 'outputs/settings-desktop.png', fullPage: true });
+    const evidence = join(tmpdir(), 'mist-settings');
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: join(evidence, 'settings-desktop.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-    await page.screenshot({ path: 'outputs/settings-mobile.png', fullPage: true });
+    await page.screenshot({ path: join(evidence, 'settings-mobile.png'), fullPage: true });
     checks.push('cross-tab history disable and settings visual checks');
     await context.close();
     assert.deepEqual(errors, []);

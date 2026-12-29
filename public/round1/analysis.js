@@ -13,11 +13,12 @@ import {
   ConversionWorkbench,
   Textarea,
   element,
+  copyText,
   setTextareaValue,
   updateStatus,
   onDisconnect,
 } from '../ui/index.js';
-import { $, copy, download, sendTo } from './common.js';
+import { $, download, sendTo } from './common.js';
 import { createClueAnalysis } from '../clue-analysis/index.js';
 import { adapterNames, textCandidates, reportMessage } from '../clue-analysis/presentation.js';
 import { operationName } from '../cyberchef-i18n.js';
@@ -57,6 +58,7 @@ const pathName = (candidate) => candidate.path.map(names).join(' → ');
 export function initAnalysis(openClueCodec) {
   const view = ConversionWorkbench({
     id: 'analysis',
+    inputLimit: { bytes: 65536 },
     inputLabel: '待分析文本',
     resultLabel: '候选内容',
   });
@@ -191,7 +193,7 @@ export function initAnalysis(openClueCodec) {
     exportReport.disabled = true;
     stats.clear();
     busy(false);
-    updateStatus(view.status, '');
+    if (view.validateInput()) updateStatus(view.status, '');
   }
   function publish(text, title) {
     selected = { text, title };
@@ -531,12 +533,14 @@ export function initAnalysis(openClueCodec) {
   });
   view.copy.addEventListener('click', async () => {
     if (!selected) return;
-    const revision = generation;
+    const revision = generation,
+      candidate = selected;
+    const current = () => revision === generation && candidate === selected && recording.visible();
     try {
-      await (selected.text === '' ? navigator.clipboard.writeText('') : copy(selected.text));
-      if (revision === generation) updateStatus(view.status, '已复制完整候选。');
+      if ((await copyText(candidate.text, current)) && current())
+        updateStatus(view.status, '已复制完整候选。');
     } catch (error) {
-      if (revision === generation) updateStatus(view.status, error.message, 'error');
+      if (current()) updateStatus(view.status, error.message, 'error');
     }
   });
   view.save.addEventListener('click', () => {

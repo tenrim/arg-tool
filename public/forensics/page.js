@@ -170,6 +170,8 @@ function mount(host, task, openStep) {
   }
   const preview = ImageInputPreview();
   function selectOriginal(value) {
+    if (file && file !== value && resetAttachment())
+      updateStatus(status, '主文件已变更，旧附加文件已清除。如需继续使用，请重新选择。');
     file = value;
     updateStatus(filename, file ? `${file.name}（${file.size} 字节）` : '尚未选择文件');
     if (survey) syncSurvey();
@@ -233,16 +235,16 @@ function mount(host, task, openStep) {
   }
   const attachment = Input({ type: 'file', on: { change: invalidate } });
   const extraPreview = ImageInputPreview();
+  function resetAttachment() {
+    if (!attachment.value && !attachment.files?.length) return false;
+    attachment.value = '';
+    attachment.dispatchEvent(new Event('change'));
+    return true;
+  }
   const clearAttachment = Button({
     text: '清除附加文件',
     disabled: true,
-    on: {
-      click: () => {
-        if (!attachment.value && !attachment.files?.length) return;
-        attachment.value = '';
-        attachment.dispatchEvent(new Event('change'));
-      },
-    },
+    on: { click: resetAttachment },
   });
   attachment.addEventListener('change', () => {
     const extraFile = attachment.files?.[0] || null;
@@ -620,8 +622,7 @@ function mount(host, task, openStep) {
   return (original, settings) => {
     invalidate();
     input.value = '';
-    attachment.value = '';
-    attachment.dispatchEvent(new Event('change'));
+    resetAttachment();
     password.value = '';
     selectOriginal(original);
     for (const [key, value] of Object.entries(settings)) options.get(key).value = String(value);

@@ -2,7 +2,7 @@
 
 ## 笔记本与工具的边界
 
-2026-10-28：笔记本入口从导航菜单移至右下角常驻按钮，与输入键盘入口共用一个浮动操作栈，手机也无需先打开导航。桌面从该按钮打开笔记本时，使用右侧非模态、可调宽度的笔记侧栏，不改变当前工具路由或发送工具离页事件。`app.js` 编排打开方式，`ui/dock.js` 只负责原节点搬移、宽度、指针／键盘、焦点和窄屏回退；`notebook/page.js` 保持唯一编辑器、存储与保存队列。工具切换时侧栏可继续记录；关闭不销毁编辑器，完整页面和侧栏之间移动同一节点。笔记列表在侧栏内折叠，完整页面恢复原双栏布局。明确的 `#notebook` 深链接、窄屏以及脑图／白板编辑仍进入完整笔记本页面；不建立第二套数据库或复制编辑器。来源显示由 `project-sources.js` 的笔记视图接口恢复，不干扰当前工具来源。专项 `browser-notebook-dock` 覆盖工具结果与节点保留、保存、拖动和键盘调整、图稿切换、手机及两种动效偏好。
+2026-10-28：笔记本入口从导航菜单移至右下角常驻按钮，与输入键盘入口共用一个浮动操作栈，手机也无需先打开导航。桌面从该按钮打开笔记本时，使用右侧非模态、可调宽度的笔记侧栏，不改变当前工具路由或发送工具离页事件。`app.js` 编排打开方式，`ui/dock.js` 只负责原节点搬移、宽度、指针／键盘、焦点和窄屏回退；`notebook/page.js` 复用原编辑器和 `notebook/session.js` 的笔记会话。工具切换时侧栏可继续记录；关闭不销毁编辑器，完整页面和侧栏之间移动同一节点。笔记列表在侧栏内折叠，完整页面恢复原双栏布局。窄屏通过原生抽屉打开笔记，明确的 `#notebook` 深链接以及脑图／白板编辑进入完整笔记本页面；不建立第二套数据库或复制编辑器。来源显示由 `project-sources.js` 的笔记视图接口恢复，不干扰当前工具来源。专项 `browser-notebook-dock` 覆盖工具结果与节点保留、保存、拖动和键盘调整、图稿切换、手机及两种动效偏好。
 
 笔记、思维导图和线索白板属于网站级笔记本，不是五类工具中的独立能力。`navigation.js` 的 notebookViews 定义三个笔记本视图；同一个页面提供标题、笔记列表、当前笔记图稿及帮助。`#notebook/mindmap`、`#notebook/whiteboard` 由 app.js 解析为笔记本内部视图，不走任务能力渲染器，不进入工具计数或工具科普。全局搜索可发现笔记本入口；原有附件、来源及备份数据不变。图稿本身的生命周期和引擎仍由 graphics 所有，存储与笔记选中状态由 notebook 所有。
 
@@ -36,7 +36,7 @@
 
 | 稳定分类 ID | 用户名称             | 能力组                                                                                                                                     |
 | ----------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `codec`     | 编解码与加解密       | 密文识别与分析、字符与数字、通用与传输编码、古典密码与密码机、符号与通信编码、现代加密、签名／口令／密钥、文字／语言／提取、数据格式与排版 |
+| `codec`     | 编解码与加解密       | 密文识别与分析、字符与数字、通用与传输编码、古典密码与密码机、游戏文字与谜题、特色编码与自定义字表、符号与通信编码、现代加密、签名／口令／密钥、文字／语言／提取、数据格式与排版 |
 | `reference` | 资料查询             | 国家、历法与交通；字符、信号与颜色；IT 与数列资料；元素、物质与生命；天文与地质；字词、典籍与文化百科                                      |
 | `media`     | 图片音视频与文件处理 | 图片隐写与取证；图像编辑、识别与处理；文件取证、嵌入与元数据；声音与音乐；压缩、校验与哈希；视频、动画与三维模型                           |
 | `other`     | 其他工具             | CyberChef 完整处理链、代码与计算模型、纸笔逻辑、坐标与时间换算、网址与网络查询、数学与科学计算、单位换算、交互模拟、棋谱复盘               |
@@ -60,7 +60,9 @@
 
 ## 统一登记与兼容入口
 
-`public/capabilities/registry.js` 将现有原生工具和 CyberChef 操作映射为可发现的能力记录。记录包含稳定 ID、所属组、中文名称、搜索别名、原始来源工具 ID／操作 ID、执行边界及相关能力。代表入口、计数、目录与搜索由这份记录派生；新工具先登记再组合页面。
+应用、脚本和测试通过 `public/capabilities/registry.js` 读取统一登记。每条能力保留稳定 ID、所属组、中文名称、搜索别名、原始来源工具及操作 ID、执行边界和相关能力。代表入口、计数、目录与搜索从同一批记录派生。新增工具按[工具接入模板](TOOL_TEMPLATE.md)选择声明位置。
+
+一般原生工具只在所属领域声明一次。已有专项目录的工具沿用原 `catalog.js`。两者由 `native-catalog.js` 汇集，`navigation.js` 和注册表模型共读 `NATIVE_TASKS`，导航不反向加载注册表。独立页面默认用工具 ID 作路由。共用面板要声明实际 `open.route` 和所需控件。`appendNativePages` 只为路由等于 ID 或显式声明 `ownsPage` 的任务补页面，其他任务指向未登记的路径时会报错。
 
 非空搜索统一通过 `registry.js` 的 `searchEntries` 委托 `capabilities/search.js`：标题精确匹配优先，其次是标题前缀及核心算法名、精确别名、标题子串、操作名子串、别名子串；同档优先本组代表工具。场景描述只推荐当前可见的对应工具，无直接匹配时再用固定本地 Fuse.js 7.5.0 查找近似拼写候选，各界面只负责展示上限和分类过滤。索引仅包含公开名称、别名及操作元数据，不索引或发送线索、文件、结果、笔记及偏好。不能只测试完整匹配集合存在，必须验证精确命中在真实展示范围中可发现。空查询继续采用库存顺序，不变更登记对象。模糊回退参考 IT-Tools 固定提交 `d505845f918e946ec300af7b36efc107e2f66e9e` 的 `src/composable/fuzzySearch.ts` 第 16–26 行；本站的精确排序和解谜场景词由本地目录决定。
 
@@ -69,14 +71,22 @@
 | 文件                                              | 归属                                                                                                                                                                       |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `public/navigation.js`                            | 共享静态分类／能力组定义与旧工具／网站路由                                                                                                                                 |
-| `public/capabilities/registry.js`                 | `createRegistry`／`loadRegistry`／`searchEntries`／`resolveCapability`；真实原生目标、统一配对、`byOperation` 操作归属、`aliases` 旧单向入口、可见计数、科普关联与来源覆盖 |
+| `public/capabilities/native/`                     | `codec.js`、`reference.js`、`media.js`、`other.js` 分别声明普通原生任务及其打开方式                                                                                        |
+| `public/capabilities/native-catalog.js`           | `collectNativeTasks` 校验 ID、同组重名和声明字段，`appendNativePages` 补齐页面并核对分组与打开路径                                                                         |
+| `public/capabilities/native-entries.js`           | 把原生声明映射为能力与真实控件，基础转换按 `basicOperation` 关联原操作对                                                                                                   |
+| `public/capabilities/operation-entries.js`        | 为未被原生任务承接的 CyberChef 操作建立配对或单项记录，应用配方专用策略                                                                                                    |
+| `public/capabilities/registry-model.js`           | `createRegistry` 组装任务、专题和科普，校验 ID、科普对应关系、来源覆盖与操作唯一归属                                                                                       |
+| `public/capabilities/registry-index.js`           | 合并搜索词，排序，建立 `byId`、`byOperation`、`aliases`，生成各组代表入口与计数                                                                                            |
+| `public/capabilities/registry-discovery.js`       | `resolveCapability` 解析旧入口、成员和方向，`searchEntries` 在排序后附上本次搜索的选择意图                                                                                 |
+| `public/capabilities/registry.js`                 | 公开 `createRegistry`、`loadRegistry`、`searchEntries`、`resolveCapability` 和配对表等接口，复用加载请求，失败可重试，解锁后更新登记并通知订阅者                           |
 | `public/capabilities/topics.js`／`topic-model.js` | 纯静态专题成员及合并投影；完整来源操作、真实 `actions`／原生及混合 `variants`、专题别名，不拥有引擎或输入                                                                  |
 | `public/capabilities/operation-pairs.js`          | `CHEF_OPERATION_PAIRS` 唯一真实配对表；registry 重新导出，专题不能推断或添加逆向                                                                                           |
 | `public/capabilities/operation-policy.js`         | 78 项新增配方专用操作的公开范围、分组与原因；不限制完整配方引擎                                                                                                            |
 | `public/capabilities/search.js`                   | 公开元数据索引与统一精确／模糊排序；固定本地 Fuse.js，不加载私密内容或搜索服务                                                                                             |
 | `public/chef-tools/families.js`                   | `operationFamilies`／`matchFamilies`；从统一登记投影原工具选择、CyberChef 索引与处理链选板，不拥有另一份配对表                                                             |
 | `public/capabilities/browser.js`                  | 首页和分类总览的同一浏览组合、分类筛选与搜索                                                                                                                               |
-| `public/capabilities/workspace.js`                | `capabilityRoute`、当前任务外壳、返回组与全部功能                                                                                                                          |
+| `public/capabilities/routes.js`                   | `capabilityRoute` 序列化任务链接，`capabilityVariant` 确定成员选择                                                                                                         |
+| `public/capabilities/workspace.js`                | 当前任务外壳、专题选择、返回组与全部功能                                                                                                                                   |
 | `public/capabilities/input-session.js`            | 内存中的受限文字／十六进制／Base64／文件／结果字节输入模型，不访问存储与路由                                                                                               |
 | `public/capabilities/native-workspaces.js`        | 选择原控件、隐藏无关组成、恢复兼容页面和有修订号的当前媒体素材                                                                                                             |
 | `public/capabilities/reference-workspaces.js`     | 同节点世界地图、国家上下文、天体关联、氨基酸与真实密码子对照                                                                                                               |
@@ -94,13 +104,17 @@ CyberChef 完整处理链只登记一个可见的 `native:cyberchef`。原 10 �
 
 旧 `#crypto`、`#encoding`、`#image` 等页面及 `#panel/group` 深链接仍指向原算法和参数；原始 CyberChef 操作名、参数值与配方格式保持不变。功能 ID 与兼容工具页面 ID 是不同身份：收藏、最近使用、启动偏好和设置导入／导出沿用受校验的稳定工具 ID，不因新能力名称丢失旧数据，不把私密输入塞进路由或偏好。
 
-同类型已支持的加密／解密、编码／解码登记为一个功能族，在工作区明确选择真实方向。`operation-pairs.js` 是 `CHEF_OPERATION_PAIRS` 的唯一声明，由 registry 重新导出；原生转换在所属能力的 `nativeDirections` 登记。专题可包含多个这样的配对及非逆向操作，但专题本身 `reversible:false`，不能将签名／验签或哈希误称逆向。`byOperation` 让每个原始操作找到唯一能力所有者；`chef-tools/families.js` 投影真实操作，`chef-tools/inverse.js` 从唯一配对表派生反向映射。完整处理链仍能添加每个实际操作，配方、运行时与来源覆盖保留原始 ID。
+地址中有效的 `task` 优先。没有明确任务时，`selectPanelTask` 按完整路径匹配已开放的任务、专题成员或操作。`#file/hex`、`#instruments`、`#qrrepair` 分别打开十六进制编辑器、乐器和二维码修复，`#text`、`#pipeline` 打开完整处理链。旧书签 `#mathlab/maths` 和 `#mathlab/units` 分别打开综合计算器和日常单位换算，带分析 UUID 任务 ID 的链接仍进入原操作。未登记的分组回到工具导航。仅有面板名时才恢复该面板的上次任务或默认项。
+
+在“已收藏”内搜索时，明确命中的成员和方向优先，清空搜索后仍使用原收藏。停用“上次使用的工具”会删除持久化的启动目标，保留各标签页的最近记录。重新启用时采用当前标签页的最近工具，没有记录则进入首页。主动清空最近记录时同步通知其他标签页。
+
+同类型已支持的加密／解密、编码／解码登记为一个功能族，在工作区明确选择真实方向。`operation-pairs.js` 是 `CHEF_OPERATION_PAIRS` 的唯一声明，由 registry 重新导出；原生转换在任务的 `open.nativeDirections` 声明方向，专项目录已有的 `directions` 由 `native-catalog.js` 转入该字段。专题可包含多个这样的配对及非逆向操作，但专题本身 `reversible:false`，不能将签名／验签或哈希误称逆向。`byOperation` 让每个原始操作找到唯一能力所有者；`chef-tools/families.js` 投影真实操作，`chef-tools/inverse.js` 从唯一配对表派生反向映射。完整处理链仍能添加每个实际操作，配方、运行时与来源覆盖保留原始 ID。
 
 `aliases` 将旧单向能力 ID 映射到统一能力及原操作／原生方向，所有路由入口通过 `resolveCapability` 校验。旧解码／解密链接必须打开原方向，明确方向的搜索也不能落回默认编码。原表单方向下拉框保留源输入，立即取消旧执行、作废结果，只转移兼容的具名参数，并保留各方向独有草稿；只有“作为输入”显式采纳真实字节与已执行操作／参数快照，之后再按需选择方向。删除顶端方向按钮不删除路由方向状态，不恢复独立的反向快捷按钮。进入明确逆向时按已采纳来源的输出／输入格式初始化目标输入／输出；普通输入不猜格式，外部采纳清除旧归属，用户后续编辑不重复初始化。不得按参数位置复制不同定义，不给哈希、统计、签名／验签和有损编辑推测逆向，也不承诺任意输入无损往返。
 
 ## 科普内容与关联
 
-每项真实可见功能独立一篇，编码／解码功能族只需一篇，专题工作区只占一个科普入口。正文分片在 `public/knowledge/articles/`；`knowledge/topics.js` 根据真实专题成员做纯内容合并，`content.js` 校验稳定 ID、唯一 `capabilityIds`、机制段落、实例与文献。每个成员原有输入单位、具体映射／运算步骤、完整可复核实例、参数及边界都保留，文献 ID 重命名须同步重映射每节 `sourceIds`。禁止将专题合并变成删正文或按组补一篇泛概论；配方专用 78 项不独立登记科普。资料查询也解释该功能的编码／结构／读法。
+每项真实可见功能独立一篇，编码／解码功能族只需一篇，专题工作区只占一个科普入口。[科普完整稿](../content/knowledge/README.md)放在 `content/knowledge/`，构建后与 `public/knowledge/articles/` 中的其余正文分片一起参与投影。`knowledge/topics.js` 根据真实专题成员做纯内容合并，`content.js` 校验稳定 ID、唯一 `capabilityIds`、机制段落、实例与文献。每个成员原有输入单位、具体映射／运算步骤、完整可复核实例、参数及边界都保留，文献 ID 重命名须同步重映射每节 `sourceIds`。禁止将专题合并变成删正文或按组补一篇泛概论；配方专用 78 项不独立登记科普。资料查询也解释该功能的编码／结构／读法。
 
 每节 `sourceIds` 引用文章局部 `sources`，来源包含真实 URL、机构、文献标题、章节、语言与资料性质。先找国内官方中文文档及国内原始标准镜像；仅有原文则标注语言。引用必须支持对应细节，不能仅贴泛文档首页。原始实现与公开标准可能不同，需按固定版本核对，不把上游简介的错误当规范。具体要求见 [科普内容规则](KNOWLEDGE_CONTENT_RULES.md)。
 
@@ -130,7 +144,13 @@ Alpertron 当前只启用 `integer` 的整数表达式、素性检验、因数�
 
 输入归属于原控制器或素材模型，公共任务外壳只连接与移动原节点。换任务可以保留适用的输入；旧结果、执行状态和异步回调必须按任务修订号作废。下载、复制和继续处理仅使用当前真实结果，不能从截断预览、展示 HTML 或格式化文本重建二进制数据。
 
-`createInputSession()` 通过原控制器的读取／采纳接口共享适用输入，保留源类型：十六进制和 Base64 编辑内容不能冒充普通 Unicode 文字，文件与明确续接的原始字节不能自动解码。原生转换仍受自己的输入限额约束。媒体 `getMaterial(kind, source)` 的读取在异步导出前后校验原素材与修订号；切任务只选择控件，不能悄悄把预览替换为原文件。
+`capabilities/input-session.js` 只在 `inputCompatibility` 认可的任务间共享输入。`app.js` 离开前用 `capture` 读取原控制器的 `getInputModel` 或 `getInput`，进入后用 `adopt` 调用目标的 `adoptInput` 或 `adopt`。基础转换中的指定任务、指定 CyberChef 编码组和 `special-encoding` 可参与，`game-scripts` 保留独立草稿。共享范围与是否使用同一表单无关。
+
+- `kind: 'text'` 要分别标明 `source` 为 `text`、`hex` 或 `base64`。只接收普通文字的控制器应拒绝其他来源。
+- `kind: 'file'`、`source: 'file'` 保持原 `File` 身份。`kind: 'bytes'`、`source: 'result'` 交接原始字节副本，不能自动解码。共享上限为 32 MiB，工具本身更小的限额仍有效。
+- 回到同一任务的原控制器，或目标已有相同来源类型和内容时不重放输入。目标拒收后，它未改动的草稿不能覆盖共享来源。实际编辑后再按原接口读取。共享内容只存于内存。
+
+媒体 `getMaterial(kind, source)` 的读取在异步导出前后校验原素材与修订号。切任务只选择控件，不能悄悄把预览替换为原文件。
 
 二维码修复仍通过显式 `arg:qr-source` 接收原图或当前视图的 Canvas，保存原矩阵、撤销和图片草稿。离开实际修复成员时同步终止 Worker、清理计时器及解码候选，图片读取以独立代次拒绝迟到回填；重新进入不能收到上次任务的成功或错误。ZXing 的不可中断 WASM 调用使用逻辑失效而非假报停止内部运算。app 将 `beginBarcode: imageTools.beginExternalTextResult` 注入识别控制器，识别器通过 `{isCurrent, publish, clear}` 租约提交统一图片结果模型，因此正文、复制下载、笔记和图稿动作使用同一份真实当前结果。更换来源、视图、原图或成员均同步失效，卸载清理监听和资源。
 
@@ -140,9 +160,21 @@ Alpertron 当前只启用 `integer` 的整数表达式、素性检验、因数�
 
 科学与资料查询通过共享 `mountTaskLifecycle` 登记取消、超时清理和卸载行为。同页面的任务身份变化也必须作废旧输出；关联资料预选只能在实际目标页面进入后启动，不能在隐藏页面提前计算。保留原输入与对象上下文，使用修订号拒绝已排队的旧回调。
 
+## 结果会话与离页
+
+| 接口 | 适用范围 |
+| --- | --- |
+| [createResultSession](../public/result-session.js) | 每个控制器一次只保留一个运行中的任务。`run` 提供取消信号，`isRunning()` 检查进度和提交，`isCurrent()` 允许已完成结果的预览继续交互，`action()` 检查本次访问中的复制或下载反馈。 |
+| [resultRecording 与 bindResultSession](../public/result-recording.js) | 前者把控制器显式发布的完整结果交给笔记和图稿。后者再接上运行会话、面板与原生任务切换、卸载清理。`fun-tools/common.js` 与 `puzzle-codecs/workbench.js` 直接使用后者，各自管理文件、草稿、预览及媒体暂停。 |
+| [createConversionSession](../public/conversion-session.js) | 通过 `bindResultSession` 连接原生文本转换表单，保留采纳时的 CR／CRLF 原文。`basics/session.js` 的 `conversionSession` 和 `expansion/session.js` 的 `taskSession` 使用这层接口。执行、超时、线程回收及专用格式由原工具处理。 |
+
+编辑输入、参数或文件，切换方向或实际任务，停止运行或执行失败，都会清空旧结果并撤销记录资格。单纯离开面板时，撤销未完成的计算和本次记录请求。返回同一任务且条件未变时，已完成的结果可继续使用。先前点击的异步反馈和记录请求不会恢复。导航回放未变的参数不算编辑。
+
+只用 `resultRecording` 或 `notebookActions` 记录结果的控制器仍按各自规则处理计算与资源。例如 `expansion/morse-view.js` 直接使用 `notebookActions`，离页即停止录音并作废旧结果。其他工作区的保留范围见[项目约定](PROJECT_CONTRACTS.md)。
+
 ## 组件、动效与生命周期
 
-页面只从 `public/ui/index.js` 使用公共组件与控制器；共享任务外壳也是组件组合，不能绕过工厂或写第二套控件。公共外观与动效只由 `ui/components.css`／`ui/motion.js` 拥有。地图、棋盘和 Canvas 等专用图形仍属于工具渲染层。
+页面只从 `public/ui/index.js` 使用公共组件与控制器；共享任务外壳也是组件组合，不能绕过工厂或写第二套控件。公共外观修改 `ui/styles/` 后生成 `ui/components.css`，动效归 `ui/motion.js`。地图、棋盘和 Canvas 等专用图形仍属于工具渲染层。
 
 桌面按可用宽度提供输入／结果或浏览／详情的并排布局；手机自然堆叠，正文不裁切，内部长表格有界滚动，操作可触达。所有正常操作目标至少 44px，搜索与弹窗适配键盘可见视口，键盘操作和焦点顺序完整。
 

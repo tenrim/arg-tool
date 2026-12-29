@@ -1,11 +1,21 @@
 import { access, writeFile } from 'node:fs/promises';
 import { moduleGraph, closure, cyclesOf } from './module-graph.mjs';
-import { bridges, boundaryViolations } from './architecture-policy.mjs';
+import { bridges, boundaryViolations, bridgeViolations } from './architecture-policy.mjs';
 import { PERFORMANCE_MARKS } from './event-contracts.mjs';
 
 const graph = await moduleGraph(),
   cycles = cyclesOf(graph),
-  issues = boundaryViolations(graph, closure);
+  issues = [...boundaryViolations(graph, closure), ...bridgeViolations(graph, bridges)];
+// Imports (including files outside the first-party graph) are checked below.
+// A URL-only bridge also needs a real file on disk.
+for (const [from, target] of bridges) {
+  if (graph.get(from)?.imports.includes(target)) continue;
+  try {
+    await access(target);
+  } catch {
+    issues.push(`${from}: missing bridge target ${target}`);
+  }
+}
 const incoming = new Map(),
   events = {},
   globals = [],
@@ -30,7 +40,7 @@ for (const [file, { imports, source }] of graph) {
 }
 const report = {
   scope:
-    'All first-party public JS modules; vendor bytes excluded. Literal ESM imports enforced; computed resources, event participants and global writes inventoried for review.',
+    'All first-party public JS modules excluding vendor bytes. Checks literal imports and unique, active bridge declarations. Lists computed resources, event participants and global writes for review.',
   modules: graph.size,
   import_edges: [...graph.values()].reduce((n, node) => n + node.imports.length, 0),
   cycles,

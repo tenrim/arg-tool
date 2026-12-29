@@ -50,7 +50,11 @@ FUN_LICENSES.push({
   notices: ['vendor/fun-tools/crypto-js-LICENSE.txt'],
 });
 export const FUN_SOURCES = {
-  'pic-scramble': [github('iris10086/pic-scramble')],
+  'pic-scramble': [
+    github('iris10086/pic-scramble'),
+    github('photopea/UPNG.js'),
+    github('nodeca/pako'),
+  ],
   'visual-crypto': [],
   'text-steganography': [
     github('KuroLabs/stegcloak'),

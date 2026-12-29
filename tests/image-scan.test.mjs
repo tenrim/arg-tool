@@ -19,6 +19,9 @@ test('retired server scan has no executable, package command or integrated depen
   assert.equal(pkg.scripts['setup:scanner'], undefined);
   assert.deepEqual(TASK_PROJECT_SOURCES['native:image-steg'].urls, [
     'https://github.com/Ge0rg3/StegOnline',
+    'https://github.com/photopea/UPNG.js',
+    'https://github.com/nodeca/pako',
+    'https://github.com/gchq/CyberChef',
   ]);
   assert.equal(
     PROJECT_LICENSES.some((p) => p.name === 'AperiSolve 完整扫描运行环境'),

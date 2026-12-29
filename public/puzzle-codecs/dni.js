@@ -1,10 +1,14 @@
 import { requireCodec } from './bits.js';
+const hasBracket = /[\[\]【】]/u;
+export function dniInputDigit(input, digit) {
+  return input.trim() && !hasBracket.test(input) ? String(digit) : '[' + digit + ']';
+}
 export function dni(input, decode, options = {}) {
   const s = input.trim();
   let digits,
     n = 0n;
   if (decode) {
-    if (/[\[\]【】]/u.test(s)) {
+    if (hasBracket.test(s)) {
       const tokens = s
         .replaceAll('【', '[')
         .replaceAll('】', ']')

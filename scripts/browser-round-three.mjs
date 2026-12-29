@@ -170,6 +170,26 @@ try {
   });
   await status('paper-io-status', '无法读取');
   assert.equal(await cell(0, 0).textContent(), '1');
+  await page.evaluate(() => {
+    const original = Blob.prototype.text;
+    Blob.prototype.text = async function () {
+      Blob.prototype.text = original;
+      const text = await original.call(this);
+      return new Promise((resolve) => {
+        window.finishPaperRead = () => resolve(text);
+      });
+    };
+  });
+  await page.locator('#paper-file').setInputFiles({
+    name: 'late.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{'),
+  });
+  await page.waitForFunction(() => Boolean(window.finishPaperRead));
+  await chooseNativeTask(page, 'native:paper-akari');
+  await page.evaluate(() => window.finishPaperRead());
+  assert.equal(await page.locator('#paper-io-status').textContent(), '');
+  await chooseNativeTask(page, 'native:paper');
   await page.reload();
   await page.waitForSelector('#panel-paper:not([hidden])');
   assert.equal(await cell(0, 0).textContent(), '1');
@@ -196,6 +216,21 @@ try {
     ]) {
       await type(kind, n, n);
       await click('paper-larger');
+      if (width === 320 && kind === 'nurikabe') {
+        await cell(0, 0).click();
+        for (let x = 1; x < n; x++) await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('2');
+        const last = cell(0, n - 1);
+        assert.equal(await last.textContent(), '2');
+        assert.ok(
+          await last.evaluate((el) => {
+            const r = el.getBoundingClientRect(),
+              port = el.closest('.paper-board-scroll').getBoundingClientRect();
+            return document.activeElement === el && r.left >= port.left && r.right <= port.right;
+          }),
+          'the keyboard-selected cell stays visible after editing a zoomed board',
+        );
+      }
       const bounds = await panel.evaluate(
         (root, w) => ({
           scroll: document.documentElement.scrollWidth,

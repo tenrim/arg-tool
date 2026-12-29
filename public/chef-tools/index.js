@@ -104,12 +104,7 @@ export function mountChefTools({ openRecipe } = {}) {
         const image = imageTools.getImage();
         if (!image) return null;
         if (source === 'shared') return image.file;
-        return new Promise((resolve, reject) =>
-          $('image-canvas').toBlob(
-            (blob) => (blob ? resolve(blob) : reject(Error('无法读取当前图片视图。'))),
-            'image/png',
-          ),
-        );
+        return imageTools.readViewPNG();
       },
       preview(source) {
         const image = imageTools.getImage();

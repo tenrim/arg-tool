@@ -15,6 +15,7 @@ import {
   Textarea,
   Toolbar,
   onDisconnect,
+  setFilePickerFiles,
   setState,
   setTextareaValue,
   updateStatus,
@@ -240,6 +241,7 @@ export function initGo() {
     game = null,
     current = null,
     source = '',
+    imported = null,
     flipped = false,
     worker = null,
     timer = null,
@@ -255,11 +257,16 @@ export function initGo() {
     worker = null;
     clearTimeout(timer);
   }
-  function invalidate(text = '') {
+  const syncFile = () => setFilePickerFiles(file, null, { sourceName: imported?.name });
+  function invalidate(text = '', { readingFile = false, edited = false } = {}) {
     recording.clear();
     version++;
     terminate();
-    reading = false;
+    if (edited && imported) {
+      imported = null;
+      syncFile();
+    } else if (reading && !readingFile) syncFile();
+    reading = readingFile;
     games = game = current = null;
     source = '';
     choices.clear();
@@ -299,7 +306,9 @@ export function initGo() {
       ),
       name: '围棋复盘记录.json',
     });
-    readout.textContent = `第 ${current.ply} 手 · ${current.turn === 1 ? '黑' : '白'}方行棋 · 黑方提子 ${current.black} / 白方提子 ${current.white}`;
+    const turn =
+      current.turn === 1 ? '黑方行棋' : current.turn === 2 ? '白方行棋' : '行棋方因分支而异';
+    readout.textContent = `第 ${current.ply} 手 · ${turn} · 黑方提子 ${current.black} / 白方提子 ${current.white}`;
     info.replaceChildren(DataList({ items: game.fields }));
     notes.replaceChildren(
       Box({ tag: 'h3', text: current.name || '当前注释' }),
@@ -387,28 +396,33 @@ export function initGo() {
       fail('无法启动围棋解析组件，请重试。');
     }
   }
-  load.onclick = () => compile(input.value);
+  load.onclick = () => {
+    if (imported && imported.display !== input.value) {
+      imported = null;
+      syncFile();
+    }
+    compile(imported?.text ?? input.value);
+  };
   stop.onclick = () => invalidate('已停止，输入保留。');
   clear.onclick = () => {
     setTextareaValue(input, '');
-    file.value = '';
-    invalidate('棋谱已清空。');
+    invalidate('棋谱已清空。', { edited: true });
   };
-  input.addEventListener('input', () => invalidate());
+  input.addEventListener('input', () => invalidate('', { edited: true }));
   file.onchange = async () => {
-    invalidate('正在读取棋谱…');
-    const selected = file.files[0],
-      revision = version;
-    if (!selected) return;
-    reading = true;
-    syncBusy();
+    const selected = file.files[0];
+    if (!selected) return syncFile();
+    invalidate('正在读取棋谱…', { readingFile: true });
+    const revision = version;
     try {
       if (selected.size > GO_LIMITS.bytes) throw Error('SGF 棋谱最多 512 KB。');
       const bytes = await selected.arrayBuffer();
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       if (revision !== version) return;
       setTextareaValue(input, text);
-      reading = false;
+      // Keep the BOM and line endings outside the normalized textarea. The
+      // original file remains the source across a retry or manual reload.
+      imported = { bytes, text, display: input.value, name: selected.name };
       compile(text);
     } catch (error) {
       if (revision === version)
@@ -420,9 +434,9 @@ export function initGo() {
     } finally {
       if (revision === version) {
         reading = false;
+        syncFile();
         syncBusy();
       }
-      file.value = '';
     }
   };
   gameSelect.onchange = () => {
@@ -449,7 +463,7 @@ export function initGo() {
     flipped = !flipped;
     draw();
   };
-  save.onclick = () => download(source, '围棋棋谱.sgf');
+  save.onclick = () => download(imported?.bytes ?? source, '围棋棋谱.sgf');
   image.onclick = () =>
     download(
       new XMLSerializer().serializeToString(board.firstElementChild),
@@ -457,15 +471,18 @@ export function initGo() {
       'image/svg+xml',
     );
   clipboard.onclick = async () => {
+    const revision = version;
+    const active = () => revision === version && recording.visible();
     try {
-      await copy(source);
-      updateStatus(message, '已复制棋谱', 'success');
+      if ((await copy(source, active)) && active()) updateStatus(message, '已复制棋谱', 'success');
     } catch (error) {
-      updateStatus(message, error.message, 'error');
+      if (active()) updateStatus(message, error.message, 'error');
     }
   };
   const leave = (event) => {
-    if (event.detail.name !== 'go' && (worker || reading)) invalidate('已停止，输入保留。');
+    if (event.detail.name === 'go') return;
+    if (worker || reading) invalidate('已停止，输入保留。');
+    else version++;
   };
   document.addEventListener('arg:panelchange', leave);
   onDisconnect(panel, () => {

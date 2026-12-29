@@ -2,23 +2,35 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { SERVER_LANGUAGES } from '../public/coderunner/server-catalog.js';
-import { runCode, containerCommand } from '../services/code-runner/process.mjs';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-const exec = promisify(execFile);
+import { runCode as execute, containerCommand } from '../services/code-runner/process.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { checkCancellation } from './test-sandbox-cancel.mjs';
+
+const ssh = process.env.CODE_RUNNER_TRANSPORT === 'ssh';
+let next = 0;
+async function runCode(job) {
+  if (next > Date.now()) await delay(next - Date.now());
+  if (ssh) next = Date.now() + 9200;
+  return execute(job);
+}
 const path = 'outputs/code-runner/engines.json';
-await fs.mkdir('outputs/code-runner', { recursive: true });
-const previous = JSON.parse(await fs.readFile(path, 'utf8').catch(() => '[]'));
 const only = process.argv.slice(2);
+for (const id of only) assert.ok(Object.hasOwn(SERVER_LANGUAGES, id), 'Unknown language: ' + id);
+await fs.mkdir('outputs/code-runner', { recursive: true });
 const image = process.env.CODE_RUNNER_IMAGE || 'mist-code-runner:20261103';
+// A complete acceptance must always run every language, even for an unchanged image.
+const previous = only.length ? JSON.parse(await fs.readFile(path, 'utf8').catch(() => '[]')) : [];
 const report = previous.filter((row) => row.image === image);
 for (const [language, spec] of Object.entries(SERVER_LANGUAGES)) {
-  if (
-    only.length ? !only.includes(language) : report.some((r) => r.language === language && r.passed)
-  )
-    continue;
+  if (only.length && !only.includes(language)) continue;
   const result = await runCode({ language, code: spec.example, input: '迷雾\n' });
-  const passed = result.status === 'ok' && result.run.stdout === '你好，迷雾\n';
+  const passed =
+    result.status === 'ok' &&
+    result.run.stdout === '你好，迷雾\n' &&
+    !(
+      language === 'kotlin' &&
+      /UnsatisfiedLinkError|Failed to load native library/i.test(result.compile?.stderr)
+    );
   const row = { language, image, passed, ...result };
   const index = report.findIndex((r) => r.language === language);
   if (index < 0) report.push(row);
@@ -56,16 +68,24 @@ assert.equal(error.status, 'runtime_error');
 assert.equal(error.run.exitCode, 7);
 assert.equal(error.run.stdout, 'partial');
 assert.equal(error.run.stderr, 'problem');
-const loop = await runCode({ language: 'bash', code: 'while true; do :; done', input: '' });
+const loop = await runCode({ language: 'bash', code: 'sleep 12', input: '' });
 assert.equal(loop.run.reason, 'timeout');
-const large = await runCode({ language: 'bash', code: 'yes x', input: '' });
+const large = await runCode({ language: 'bash', code: "printf '%262145s' x", input: '' });
 assert.equal(large.run.reason, 'output_limit');
+assert.equal(Buffer.byteLength(large.run.stdout), 256 * 1024);
+const fullInput = '迷'.repeat(87381) + '\n';
+assert.equal(Buffer.byteLength(fullInput), 256 * 1024);
+const full = await runCode({ language: 'bash', code: 'cat', input: fullInput });
+assert.equal(full.status, 'ok');
+assert.equal(full.run.stdout, fullInput);
 const privateFile = await runCode({
   language: 'bash',
   code: 'echo test > secret.txt; echo saved',
   input: '',
 });
 assert.equal(privateFile.status, 'ok');
+assert.equal(privateFile.run.stdout, 'saved\n');
+assert.equal(privateFile.run.stderr, '');
 const isolated = await runCode({
   language: 'bash',
   code: 'test ! -f secret.txt && test "$(id -u)" = 65534 && test ! -S /var/run/docker.sock && echo isolated',
@@ -74,20 +94,20 @@ const isolated = await runCode({
 assert.equal(isolated.run.stdout, 'isolated\n');
 const net = await runCode({
   language: 'bash',
-  code: 'if timeout 2 bash -c "echo hi >/dev/tcp/1.1.1.1/80" 2>/dev/null; then echo unexpected; else echo blocked; fi',
+  code: 'set -- /sys/class/net/*; test "$#" = 1 && test "$1" = /sys/class/net/lo && echo blocked',
   input: '',
 });
 assert.equal(net.run.stdout, 'blocked\n');
-const controller = new AbortController();
-const stopped = runCode(
+if (ssh) await delay(35000);
+await checkCancellation(
+  execute,
   { language: 'bash', code: 'sleep 30', input: '' },
-  { signal: controller.signal },
+  containerCommand,
+  'running',
 );
-setTimeout(() => controller.abort(), 1500);
-await assert.rejects(stopped, /取消/);
-const [command, args] = containerCommand(process.env, ['ps', '-q', '--filter=name=mist-code-']);
-const running = await exec(command, args, { windowsHide: true, timeout: 15000 });
-assert.equal(running.stdout.trim(), '');
+if (ssh) await delay(25000);
+const recovered = await runCode({ language: 'bash', code: 'echo recovered', input: '' });
+assert.equal(recovered.run.stdout, 'recovered\n');
 await fs.writeFile(
   'outputs/code-runner/boundaries.json',
   JSON.stringify(
@@ -100,11 +120,13 @@ await fs.writeFile(
         'stdout_stderr',
         'timeout',
         'output_limit',
+        'exact_utf8_input_output_limit',
         'fresh_environment',
         'nonroot',
         'no_host_socket',
         'no_network',
         'cancel_cleanup',
+        'after_cancel',
       ],
     },
     null,

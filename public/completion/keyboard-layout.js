@@ -1,4 +1,28 @@
 // Position mapping uses the same complete upstream layouts as the input keyboard.
+// A slash is the historical word space. Escape the other whitespace
+// characters so that adjacent/edge spaces never create empty coordinates.
+export function spaceKey(char) {
+  if (char === ' ') return '/';
+  if (char === '\n') return '\\n';
+  if (char === '\r') return '\\r';
+  if (char === '\t') return '\\t';
+  return '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0');
+}
+export function readKeyGroups(text, decode) {
+  return (text.match(/\/|[^\s/]+/gu) || [])
+    .map((token) => {
+      if (token === '/') return ' ';
+      if (token === '\\n') return '\n';
+      if (token === '\\r') return '\r';
+      if (token === '\\t') return '\t';
+      if (/^\\u[0-9a-f]{4}$/i.test(token)) {
+        const char = String.fromCharCode(Number.parseInt(token.slice(2), 16));
+        if (/\s/u.test(char)) return char;
+      }
+      return decode(token);
+    })
+    .join('');
+}
 export async function keyboardLayouts() {
   const { default: Layouts } =
     await import('../vendor/completion/simple-keyboard-layouts/build/index.esm.js');
@@ -35,29 +59,19 @@ export function layoutCode(text, options, layouts) {
     }),
   );
   if (mode === 'layout-positions' && direction === 'decode')
-    return text
-      .trim()
-      .split(/\s*\/\s*/)
-      .map((word) =>
-        word
-          .split(/\s+/)
-          .map((token) => {
-            const parts = token.split(',').map(Number);
-            if (parts.length !== 2 || parts.some((v) => !Number.isInteger(v)))
-              throw Error('坐标以 行,列 表示。');
-            const key = rows[parts[0] - r0]?.[parts[1] - c0];
-            if (!key || /^\{.*\}$/.test(key)) throw Error('坐标不是所选布局的文字键：' + token);
-            return key;
-          })
-          .join(''),
-      )
-      .join(' ');
+    return readKeyGroups(text, (token) => {
+      if (!/^-?\d+,-?\d+$/.test(token)) throw Error('坐标以 行,列 表示。');
+      const [row, col] = token.split(',').map(Number);
+      const key = rows[row - r0]?.[col - c0];
+      if (!key || /^\{.*\}$/.test(key)) throw Error('坐标不是所选布局的文字键：' + token);
+      return key;
+    });
   let out = '',
     at = 0;
   const keys = [...new Set(values.map((v) => v.key))].sort((a, b) => b.length - a.length);
   while (at < text.length) {
     if (/\s/.test(text[at])) {
-      out += mode === 'layout-positions' ? ' / ' : text[at];
+      out += mode === 'layout-positions' ? (out ? ' ' : '') + spaceKey(text[at]) : text[at];
       at++;
       continue;
     }

@@ -43,6 +43,13 @@ sources:
     language: en
     kind: implementation
     locator: Translate DateTime Format：读取输入格式与时区，选择输出格式与时区
+  - id: local
+    title: 地区时区与当地时刻的有效性
+    publisher: 迷雾工具箱
+    url: /chef-tools/date-time.js
+    language: zh-CN
+    kind: implementation
+    locator: dateTime 与 absoluteTime
 ---
 
 ## 介绍
@@ -54,8 +61,10 @@ sources:
 先按输入格式决定字段的含义，再按输入时区把当地表盘放到时间线上。最后将该时刻调到目标时区，用输出格式组成文本。YYYY 对应年，MM 对应月，DD 对应日，Z 常用于显示带冒号的数字偏移。
 
 ## 区域和数值偏移
-<!-- sources: rfc, tz, iana -->
+<!-- sources: rfc, tz, iana, local -->
 UTC 偏移用当地时间与 UTC 的差来表示。固定的 +08:00 是一个偏移值。America/New_York 则表示一套可随时间改变的地区规则，应按该时刻实际适用的偏移换算。
+
+2025 年 3 月 9 日，纽约当地时钟从 01:59:59 跳到 03:00:00，这两个时刻分别对应 UTC 的 06:59:59 和 07:00:00。因此，当天当地的 02:10:00 没有对应时刻。输入中若明确给出 −05:00，则 02:10:00−05:00 表示 UTC 的 07:10:00，此时纽约的时钟已是 03:10:00。
 
 ## 日期重排与跨日实例
 <!-- sources: rfc, tz, engine -->

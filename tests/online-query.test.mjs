@@ -183,6 +183,26 @@ test('OEIS upstream Retry-After remains effective across peers until its real de
   }
 });
 
+test('OEIS full final pages respect known totals and keep unknown-count navigation', async () => {
+  const results = Array.from({ length: 10 }, (_, i) => ({ ...record, number: 50 + i }));
+  for (const [start, count, next] of [
+    [0, 10, null],
+    [10, 20, null],
+    [10, 21, 20],
+    [10, null, 20],
+  ]) {
+    const adapter = service({ fetchImpl: async () => json({ results, count }) });
+    try {
+      const result = await request(adapter, { body: { query: 'paging', start } }).pending;
+      assert.equal(result.status, 200);
+      assert.equal(result.body.total, count);
+      assert.equal(result.body.nextStart, next);
+      assert.deepEqual(result.body.records, results);
+    } finally {
+      adapter.close();
+    }
+  }
+});
 test('current and historical OEIS schemas preserve count, empty matches, and bounded pagination', async () => {
   const cases = [
     { value: [], length: 0, total: null },

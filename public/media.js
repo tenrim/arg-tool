@@ -70,10 +70,15 @@ export function pngChunks(bytes) {
       type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8));
     if (offset + 12 + length > bytes.length) throw new Error('PNG 数据块声明的长度超过文件边界。');
     const entry = { type, offset, bytes: length };
-    if (type === 'tEXt')
-      entry.text = new TextDecoder('latin1').decode(
-        bytes.subarray(offset + 8, offset + 8 + Math.min(length, 4096)),
-      );
+    if (type === 'tEXt') {
+      // PNG tEXt is ISO-8859-1. TextDecoder('latin1') maps some bytes to
+      // Windows-1252 instead. Keep the separator and every original byte.
+      const parts = [];
+      const end = offset + 8 + length;
+      for (let p = offset + 8; p < end; p += 8192)
+        parts.push(String.fromCharCode(...bytes.subarray(p, Math.min(end, p + 8192))));
+      entry.text = parts.join('');
+    }
     chunks.push(entry);
     offset += 12 + length;
     if (type === 'IEND') {
@@ -95,8 +100,36 @@ export function identifyFile(bytes) {
   if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'WebP 图片';
   if (ascii(0, 4) === 'OggS') return 'Ogg 音频 / 容器';
   if (ascii(0, 4) === 'fLaC') return 'FLAC 音频';
-  if (ascii(0, 3) === 'ID3' || (bytes[0] === 255 && (bytes[1] & 224) === 224))
-    return 'MP3 / MPEG 音频';
+  if (starts([255, 254, 0, 0])) return 'UTF-32LE 文本（BOM）';
+  if (starts([0, 0, 254, 255])) return 'UTF-32BE 文本（BOM）';
+  if (starts([254, 255])) return 'UTF-16BE 文本（BOM）';
+  if (starts([239, 187, 191])) return 'UTF-8 文本（BOM）';
+  // Check version, layer, bitrate, sampling rate and emphasis as well as
+  // frame sync. FF FE can be a UTF-16LE BOM or a Layer I frame with CRC.
+  const mpegFrame =
+    bytes.length >= 4 &&
+    bytes[0] === 255 &&
+    (bytes[1] & 224) === 224 &&
+    (bytes[1] & 24) !== 8 &&
+    (bytes[1] & 6) !== 0 &&
+    bytes[2] >> 4 !== 15 &&
+    (bytes[2] & 12) !== 12 &&
+    (bytes[3] & 3) !== 2;
+  if (starts([255, 254])) {
+    // MPEG-1 Layer I (FF FE) frame sizes are in four-byte slots. Don't
+    // classify the first code unit of a text as an audio header on its own.
+    const sampleRate = [44100, 48000, 32000][(bytes[2] >> 2) & 3];
+    const kbps = (bytes[2] >> 4) * 32;
+    const next = 4 * (Math.floor((12000 * kbps) / sampleRate) + ((bytes[2] >> 1) & 1));
+    const repeated =
+      mpegFrame &&
+      kbps &&
+      bytes[next] === 255 &&
+      (bytes[next + 1] & 254) === 254 &&
+      (bytes[next + 2] & 12) === (bytes[2] & 12);
+    return repeated ? 'UTF-16LE 文本（BOM）或 MPEG 音频帧，请核对后续数据' : 'UTF-16LE 文本（BOM）';
+  }
+  if (ascii(0, 3) === 'ID3' || mpegFrame) return 'MP3 / MPEG 音频';
   if (ascii(4, 4) === 'ftyp') return 'ISO 媒体容器（如 MP4 / AVIF / HEIC）';
   if (ascii(0, 5) === '%PDF-') return 'PDF 文档';
   if (starts([80, 75, 3, 4]) || starts([80, 75, 5, 6]) || starts([80, 75, 7, 8]))
@@ -109,42 +142,106 @@ export function identifyFile(bytes) {
   if (ascii(0, 2) === 'MZ') return 'DOS / Windows 可执行文件';
   return '未识别；请结合十六进制和字符串判断';
 }
+const hexByte = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 export function hexDump(bytes, maximum = 8192, start = 0) {
   const lines = [],
     end = Math.min(bytes.length, start + maximum);
   for (let offset = start; offset < end; offset += 16) {
-    const row = bytes.subarray(offset, Math.min(offset + 16, end));
-    const ascii = Array.from(row, (n) => (n >= 32 && n <= 126 ? String.fromCharCode(n) : '.')).join(
-      '',
-    );
+    let hex = '',
+      ascii = '';
+    for (let i = offset; i < Math.min(offset + 16, end); i++) {
+      const n = bytes[i];
+      if (i > offset) hex += ' ';
+      hex += hexByte[n];
+      ascii += n >= 32 && n <= 126 ? String.fromCharCode(n) : '.';
+    }
     lines.push(
-      offset.toString(16).padStart(8, '0') +
-        '  ' +
-        bytesToHex(row).padEnd(47, ' ') +
-        '  |' +
-        ascii +
-        '|',
+      offset.toString(16).padStart(8, '0') + '  ' + hex.padEnd(47, ' ') + '  |' + ascii + '|',
     );
   }
   return lines.join('\n');
 }
-export function asciiStrings(bytes, minimum = 4, maximum = 1000) {
-  const results = [];
+function* printableRanges(bytes, minimum) {
   let start = -1;
   for (let i = 0; i <= bytes.length; i++) {
     const valid = i < bytes.length && bytes[i] >= 32 && bytes[i] <= 126;
     if (valid && start < 0) start = i;
     if (!valid && start >= 0) {
-      if (i - start >= minimum)
-        results.push({
-          offset: start,
-          text: new TextDecoder().decode(bytes.subarray(start, Math.min(i, start + 2048))),
-        });
+      if (i - start >= minimum) yield [start, i];
       start = -1;
-      if (results.length >= maximum) break;
     }
   }
+}
+export function asciiStrings(bytes, minimum = 4, maximum = 1000) {
+  const results = [],
+    decoder = new TextDecoder();
+  for (const [offset, end] of printableRanges(bytes, minimum)) {
+    results.push({ offset, text: decoder.decode(bytes.subarray(offset, end)) });
+    if (results.length >= maximum) break;
+  }
   return results;
+}
+
+// Large reports stay lazy until the user explicitly copies, saves or records.
+// The preview limits never limit a save. Split even a single long string.
+export function byteReport(bytes, start = 0, prefix = '') {
+  const shown = 8192,
+    chunk = 65536;
+  return {
+    preview: prefix + hexDump(bytes, shown, start),
+    truncated: bytes.length - start > shown,
+    *parts() {
+      if (prefix) yield prefix;
+      for (let at = start; at < bytes.length; at += chunk)
+        yield (at === start ? '' : '\n') + hexDump(bytes, chunk, at);
+    },
+  };
+}
+
+export function printableReport(bytes) {
+  const none = '未找到至少 4 个连续字符的可打印 ASCII 字符串。';
+  const decoder = new TextDecoder();
+  const line = (at, end) =>
+    '0x' + at.toString(16).padStart(8, '0') + '  ' + decoder.decode(bytes.subarray(at, end));
+  let preview = '',
+    count = 0,
+    truncated = false;
+  for (const [at, end] of printableRanges(bytes, 4)) {
+    if (count === 1000 || preview.length >= 200000) {
+      truncated = true;
+      break;
+    }
+    const stop = Math.min(end, at + 200000 - preview.length);
+    preview += (count ? '\n' : '') + line(at, stop);
+    count++;
+    if (stop < end || preview.length > 200000) {
+      preview = preview.slice(0, 200000);
+      truncated = true;
+      break;
+    }
+  }
+  return {
+    preview: preview || none,
+    count,
+    truncated,
+    *parts() {
+      let first = true,
+        chunk = '';
+      for (const [at, end] of printableRanges(bytes, 4)) {
+        const size = 262144;
+        chunk += (first ? '' : '\n') + line(at, Math.min(end, at + size));
+        first = false;
+        if (chunk.length >= size) {
+          yield chunk;
+          chunk = '';
+        }
+        for (let pos = at + size; pos < end; pos += size)
+          yield decoder.decode(bytes.subarray(pos, Math.min(end, pos + size)));
+      }
+      if (first) yield none;
+      if (chunk) yield chunk;
+    },
+  };
 }
 export function fileAnalysis(bytes) {
   return {
@@ -152,7 +249,9 @@ export function fileAnalysis(bytes) {
     bytes: bytes.length,
     entropy: +entropy(bytes).toFixed(4),
     header: bytesToHex(bytes.subarray(0, 32)),
-    strings: asciiStrings(bytes),
+    get strings() {
+      return asciiStrings(bytes);
+    },
   };
 }
 
@@ -247,18 +346,49 @@ export function spectrogram(
   const fft = new FFT(fftSize),
     input = new Float64Array(fftSize),
     output = fft.createComplexArray();
-  const pixels = new Uint8ClampedArray(width * height * 4);
+  // A pixel represents an interval, not a single sample or frequency. Centre
+  // overlapping Hann windows inside each column, with zero padding at the ends.
+  const pixels = new Uint8ClampedArray(width * height * 4),
+    hann = Float64Array.from(
+      input,
+      (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (fftSize - 1)),
+    ),
+    half = fftSize / 2,
+    perColumn = samples.length / width,
+    windows = Math.max(1, Math.ceil(perColumn / half)),
+    scale = (fftSize / 4) ** 2,
+    peaks = new Float64Array(half + 1),
+    maxBin = (maxHz * fftSize) / sampleRate,
+    minBin = (minHz * fftSize) / sampleRate,
+    step = (maxBin - minBin) / Math.max(1, height - 1);
+  // At high zoom several rows share a bin. At low zoom pool every bin
+  // into its closest row, including DC and Nyquist at the two boundaries.
+  const rows = Array.from({ length: height }, (_, y) => {
+    const center = Math.round(maxBin - y * step);
+    return [center, center];
+  });
+  for (let bin = Math.ceil(minBin); bin <= maxBin; bin++) {
+    const row = rows[Math.min(height - 1, Math.round((maxBin - bin) / step))];
+    row[0] = Math.min(row[0], bin);
+    row[1] = Math.max(row[1], bin);
+  }
   for (let x = 0; x < width; x++) {
-    const offset = Math.floor((x / Math.max(1, width - 1)) * Math.max(0, samples.length - fftSize));
-    for (let i = 0; i < fftSize; i++)
-      input[i] =
-        (samples[offset + i] || 0) * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (fftSize - 1)));
-    fft.realTransform(output, input);
+    peaks.fill(0);
+    for (let w = 0; w < windows; w++) {
+      const offset = Math.floor((x + (w + 0.5) / windows) * perColumn) - half;
+      for (let i = 0; i < fftSize; i++) input[i] = (samples[offset + i] || 0) * hann[i];
+      fft.realTransform(output, input);
+      for (let bin = Math.floor(minBin); bin <= Math.ceil(maxBin); bin++) {
+        const real = output[2 * bin],
+          imaginary = output[2 * bin + 1];
+        peaks[bin] = Math.max(peaks[bin], real * real + imaginary * imaginary);
+      }
+    }
     for (let y = 0; y < height; y++) {
-      const freq = maxHz - (y / (height - 1)) * (maxHz - minHz),
-        bin = Math.min(fftSize / 2 - 1, Math.round((freq * fftSize) / sampleRate));
-      const magnitude = Math.hypot(output[bin * 2], output[bin * 2 + 1]) / (fftSize / 4);
-      const db = 20 * Math.log10(Math.max(magnitude, 1e-9)),
+      const [first, last] = rows[y];
+      let peak = 0;
+      for (let bin = first; bin <= last; bin++) peak = Math.max(peak, peaks[bin]);
+      const db = 10 * Math.log10(Math.max(peak / scale, 1e-18)),
         value = Math.max(0, Math.min(1, (db - floor) / -floor));
       const index = (y * width + x) * 4;
       pixels[index] = 9 + 245 * Math.pow(value, 1.9);
@@ -273,17 +403,31 @@ export function detectDTMF(samples, sampleRate) {
   const frequencies = [697, 770, 852, 941, 1209, 1336, 1477, 1633],
     keys = ['123A', '456B', '789C', '*0#D'];
   const window = Math.round(sampleRate * 0.03),
+    hop = Math.max(1, Math.round(sampleRate * 0.005)),
+    minimumTone = Math.round(sampleRate * 0.04),
+    release = Math.round(sampleRate * 0.015),
+    coefficients = frequencies.map(
+      (frequency) => 2 * Math.cos((2 * Math.PI * frequency) / sampleRate),
+    ),
     events = [];
   let current = null,
-    run = 0,
+    onset = 0,
+    lastMatch = 0,
     last = null;
-  for (let offset = 0; offset + window <= samples.length; offset += window) {
-    let energy = 0;
-    for (let i = 0; i < window; i++) energy += samples[offset + i] ** 2;
+  for (let offset = 0; offset + window <= samples.length; offset += hop) {
+    let energy = 0,
+      first = 0,
+      final = 0;
+    for (let i = 0; i < window; i++) {
+      const power = samples[offset + i] ** 2;
+      energy += power;
+      if (i < hop) first += power;
+      if (i >= window - hop) final += power;
+    }
     let digit = null;
-    if (energy / window > 0.0001) {
-      const powers = frequencies.map((frequency) => {
-        const coefficient = 2 * Math.cos((2 * Math.PI * frequency) / sampleRate);
+    // Overlapping windows must not inflate a short burst with silent edges.
+    if (energy / window > 0.0001 && Math.min(first, final) / hop > 0.0001) {
+      const powers = coefficients.map((coefficient) => {
         let s1 = 0,
           s2 = 0;
         for (let i = 0; i < window; i++) {
@@ -310,14 +454,15 @@ export function detectDTMF(samples, sampleRate) {
       )
         digit = keys[row[0][1]][col[0][1]];
     }
-    if (digit === current) run++;
-    else {
+    if (digit !== current) {
       current = digit;
-      run = 1;
+      onset = offset;
     }
-    if (!digit) last = null;
-    if (digit && run >= 2 && digit !== last) {
-      events.push({ digit, time: Math.max(0, (offset - window) / sampleRate) });
+    if (digit === last && digit) lastMatch = offset + window;
+    if (!digit && offset - lastMatch >= release) last = null;
+    if (digit && offset + window - onset >= minimumTone && digit !== last) {
+      events.push({ digit, time: onset / sampleRate });
+      lastMatch = offset + window;
       last = digit;
     }
   }

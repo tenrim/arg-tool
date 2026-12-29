@@ -22,6 +22,16 @@ test('所有固定谜题均能建立真实观察状态，旧求解与竞速打�
   const expected = await inspectPuzzle({ puzzle: '4x4x4', input: 'Rw R U' });
   assert.deepEqual(step.pattern, expected.pattern);
   assert.equal(step.expandedCount, 4);
+  const commented = await inspectPuzzle({ puzzle: '3x3x3', setup: 'R // red', input: "R'" });
+  assert.equal(commented.solved, true);
+  assert.equal(commented.effective, "R R'");
+  const multiline = await inspectPuzzle({
+    puzzle: '3x3x3',
+    setup: 'U // up\nR // right',
+    input: "R' U'",
+  });
+  assert.equal(multiline.solved, true);
+  assert.deepEqual(multiline.pattern, commented.pattern);
   for (const action of ['solve', 'scramble', 'unknown'])
     await assert.rejects(inspectPuzzle({ puzzle: '3x3x3', action }), /不提供/);
   await assert.rejects(inspectPuzzle({ puzzle: '2x2x2', input: '(R)10001' }), /10000/);
@@ -176,6 +186,8 @@ test('actual StegOnline embedding roundtrips complete binary through both traver
       );
       const read = await stegExtract(result, 16, 16, selectedBits, order, bitOrder, 'bgra');
       assert.deepEqual(read.slice(0, payload.length), payload);
+      for (let i = 3; i < original.length; i += 4)
+        assert.equal(result[i], original[i], order + ' alpha');
     }
   await assert.rejects(
     stegEmbed(original, 16, 16, new Uint8Array(1000), selectedBits, 'Row', 'MSB', 'rgba'),
@@ -190,5 +202,6 @@ test('actual StegOnline embedding roundtrips complete binary through both traver
     0,
   );
   assert.equal(result[0] & 1, 0);
+  for (let i = 3; i < original.length; i += 4) assert.equal(result[i], original[i]);
   assert.deepEqual(original.slice(0, 4), Uint8ClampedArray.of(0, 1, 2, 3));
 });

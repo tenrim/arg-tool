@@ -1,6 +1,7 @@
 import { mountHanziFull } from './hanzi-full.js';
 import { onDisconnect } from '../ui/index.js';
-import { componentMatches } from './hanzi-components.js';
+import { componentMatches, hanziProperties, lookupPinyin } from './hanzi-components.js';
+import { contextualPinyin, pinyinColumn, hanziColumn } from './hanzi-resources.js';
 import {
   $,
   esc,
@@ -99,87 +100,83 @@ export function initHanzi() {
   const recording = resultRecording({
     id: 'hanzi-result',
     anchor: $('hanzi-output').parentElement,
-    onLeave: () => {
-      generation++;
-    },
+    onLeave: clearQuery,
   });
   let rows = [],
+    result = '',
+    projected = '',
     generation = 0;
   $('hanzi-output').readOnly = true;
-  for (const id of ['hanzi-input', 'hanzi-mode', 'hanzi-table'])
-    $(id).addEventListener('input', () => {
-      recording.clear();
-      generation++;
-      rows = [];
-      $('hanzi-output').value = '';
-      $('hanzi-detail').hidden = true;
-    });
+  function showResult(text, column = '') {
+    result = text;
+    projected = column;
+    $('hanzi-output').value = text;
+    $('hanzi-download').disabled = $('hanzi-extract').disabled = !text;
+    $('hanzi-project').disabled = !rows.length;
+    if (text) recording.publish({ text, name: column ? '汉字属性提取.txt' : '汉字查询.txt' });
+    else recording.clear();
+  }
+  function clearQuery() {
+    generation++;
+    rows = [];
+    showResult('');
+    $('hanzi-detail').hidden = true;
+    setStatus('hanzi-status', '');
+  }
+  clearQuery();
+  for (const id of ['hanzi-input', 'hanzi-mode', 'hanzi-table']) {
+    $(id).addEventListener('input', clearQuery);
+    if ($(id).matches('select')) $(id).addEventListener('change', clearQuery);
+  }
+  function clearProjection() {
+    if (projected && projected !== $('hanzi-property').value) {
+      showResult('');
+      setStatus('hanzi-status', '');
+    }
+  }
+  $('hanzi-property').addEventListener('input', clearProjection);
+  $('hanzi-property').addEventListener('change', clearProjection);
   action('hanzi-run', 'hanzi-status', async () => {
-    recording.clear();
-    const gen = ++generation,
-      text = $('hanzi-input').value.trim(),
+    clearQuery();
+    const gen = generation,
+      raw = $('hanzi-input').value,
+      text = raw.trim(),
       mode = $('hanzi-mode').value;
     if (!text) throw Error('请先输入查询内容。');
-    if (text.length > 2000) throw Error('单次最多输入 2,000 个字符。');
+    if (raw.length > 4000 || [...raw].length > 2000) throw Error('单次最多输入 2,000 个字符。');
     setStatus('hanzi-status', '正在载入本地字库…');
-    const { cc, pinyin, opencc, cn, tw, dict } = await load();
+    const library = await load().catch((error) => {
+      if (gen === generation) throw error;
+    });
     if (gen !== generation) return;
-    rows = [];
+    const { cc, pinyin, opencc, cn, tw, dict } = library;
     let out = '';
     const table = $('hanzi-table').value === 'cn' ? cn : tw;
     if (mode === 'info') {
-      const chars = [...text].filter((c) => /\p{Script=Han}/u.test(c)).slice(0, 300);
-      if (!chars.length) throw Error('未找到汉字。');
-      const py = pinyin(chars.join(''), { type: 'array', toneType: 'num' });
-      rows = chars.map((ch, i) => {
-        let codes = {};
-        try {
-          codes = cc.code(ch)[0] || {};
-        } catch {}
-        const radical = cc.radical(ch)[0]?.radical || '';
-        let order = '';
-        try {
-          order = cc.stroke(ch, 'order', 'name')[0]?.join(' → ') || '';
-        } catch {}
-        return {
-          character: ch,
-          pinyin: py[i],
-          initial: (py[i] || '')[0],
-          tone: (py[i] || '').match(/[0-5]/)?.[0] || '0',
-          stroke: cc.stroke(ch),
-          radical,
-          order,
-          sijiao: codes.sijiao || '',
-          fiveStroke: (cc.code.fiveStroke(ch) || []).join('/'),
-          cangjie: codes.cangjie || '',
-          decomposition: dict.get(ch)?.decomposition || '未收录',
-          unicode: 'U+' + ch.codePointAt(0).toString(16).toUpperCase(),
-        };
-      });
+      rows = hanziProperties(text, library);
       out = rows
         .map(
           (r) =>
-            `${r.character}　${r.pinyin}　${r.stroke} 笔　部首 ${r.radical}\n结构：${r.decomposition}\n笔顺：${r.order || '未收录'}\n四角：${r.sijiao || '未收录'}　五笔：${r.fiveStroke || '未收录'}　仓颉：${r.cangjie || '未收录'}　${r.unicode}`,
+            `${r.character}　${r.pinyin || '拼音未收录'}　${r.stroke ? r.stroke + ' 笔' : '笔画未收录'}　部首 ${r.radical || '未收录'}\n结构：${r.decomposition}\n笔顺：${r.order || '未收录'}\n四角：${r.sijiao || '未收录'}　五笔：${r.fiveStroke || '未收录'}　仓颉：${r.cangjie || '未收录'}　${r.unicode}`,
         )
         .join('\n\n');
     } else if (mode === 'pinyin') {
+      const marked = contextualPinyin(text, pinyin);
+      const numbered = contextualPinyin(text, pinyin, 'num');
       out = [
-        '拼音：' + pinyin(text),
-        '数字声调：' + pinyin(text, { toneType: 'num' }),
-        '声母：' + pinyin(text, { pattern: 'initial' }),
-        '韵母：' + pinyin(text, { pattern: 'final' }),
-        '首字母：' + pinyin(text, { pattern: 'first', toneType: 'none' }),
+        '拼音：' + pinyinColumn(marked),
+        '数字声调：' + pinyinColumn(numbered),
+        '声母：' + pinyinColumn(marked, 'initial'),
+        '韵母：' + pinyinColumn(marked, 'final'),
+        '首字母：' + pinyinColumn(numbered, 'first'),
       ].join('\n');
     } else if (mode === 'simplified' || mode === 'traditional')
       out = opencc.Converter({
         from: mode === 'simplified' ? 't' : 'cn',
         to: mode === 'simplified' ? 'cn' : 't',
-      })(text);
-    else if (mode === 'sound') {
-      const syllable = text.normalize('NFC').toLowerCase(),
-        options = /[0-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/u.test(syllable) ? [] : ['alltone'];
-      out = [...new Set(cc.spellToWord(syllable, ...options))].join(' ');
-    } else if (mode === 'stroke') {
+      })(raw);
+    else if (mode === 'sound') out = lookupPinyin(cc, text);
+    else if (mode === 'stroke') {
       const n = Number(text);
       if (!Number.isInteger(n) || n < 1 || n > 64) throw Error('请输入 1–64 的整数笔画数。');
       out = [...new Set([...cc.strokeToWord(n), ...cc.strokeToWord(n, 'trad')])].join(' ');
@@ -252,8 +249,12 @@ export function initHanzi() {
         })
         .join('\n');
     if (gen !== generation) return;
-    $('hanzi-output').value = String(out || '未找到匹配结果。');
-    recording.publish({ text: String(out || '未找到匹配结果。'), name: '汉字查询.txt' });
+    showResult(out);
+    if (!out) {
+      $('hanzi-output').value = '未找到匹配结果。';
+      setStatus('hanzi-status', '未找到匹配结果。');
+      return;
+    }
     setStatus(
       'hanzi-status',
       rows.length ? `已查询 ${rows.length} 个汉字（属性查询最多 300 字）。` : '查询完成。',
@@ -261,10 +262,12 @@ export function initHanzi() {
   });
   action('hanzi-project', 'hanzi-status', () => {
     if (!rows.length) throw Error('请先执行“逐字属性与笔顺”。');
-    const text = rows.map((r) => r[$('hanzi-property').value]).join('\n');
-    $('hanzi-output').value = text;
-    recording.publish({ text, name: '汉字属性提取.txt' });
+    const column = $('hanzi-property').value;
+    showResult(hanziColumn(rows, column), column);
+    setStatus('hanzi-status', `已提取 ${rows.length} 个汉字的属性。`);
   });
-  $('hanzi-download').onclick = () => download($('hanzi-output').value, '汉字查询.txt');
-  $('hanzi-extract').onclick = () => sendTo('extract-input', $('hanzi-output').value, 'extract');
+  $('hanzi-download').onclick = () => {
+    if (result) download(result, '汉字查询.txt');
+  };
+  $('hanzi-extract').onclick = () => sendTo('extract-input', result, 'extract');
 }

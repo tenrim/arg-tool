@@ -29,6 +29,10 @@ export function foundationInput(text, options) {
       return tokens.map((token) => parseInt(token, Number(options.base ?? 10))).join(' ');
     if (options.format === 'binary')
       return tokens.map((token) => parseInt(token, 2).toString(2).padStart(8, '0')).join(' ');
+    // A validated field denotes one byte even when zero-extended. From Hex
+    // otherwise splits each field into pairs independently of validateCodes.
+    if (options.format === 'hex')
+      return tokens.map((token) => parseInt(token, 16).toString(16).padStart(2, '0')).join(' ');
   }
   if (options.direction === 'decode' && ['ascii', 'characters', 'letters'].includes(options.family))
     return text.trim().replace(/\s+/g, ' ');

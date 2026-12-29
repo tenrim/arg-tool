@@ -224,7 +224,7 @@ export function mountReferenceBrowser(panel, tool, api) {
     };
     function showHex() {
       const r = data.hexagrams.find((r) => r.topTrigram === top && r.bottomTrigram === bottom);
-      pick({ query: r.chineseName, mode: 'hexagram', recordId: String(r.number), bits: null });
+      pick({ query: r.chineseName, mode: 'hexagram', recordId: String(r.number), lines: r.lines });
     }
     const select = (n) => {
       selected = n;
@@ -236,7 +236,7 @@ export function mountReferenceBrowser(panel, tool, api) {
         showHex();
       } else {
         const r = data.trigrams.find((t) => t.number === n);
-        pick({ query: r.chineseName, mode: 'trigram', recordId: String(n), bits: null });
+        pick({ query: r.chineseName, mode: 'trigram', recordId: String(n), lines: r.lines });
       }
     };
     function draw() {
@@ -326,7 +326,12 @@ export function mountReferenceBrowser(panel, tool, api) {
           top = r.topTrigram;
           bottom = r.bottomTrigram;
           sync();
-          pick({ query: r.chineseName, mode: 'hexagram', recordId: String(r.number), bits: null });
+          pick({
+            query: r.chineseName,
+            mode: 'hexagram',
+            recordId: String(r.number),
+            lines: r.lines,
+          });
         },
         'ref-hexagram-choice',
       );
@@ -430,7 +435,11 @@ export function mountReferenceBrowser(panel, tool, api) {
       invalidate: api.invalidateQuery,
       select: (selection) => pick(selection, false),
     });
-    plotRefresh = () => colorPicker.syncQuery(document.getElementById('colors-query').value);
+    plotRefresh = () => {
+      const value = document.getElementById('colors-query').value.trim();
+      // Only a prefixed code is unambiguous before the catalogue resolves names.
+      if (value.startsWith('#')) colorPicker.syncQuery(value);
+    };
     plotRefresh();
   }
   function buildGeology(data) {
@@ -508,6 +517,7 @@ export function mountReferenceBrowser(panel, tool, api) {
     },
     results(result) {
       tarotDeck?.syncResult(result);
+      if (result.colorHex) colorPicker?.syncQuery(result.colorHex);
       updateDetail(result);
       if (followSelection && matchMedia('(max-width:800px)').matches) scrollTo(detail);
       followSelection = false;

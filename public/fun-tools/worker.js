@@ -95,8 +95,30 @@ self.onmessage = async ({ data }) => {
       };
     } else {
       const engine = await import('./image-engine.js');
-      if (data.kind === 'scramble') result = engine.scramble(data.image, data.reverse);
-      else if (data.kind === 'shares')
+      if (data.kind === 'scramble-read' && data.format === 'webp') {
+        const { webpPixels } = await import('../image-bitmap.js');
+        const { width, height, pixels } = await webpPixels(data.file, { maxPixels: 16_000_000 });
+        result = { width, height, data: pixels };
+      } else if (data.kind === 'scramble-read') {
+        const { pngImageBytes } = await import('../image-png.js');
+        const { pngSamples, expandPngSamples } = await import('../animation/core.js');
+        const maxPixels = 16_000_000,
+          maxFile = 50 * 1024 * 1024;
+        const bytes = pngImageBytes(new Uint8Array(await data.file.arrayBuffer()), maxPixels);
+        const samples = pngSamples(bytes, 1, 1, { maxFile, maxPixels });
+        result = {
+          width: samples.width,
+          height: samples.height,
+          data: expandPngSamples(samples, { preserveDepth: true }),
+        };
+      } else if (data.kind === 'scramble') {
+        const { encodePNG } = await import('../animation/core.js');
+        const image = engine.scramble(data.image, data.reverse);
+        const blob = new Blob([encodePNG(image.data, image.width, image.height)], {
+          type: 'image/png',
+        });
+        result = { ...image, blob };
+      } else if (data.kind === 'shares')
         result = engine.visualShares(data.image, data.threshold, data.scale);
       else if (data.kind === 'pack') result = engine.fileToPixels(data.bytes);
       else if (data.kind === 'unpack') result = engine.pixelsToFile(data.image);

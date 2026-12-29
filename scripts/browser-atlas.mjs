@@ -273,9 +273,15 @@ async function musicUI(scope) {
   assert.equal(work.raw.composer.name, 'Mozart');
   assert.equal(work.raw.work.genre, 'Orchestral');
   assert.equal(work.source, 'https://api.openopus.org/work/dump.json');
+  await page.locator('#classical-music-genre').selectOption(work.raw.work.genre);
+  await ready(page, 'classical-music');
+  await page.locator('#classical-music-epoch').selectOption(work.raw.composer.epoch);
+  await ready(page, 'classical-music');
   await page.getByRole('button', { name: '查看这位作曲家的全部作品' }).click();
   await ready(page, 'classical-music');
   assert.equal(await page.locator('#classical-music-query').inputValue(), '');
+  assert.equal(await page.locator('#classical-music-genre').inputValue(), '');
+  assert.equal(await page.locator('#classical-music-epoch').inputValue(), '');
   const count = Number(
     (await page.locator('#classical-music-summary').textContent()).match(/共 (\d+) 条/)[1],
   );

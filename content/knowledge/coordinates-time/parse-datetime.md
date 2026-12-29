@@ -37,6 +37,13 @@ sources:
     language: en
     kind: implementation
     locator: Parse DateTime；format、isDST、isLeapYear、dayOfYear、week 和 quarter
+  - id: local
+    title: 日期及时区有效性
+    publisher: 迷雾工具箱
+    url: /chef-tools/date-time.js
+    language: zh-CN
+    kind: implementation
+    locator: dateTime 的日历检查与当地时刻比较
 ---
 
 ## 介绍
@@ -52,7 +59,7 @@ sources:
 地区时区可因当地规则和日期采用不同偏移。偏移不是地名本身，时区缩写也可能被不止一个地区使用。年内日序从 1 月 1 日记作第 1 天，周编号规则则可随语言区域改变，不能直接当成 ISO 周号。
 
 ## 闰日和时区实例
-<!-- sources: tz, rfc, engine -->
+<!-- sources: tz, rfc, engine, local -->
 三项都使用 YYYY-MM-DD HH:mm:ss 读取，分别观察闰年、本地偏移和无效日。
 
 :::example UTC 闰日
@@ -77,13 +84,13 @@ sources:
 [输入]
 2023-02-29 12:34:56，UTC
 [结果]
-提示日期格式无效
+提示日期或时间无效
 [说明]
 2023 不能被 4 整除，2 月没有第 29 日。
 :::
 
 ## 资料核对中的时间歧义
-<!-- sources: rfc, tz, moment -->
+<!-- sources: rfc, tz, moment, local -->
 01/02/2024 等写法可能有两种日期顺序。夏令时切换还可能使某个当地时刻不存在或出现两次。必须保留材料给出的格式、时区或偏移；资料不足时可以列明假设再比较结果。
 
 ## 常见误区

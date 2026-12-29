@@ -1,8 +1,46 @@
+// At 6 kHz the shortest mixer filter collapses to one tap. Interpolate
+// intermediate samples with a normalized windowed sinc before mixing, keeping
+// every original sample and its time. Never modify the source channel.
+function interpolateLowRate(samples) {
+  const radius = 16;
+  const output = new Float32Array(samples.length * 3);
+  const taps = Float64Array.from({ length: 2 * radius }, (_, i) => {
+    const x = Math.PI * (i - radius + 1 - 1 / 3);
+    const window = 0.42 + 0.5 * Math.cos(x / radius) + 0.08 * Math.cos((2 * x) / radius);
+    return (window * Math.sin(x)) / x;
+  });
+  const gain = taps.reduce((sum, tap) => sum + tap, 0);
+  for (let i = 0; i < samples.length; i++) {
+    let a = 0,
+      b = 0;
+    const lo = i - radius + 1;
+    // The two fractional phases (1/3 and 2/3) are mirror images.
+    for (let k = Math.max(0, -lo); k < Math.min(taps.length, samples.length - lo); k++) {
+      const sample = samples[lo + k];
+      a += sample * taps[k];
+      b += sample * taps[taps.length - 1 - k];
+    }
+    output[3 * i] = samples[i];
+    output[3 * i + 1] = a / gain;
+    output[3 * i + 2] = b / gain;
+  }
+  return output;
+}
+
 // Mix to complex baseband, then differentiate phase. Three sliding low-pass
 // stages reject the negative frequency image without a per-pixel FFT.
 export function demodulate(samples, rate) {
   if (!Number.isFinite(rate) || rate < 6000 || rate > 384000 || !samples?.length)
     throw Error('音频为空或采样率不适合 SSTV。');
+  // Silence after the transmission is not scan time. Preserve the leading
+  // delay and every sample in the original channel, including black tones.
+  let end = samples.length;
+  while (end && samples[end - 1] === 0) end--;
+  samples = samples.subarray(0, end);
+  if (rate < 8000) {
+    samples = interpolateLowRate(samples);
+    rate *= 3;
+  }
   const step = Math.max(1, Math.floor(rate / 10000)),
     perMs = rate / step / 1000;
   const frequencies = new Float32Array(Math.ceil(samples.length / step));
@@ -72,6 +110,18 @@ export function demodulate(samples, rate) {
     if (i >= 2 * half) f[i - half] = sum / (2 * half + 1);
   }
   return { f, perMs, duration: k / perMs };
+}
+
+// Require sustained carrier in a short window. A click after a silent tail
+// cannot complete a scan, whereas a continuous 1500 Hz black scan is valid.
+export function hasCarrier({ f, perMs }, ms) {
+  const first = Math.max(0, Math.round((ms - 2) * perMs));
+  const last = Math.min(f.length, Math.round((ms + 2) * perMs));
+  let active = 0;
+  for (let i = first; i < last; i++) {
+    if (f[i] > 900 && f[i] < 2700) active++;
+  }
+  return active > (last - first) / 2 && last > first;
 }
 
 export function mean(signal, ms, window) {

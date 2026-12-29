@@ -1,5 +1,6 @@
 import { planMedia, MEDIA_TYPES, mediaSummary, frameTimestamps } from './commands.js';
 import { MULTI_MODES, detectionReport } from './editing.js';
+import { clipSubtitles, readFrameTable, frameOptions } from './timeline.js';
 let coreBytes;
 let preparation;
 async function readCore(signal) {
@@ -48,6 +49,23 @@ async function takeCore(signal) {
 }
 export const INPUT_LIMIT = 256 * 1024 * 1024;
 export const OUTPUT_LIMIT = 256 * 1024 * 1024;
+// A valid RIFF header can be written even when the encoder received no samples.
+function hasWaveSamples(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 12 || view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57415645)
+    return false;
+  let block = 0;
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const id = view.getUint32(at),
+      size = view.getUint32(at + 4, true);
+    at += 8;
+    if (size > bytes.length - at) return false;
+    if (id === 0x666d7420 && size >= 16) block = view.getUint16(at + 12, true);
+    if (id === 0x64617461) return block > 0 && size >= block;
+    at += size + (size & 1);
+  }
+  return false;
+}
 export function mediaJob() {
   const controller = new AbortController();
   let engine,
@@ -198,8 +216,37 @@ export function mediaJob() {
           logs,
           summary,
         };
-      const jobs = planMedia(options, metadata),
-        existing = new Set((await engine.listDir('/')).map((x) => x.name));
+      const jobs = planMedia(options, metadata);
+      if (jobs.some((job) => job.timing)) {
+        notify('正在读取视频帧的实际显示时间…');
+        const code = await engine.ffprobe([
+          '-protocol_whitelist',
+          'file,pipe',
+          '-v',
+          'error',
+          '-select_streams',
+          'v',
+          '-show_entries',
+          'frame=stream_index,best_effort_timestamp_time,pkt_duration_time',
+          '-of',
+          'csv=p=1',
+          '-o',
+          'timeline.csv',
+          'input',
+        ]);
+        check();
+        if (code !== 0 && code !== -1) throw Error('无法读取视频帧时间。');
+        const csv = new TextDecoder().decode(await engine.readFile('timeline.csv'));
+        await engine.deleteFile('timeline.csv');
+        check();
+        const table = readFrameTable(csv, Number(metadata.format.start_time) || 0);
+        for (const job of jobs) {
+          if (!job.timing) continue;
+          const filters = frameOptions(table, job.timing, /\.(mkv|webm)$/.test(job.name));
+          job.args.splice(-1, 0, ...filters);
+        }
+      }
+      const existing = new Set((await engine.listDir('/')).map((x) => x.name));
       const detections = [];
       for (let i = 0; i < jobs.length; i++) {
         check();
@@ -213,10 +260,15 @@ export function mediaJob() {
         check();
         if (exit !== 0)
           throw Error(`FFmpeg 处理失败（退出码 ${exit}），请查看完整日志中的格式／编解码器错误。`);
+        if (
+          !custom &&
+          !jobs[i].detection &&
+          /(?:^|\n)Output file is empty,/i.test(logs.slice(logStart))
+        )
+          throw Error('所选时间范围没有可导出的媒体内容，请检查轨道和范围。');
         if (jobs[i].detection)
           detections.push({
-            type: jobs[i].detection,
-            duration: jobs[i].duration,
+            ...jobs[i].detection,
             logs: logs.slice(logStart),
           });
       }
@@ -246,17 +298,25 @@ export function mediaJob() {
         .map((x) => x.name)
         .sort();
       if (!generated.length) throw Error('没有生成输出文件，请检查轨道、时间范围或命令。');
+      if (options.mode === 'frames' && generated.length > Number(options.maxFrames))
+        throw Error(
+          `实际提取 ${generated.length} 帧，超过设定的 ${options.maxFrames} 帧，未发布不完整结果。`,
+        );
       let total = 0;
       for (const name of generated) {
         check();
-        const bytes = await engine.readFile(name);
+        let bytes = await engine.readFile(name);
         check();
+        if (jobs[0].subtitleRange && name === jobs[0].name)
+          bytes = clipSubtitles(bytes, jobs[0].subtitleRange);
         total += bytes.byteLength;
         if (total > OUTPUT_LIMIT || generated.length > 1000)
           throw Error(
             '完整输出超过浏览器保护上限（256 MB／1000 个文件），未发布不完整结果；请缩小范围。',
           );
         if (!bytes.byteLength) throw Error('输出文件为空：' + name + '；请检查时间范围。');
+        if (!custom && /\.wav$/i.test(name) && !hasWaveSamples(bytes))
+          throw Error(`输出文件没有有效音频采样：${name}，请检查轨道和时间范围。`);
         output.push(
           new File([bytes], name, {
             type: MEDIA_TYPES[name.split('.').pop().toLowerCase()] || 'application/octet-stream',

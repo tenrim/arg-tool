@@ -48,13 +48,35 @@ function selectedFiles(input) {
     size: file.size,
   }));
 }
-function picker(label, changed, folder = false) {
-  const input = Input({
-    type: 'file',
-    attrs: { multiple: true, 'aria-label': label, ...(folder ? { webkitdirectory: '' } : {}) },
-    on: { change: () => changed(selectedFiles(input)) },
+function selectionLabel(files) {
+  if (!files.length) return '尚未选择文件';
+  const first = files.slice(0, 3).map((entry) => entry.path);
+  return `${files.length} 个文件 · ${first.join('、')}${files.length > 3 ? '…' : ''}`;
+}
+function pickers(fileLabel, folderLabel, changed) {
+  const inputs = [];
+  const children = [fileLabel, folderLabel].map((label, index) => {
+    const folder = index === 1;
+    const input = Input({
+      type: 'file',
+      attrs: { multiple: true, 'aria-label': label, ...(folder ? { webkitdirectory: '' } : {}) },
+      on: {
+        // The controller owns the last confirmed selection. A fresh chooser
+        // can confirm the same path again, while Cancel leaves that list intact.
+        click: () => {
+          input.value = '';
+        },
+        change: () => {
+          if (!input.files.length) return;
+          for (const peer of inputs) if (peer !== input) peer.value = '';
+          changed(selectedFiles(input), folder);
+        },
+      },
+    });
+    inputs.push(input);
+    return FilePicker({ input, triggerLabel: label, showFilename: false });
   });
-  return FilePicker({ input, triggerLabel: label, showFilename: false });
+  return Toolbar({ children });
 }
 function workspace(host, meta) {
   const status = Status({ id: meta.id + '-status' });
@@ -97,7 +119,10 @@ function workspace(host, meta) {
     id: meta.id + '-record',
     panel,
     anchor: resultCard,
-    onLeave: () => invalidate(false),
+    onLeave: () => {
+      if (busy) updateStatus(status, '已停止。');
+      invalidate(false);
+    },
   });
   function invalidate(clear = true) {
     revision++;
@@ -161,20 +186,13 @@ function mountComparison(host) {
       id: 'file-versions-mode-' + index,
       children: [Option('直接比较所选文件', 'files'), Option('展开一个 ZIP 的全部文件', 'zip')],
     });
-    const change = (files) => {
+    const change = (files, folder) => {
       ui.invalidate();
       item.files = files;
+      item.folder = folder;
       visual.clear();
       syncComparison();
-      updateStatus(
-        count,
-        files.length
-          ? `${files.length} 个文件 · ${files
-              .slice(0, 3)
-              .map((entry) => entry.path)
-              .join('、')}${files.length > 3 ? '…' : ''}`
-          : '尚未选择文件',
-      );
+      updateStatus(count, selectionLabel(files));
     };
     const encoding = Select({
       id: 'file-versions-encoding-' + index,
@@ -194,12 +212,7 @@ function mountComparison(host) {
     item.card = Card({
       title: label,
       children: [
-        Toolbar({
-          children: [
-            picker('选择' + label + '文件或 ZIP', change),
-            picker('选择' + label + '文件夹', change, true),
-          ],
-        }),
+        pickers('选择' + label + '文件或 ZIP', '选择' + label + '文件夹', change),
         count,
         Field({ label: '比较方式', control: mode }),
         encodingField,
@@ -207,7 +220,26 @@ function mountComparison(host) {
     });
     return item;
   });
+  const matching = Select({
+    id: 'file-versions-matching',
+    children: [
+      Option('直接比较文件内容，忽略文件名差异', 'contents'),
+      Option('按文件名匹配，识别增删和疑似改名', 'paths'),
+    ],
+  });
+  const matchingField = Field({ label: '单文件匹配方式', control: matching });
+  let compareSingle = false;
+  matching.onchange = () => {
+    ui.invalidate();
+    syncComparison();
+  };
   function syncComparison() {
+    const single = sides.every(
+      (s) => s.mode.value === 'files' && !s.folder && s.files.length === 1,
+    );
+    const differentNames = single && sides[0].files[0].path !== sides[1].files[0].path;
+    matchingField.hidden = !differentNames;
+    compareSingle = single && (!differentNames || matching.value === 'contents');
     const pdfPair = sides.every(
       (s) =>
         s.mode.value === 'files' &&
@@ -216,12 +248,13 @@ function mountComparison(host) {
     );
     visual.root.hidden = !pdfPair;
     if (pdfPair) visual.root.open = true;
-    ui.run.textContent = pdfPair ? '比较文件字节' : '比较版本';
+    ui.run.textContent = compareSingle ? '比较文件字节' : '比较版本';
   }
   syncComparison();
   ui.controls.append(
     FormGrid({ children: sides.map((s) => s.card) }),
     visual.root,
+    matchingField,
     Toolbar({ children: [ui.run, ui.stop] }),
   );
   ui.result.append(
@@ -229,8 +262,9 @@ function mountComparison(host) {
   );
   ui.run.onclick = async () => {
     ui.invalidate();
-    const rows = await ui.execute({
+    const comparison = await ui.execute({
       action: 'compare',
+      compareSingle,
       before: sides[0].files,
       after: sides[1].files,
       beforeZip: sides[0].mode.value === 'zip',
@@ -238,8 +272,16 @@ function mountComparison(host) {
       beforeEncoding: sides[0].encoding.value,
       afterEncoding: sides[1].encoding.value,
     });
-    if (!rows) return;
-    const json = JSON.stringify({ format: 'mist-file-comparison-v1', rows }, null, 2);
+    if (!comparison) return;
+    const { rows, nameEncodings } = comparison;
+    const encodings = nameEncodings
+      .map((value, i) => (value ? `${i === 0 ? '旧版本' : '新版本'} ${value.toUpperCase()}` : ''))
+      .filter(Boolean);
+    const json = JSON.stringify(
+      { format: 'mist-file-comparison-v1', rows, ...(encodings.length ? { nameEncodings } : {}) },
+      null,
+      2,
+    );
     const filter = Select({
       attrs: { 'aria-label': '差异筛选' },
       children: ['全部', '修改', '新增', '删除', '疑似改名', '相同'].map((x) => Option(x, x)),
@@ -254,7 +296,7 @@ function mountComparison(host) {
               children: [
                 Box({
                   tag: 'summary',
-                  text: `${r.kind} · ${r.before || r.after}${r.kind === '疑似改名' ? ' → ' + r.after : ''}`,
+                  text: `${r.kind} · ${r.before || r.after}${r.before && r.after && r.before !== r.after ? ' → ' + r.after : ''}`,
                 }),
               ],
             });
@@ -300,7 +342,13 @@ function mountComparison(host) {
     ui.recording.publish({ text: json, name: '文件版本比较.json' });
     updateStatus(
       ui.status,
-      `比较完成，共 ${rows.length} 项；改名仅表示内容完全相同的唯一候选。`,
+      `比较完成，共 ${rows.length} 项。` +
+        (compareSingle
+          ? '已直接比较两份文件的全部字节。'
+          : '按相对路径匹配，疑似改名仅表示内容完全相同的唯一候选。') +
+        (encodings.length
+          ? `部分文件名无 Unicode 标记（${encodings.join('、')}）。请先核对文件名编码，旧中文 ZIP 可改选 GB18030 / GBK 后再比较。`
+          : ''),
       'success',
     );
   };
@@ -309,6 +357,7 @@ function mountBatch(host) {
   const ui = workspace(host, FILE_TASKS[1]);
   let files = [],
     rows = [];
+  const count = Status({ id: 'file-batch-selection', text: selectionLabel(files) });
   const folder = folderTools(() => files);
   const columns = materialInput('number', 4, { min: 1, max: 12 });
   const contact = section('图片联系表', '生成带文件名的联系表', async (ctx) => {
@@ -323,18 +372,14 @@ function mountBatch(host) {
       ctx.check,
     );
     ctx.check();
-    let url;
-    ctx.keep(() => {
-      if (url) URL.revokeObjectURL(url);
-    });
     const view = inspectCell(
       sheet,
       actualColumns,
       files.map((e) => e.path),
       (i, detail) => {
-        if (url) URL.revokeObjectURL(url);
-        url = URL.createObjectURL(files[i].file);
+        const url = URL.createObjectURL(files[i].file);
         const img = Box({ tag: 'img', attrs: { src: url, alt: files[i].path } });
+        onDisconnect(img, () => URL.revokeObjectURL(url));
         img.style.maxWidth = '100%';
         detail.replaceChildren(
           img,
@@ -366,12 +411,10 @@ function mountBatch(host) {
     value: 0.9,
     attrs: { min: 0.1, max: 1, step: 0.05 },
   });
+  const qualityField = Field({ label: 'JPEG / WebP 质量', control: quality });
   const imageOptions = FormGrid({
     hidden: true,
-    children: [
-      Field({ label: '最长边（不放大）', control: maxEdge }),
-      Field({ label: 'JPEG / WebP 质量', control: quality }),
-    ],
+    children: [Field({ label: '最长边（不放大）', control: maxEdge }), qualityField],
   });
   const list = Box();
   const retry = Button({
@@ -428,6 +471,7 @@ function mountBatch(host) {
     rows = files.map(() => ({}));
     ui.result.append(Toolbar({ children: [retry, pack] }), list);
     imageOptions.hidden = !operation.value.startsWith('image-');
+    qualityField.hidden = operation.value === 'image-png';
     draw();
   };
   const choose = (values) => {
@@ -440,17 +484,25 @@ function mountBatch(host) {
       reset();
       updateStatus(ui.status, error.message, 'error');
     }
+    updateStatus(count, selectionLabel(files));
   };
   const batchActions = Toolbar({ children: [ui.run, ui.stop] });
   ui.controls.append(
-    Toolbar({ children: [picker('选择多个文件', choose), picker('选择文件夹', choose, true)] }),
+    pickers('选择多个文件', '选择文件夹', choose),
+    count,
     Field({ label: '批量操作', control: operation }),
     folder.root,
     contact.root,
     imageOptions,
     batchActions,
   );
-  operation.onchange = maxEdge.oninput = quality.oninput = reset;
+  operation.onchange =
+    maxEdge.oninput =
+    quality.oninput =
+      ({ detail }) => {
+        if (detail?.uiSource === 'navigation' && detail.unchanged) return;
+        reset();
+      };
   ui.stop.addEventListener('click', draw);
   async function run(failedOnly = false) {
     if (!files.length) {
@@ -458,6 +510,7 @@ function mountBatch(host) {
       return;
     }
     if (!failedOnly) reset();
+    else ui.recording.clear();
     const selected = files
       .map((f, index) => ({ ...f, index }))
       .filter((f) => !failedOnly || !rows[f.index].bytes);
@@ -478,10 +531,15 @@ function mountBatch(host) {
     const done = await work;
     draw();
     if (done) {
-      const count = rows.filter((r) => r.bytes).length;
+      const successful = rows.filter((r) => r.bytes);
+      const count = successful.length;
+      if (count)
+        ui.recording.publish(() => ({
+          files: successful.map(({ name, bytes }) => new File([bytes], name)),
+        }));
       updateStatus(
         ui.status,
-        `处理结束：成功 ${count} / ${rows.length} 项。${count < rows.length ? '失败项可单独重试。' : ''}`,
+        `处理结束：成功 ${count} / ${rows.length} 项。${count ? '可从成功项中选择文件加入笔记、白板或脑图。' : ''}${count < rows.length ? '失败项可单独重试。' : ''}`,
         count === rows.length ? 'success' : 'error',
       );
     }

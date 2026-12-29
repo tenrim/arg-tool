@@ -269,8 +269,12 @@ try {
         document.querySelector('#number-integer-input').value.includes('F(20)'),
       );
       await page.locator('#number-integer-action').selectOption('evaluate');
+      const batchSource = page.locator('#number-integer-batch-file ~ [data-ui=file-name]');
+      assert.equal(await batchSource.textContent(), 'numbers.txt');
+      assert.equal(await page.locator('#number-integer-batch-file').inputValue(), '');
       assert.match(await run('integer'), /6[\s\S]*6765/);
       await page.locator('#number-integer-input').fill('x=1;x=x+1;x<=1002;x');
+      assert.equal(await batchSource.textContent(), '尚未选择文件');
       await run('integer');
       assert.equal(await page.locator('#number-integer-continue').isVisible(), true);
       await page.locator('#number-integer-continue').click();

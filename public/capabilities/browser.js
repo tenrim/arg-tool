@@ -195,10 +195,9 @@ export function mountCapabilityBrowser(
         .querySelector(`[data-capability-group="${selectedGroup}"]`)
         ?.scrollIntoView({ block: 'start' });
   }
-  let previousQuery = '';
   input.addEventListener('input', () => {
-    if (!previousQuery && input.value.trim()) selected = '';
-    previousQuery = input.value.trim();
+    // Typing in a category searches that category, including an explicit
+    // knowledge view even when global search excludes articles.
     selectedGroup = '';
     render();
   });
@@ -243,7 +242,6 @@ export function mountCapabilityBrowser(
       selected = category;
       selectedGroup = group;
       input.value = '';
-      previousQuery = '';
       render();
     },
     setRetryAction(action) {
@@ -251,7 +249,6 @@ export function mountCapabilityBrowser(
     },
     search(value) {
       input.value = value;
-      previousQuery = String(value).trim();
       selected = '';
       selectedGroup = '';
       render();

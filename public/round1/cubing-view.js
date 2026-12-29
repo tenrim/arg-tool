@@ -39,6 +39,7 @@ export function validateCubeRecord(value) {
     !value ||
     value.format !== 'mist-cube-observation' ||
     value.version !== 1 ||
+    typeof value.puzzle !== 'string' ||
     !Object.hasOwn(puzzles, value.puzzle) ||
     !['3D', '2D'].includes(value.view) ||
     typeof value.algorithm !== 'string' ||
@@ -92,7 +93,10 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
       text,
       on: {
         click: () => {
-          if (id !== 'cube-play') playing = false;
+          if (id !== 'cube-play') {
+            playing = false;
+            clearTimeout(playTimer);
+          }
           click();
         },
       },
@@ -107,10 +111,7 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
       playing = true;
       run('inspect', position >= total ? 0 : position + 1);
     }),
-    stop = btn('cube-stop', '停止', () => {
-      clear();
-      updateStatus(status, '已停止，公式与当前步数保留。');
-    });
+    stop = btn('cube-stop', '停止', stopPlayback);
   const root = Card({
     id: 'cubing-native',
     title: '魔方与异形谜题观察',
@@ -129,6 +130,7 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
           btn('cube-reset', '复原状态', () => {
             setTextareaValue(setup, '');
             setTextareaValue(input, '');
+            wipe();
             run('inspect', 0);
           }),
         ],
@@ -184,10 +186,12 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
     total = 0,
     leaves = [],
     record = null,
+    recordText = '',
+    appending = false,
     playing = false;
   const recording = resultRecording({ id: 'cubing-native-result', anchor: positionText, panel }),
     motion = matchMedia('(prefers-reduced-motion: reduce)');
-  function clear({ keepPlaying = false } = {}) {
+  function clear({ keepPlaying = false, keepResult = false } = {}) {
     revision++;
     worker?.terminate();
     worker = null;
@@ -195,9 +199,26 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
     clearTimeout(playTimer);
     player?.pause();
     if (!keepPlaying) playing = false;
-    record = null;
+    appending = false;
     recording.clear();
+    if (keepResult) return;
+    record = null;
+    recordText = '';
     setTextareaValue(output, '');
+  }
+  function publish() {
+    if (record) recording.publish({ text: recordText, name: '魔方观察记录.json' });
+  }
+  function retainObservation() {
+    // A proposed step has no effect on the most recent completed observation.
+    // Cancel in-flight work and issue a fresh lease for that exact position.
+    clear({ keepResult: true });
+    if (record) view.value = record.view;
+    publish();
+  }
+  function stopPlayback() {
+    retainObservation();
+    updateStatus(status, record ? '已停止，公式与当前步数保留。' : '已停止，输入保留。');
   }
   function wipe() {
     clear();
@@ -210,18 +231,30 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
     prev.disabled = next.disabled = true;
     selectSources(puzzle.value === '3x3x3');
   }
-  async function run(action = 'inspect', step = position) {
-    clear({ keepPlaying: true });
+  async function run(action = 'inspect', step = position, { branch, imported } = {}) {
+    const candidate = imported ?? {
+      puzzle: puzzle.value,
+      view: view.value,
+      setup: setup.value,
+      algorithm: branch ?? input.value,
+    };
+    clear({ keepPlaying: true, keepResult: true });
+    appending = branch !== undefined;
     const current = revision;
+    function fail(reason) {
+      if (current !== revision) return;
+      retainObservation();
+      const prefix = imported
+        ? '无法载入观察记录。'
+        : branch !== undefined
+          ? '未追加，原公式已保留。'
+          : '';
+      updateStatus(status, prefix + reason, 'error');
+    }
     try {
       worker = takeWorker(new URL('./cubing-worker.js', import.meta.url), { type: 'module' });
       updateStatus(status, '正在载入形状与状态…');
-      timer = setTimeout(() => {
-        if (current === revision) {
-          clear();
-          updateStatus(status, '超过 60 秒，已停止。', 'error');
-        }
-      }, 60000);
+      timer = setTimeout(() => fail('超过 60 秒，已停止。'), 60000);
       worker.onmessage = async ({ data }) => {
         if (current !== revision) return;
         worker.terminate();
@@ -230,11 +263,13 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
         try {
           if (data.error) throw Error(data.error);
           const value = data.result;
+          if (branch !== undefined && value.expandedCount !== step)
+            throw Error('请每次追加一步转动。');
+          if (imported && value.position !== step) throw Error('记录的位置超出公式步数。');
           const m = await import('../vendor/round1/cubing/lib/cubing/twisty/index.js');
           if (current !== revision) return;
-          position = value.position;
-          total = value.expandedCount;
-          leaves = value.leaves;
+          const colors = candidate.puzzle === '3x3x3' ? await facelets(value.effective) : null;
+          if (current !== revision) return;
           const visual = [
             'clock',
             'square1',
@@ -242,14 +277,16 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
             'melindas2x2x2x2',
             'tri_quad',
             'loopover',
-          ].includes(puzzle.value)
+          ].includes(candidate.puzzle)
             ? '2D'
-            : view.value;
-          if (!player || player.dataset.puzzle !== puzzle.value || player.dataset.view !== visual) {
-            player?.pause();
-            player?.remove();
-            player = new m.TwistyPlayer({
-              puzzle: puzzle.value,
+            : candidate.view;
+          if (
+            !player ||
+            player.dataset.puzzle !== candidate.puzzle ||
+            player.dataset.view !== visual
+          ) {
+            const replacement = new m.TwistyPlayer({
+              puzzle: candidate.puzzle,
               alg: '',
               experimentalSetupAlg: value.effective,
               visualization: visual,
@@ -258,13 +295,24 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
               hintFacelets: 'none',
               experimentalInitialHintFaceletsAnimation: 'none',
             });
-            player.dataset.puzzle = puzzle.value;
+            player = replacement;
+            player.dataset.puzzle = candidate.puzzle;
             player.dataset.view = visual;
             player.setAttribute('aria-label', '当前谜题的' + visual + '观察视图');
             host.replaceChildren(player);
           } else player.experimentalSetupAlg = value.effective;
-          const colors = puzzle.value === '3x3x3' ? await facelets(value.effective) : null;
-          if (current !== revision) return;
+          // Commit inputs and the observation together, after validation of
+          // the full formula, including the suffix beyond the displayed step.
+          if (imported) {
+            puzzle.value = candidate.puzzle;
+            view.value = candidate.view;
+            setTextareaValue(setup, candidate.setup);
+          }
+          if (imported || branch !== undefined) setTextareaValue(input, value.algorithm);
+          appending = false;
+          position = value.position;
+          total = value.expandedCount;
+          leaves = value.leaves;
           selectSources(colors !== null);
           record = {
             format: 'mist-cube-observation',
@@ -282,9 +330,9 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
             position + ' / ' + total + ' 步' + (value.solved ? ' · 已复原' : '');
           prev.disabled = position === 0;
           next.disabled = position === total;
-          const text = JSON.stringify({ ...record, formulaResult: value.output }, null, 2);
-          setTextareaValue(output, text);
-          recording.publish({ text, name: '魔方观察记录.json' });
+          recordText = JSON.stringify({ ...record, formulaResult: value.output }, null, 2);
+          setTextareaValue(output, recordText);
+          publish();
           updateStatus(
             status,
             '可拖动旋转观察；' +
@@ -295,31 +343,22 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
             playTimer = setTimeout(() => run('inspect', position + 1), 650);
           else playing = false;
         } catch (e) {
-          if (current === revision) {
-            clear();
-            updateStatus(status, e.message, 'error');
-          }
+          fail(e.message || String(e));
         }
       };
       worker.onerror = (e) => {
         e.preventDefault();
-        if (current === revision) {
-          clear();
-          updateStatus(status, e.message, 'error');
-        }
+        fail(e.message);
       };
       worker.postMessage({
-        puzzle: puzzle.value,
-        input: input.value,
-        setup: setup.value,
+        puzzle: candidate.puzzle,
+        input: candidate.algorithm,
+        setup: candidate.setup,
         position: step,
         action,
       });
     } catch (e) {
-      if (current === revision) {
-        clear();
-        updateStatus(status, e.message, 'error');
-      }
+      fail(e.message || String(e));
     }
   }
   function appendMove() {
@@ -333,9 +372,13 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
       return;
     }
     playing = false;
-    setTextareaValue(input, [...leaves.slice(0, position), move].join(' '));
-    run('inspect', position + 1);
+    run('inspect', position + 1, { branch: [...leaves.slice(0, position), move].join(' ') });
   }
+  manual.addEventListener('input', () => {
+    if (!appending) return;
+    retainObservation();
+    updateStatus(status, '');
+  });
   function save() {
     if (!record) {
       updateStatus(status, '请先载入状态。', 'error');
@@ -349,24 +392,21 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
     setTimeout(() => URL.revokeObjectURL(u), 1000);
   }
   file.onchange = async () => {
-    clear();
-    const current = revision,
-      f = file.files[0];
+    const f = file.files[0];
     if (!f) return;
+    file.value = '';
+    clear({ keepResult: true });
+    const current = revision;
+    updateStatus(status, '正在读取观察记录…');
     try {
       if (f.size > 4 * 1024 * 1024) throw Error('观察记录最多 4 MB。');
       const value = validateCubeRecord(JSON.parse(await f.text()));
       if (current !== revision) return;
-      puzzle.value = value.puzzle;
-      view.value = value.view;
-      setTextareaValue(setup, value.setup);
-      setTextareaValue(input, value.algorithm);
-      playing = false;
-      run('inspect', value.position);
+      run('inspect', value.position, { imported: value });
     } catch (e) {
-      if (current === revision) updateStatus(status, e.message, 'error');
-    } finally {
-      if (current === revision) file.value = '';
+      if (current !== revision) return;
+      retainObservation();
+      updateStatus(status, e.message, 'error');
     }
   };
   for (const n of [puzzle, input, setup]) n.addEventListener('input', wipe);
@@ -385,10 +425,10 @@ export function mountCubing(panel, { facelets = async () => null, selectSources 
       }
     },
     reduced = () => {
-      if (motion.matches) clear();
+      if (motion.matches && playing) stopPlayback();
     };
   const hidden = () => {
-    if (document.hidden) clear();
+    if (document.hidden) stopPlayback();
   };
   document.addEventListener('visibilitychange', hidden);
   motion.addEventListener('change', reduced);

@@ -995,6 +995,7 @@ try {
         const rows = [];
         for (const [mode, text] of [
           ['properties', '永'],
+          ['properties', '永𠮷'],
           ['component', '木木'],
           ['sound', 'yong3'],
           ['stroke', '5'],
@@ -1009,19 +1010,37 @@ try {
           ]);
           rows.push({
             mode,
+            source: text,
             text: report.nodes.find((node) => node.id === report.resultId)?.artifact?.text,
             errors: report.errors,
           });
         }
+        const invalid = await session.runPlan({ type: 'text', text: 'shǎn3' }, [
+          { adapter: 'puzzle/hanzi-lookup:sound', params: {} },
+        ]);
+        const { PUZZLE_PROFILES } = await import('/clue-analysis/puzzle-profiles.js');
+        const accepts = PUZZLE_PROFILES.find((p) => p.id === 'hanzi-lookup:properties').matches;
         session.dispose();
-        return rows;
+        return {
+          rows,
+          invalid: invalid.errors[0],
+          boundary: [accepts('𠮷'.repeat(2000)), accepts('𠮷'.repeat(2001))],
+        };
       });
-      for (const row of result) {
+      assert.equal(result.invalid?.code, 'INPUT_INVALID');
+      assert.match(result.invalid.message, /声调只标一次/);
+      assert.deepEqual(result.boundary, [true, false]);
+      for (const row of result.rows) {
         assert.equal(row.errors.length, 0, JSON.stringify(row));
         assert.equal(typeof row.text, 'string', row.mode);
         if (row.mode === 'properties') {
           assert.match(row.text, /5 笔/);
           assert.match(row.text, /6C38/);
+          if (row.source.includes('𠮷')) {
+            assert.match(row.text, /𠮷[\s\S]*五笔：未收录\n码点：U\+20BB7/);
+            assert(!row.text.includes('undefined'));
+          }
+          assert(!row.text.includes('五笔：/'));
         }
         if (row.mode === 'component') assert.match(row.text, /林/);
         if (row.mode === 'sound' || row.mode === 'stroke') assert.match(row.text, /永/);

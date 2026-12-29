@@ -3,9 +3,20 @@
 const startup = document.getElementById('app-startup');
 const message = document.getElementById('startup-message');
 const retry = document.getElementById('startup-retry');
-retry.href = location.href;
+if (!retry.dataset.retryBound) {
+  retry.form.removeAttribute('target');
+  retry.textContent = '重新加载';
+  retry.form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    location.reload();
+  });
+}
 
 try {
+  // A failed request can still leave an empty CSSStyleSheet on the link.
+  // Only ui-theme.css defines this required token before workspace styles load.
+  if (!getComputedStyle(document.documentElement).getPropertyValue('--bg').trim())
+    throw Error('基础样式载入失败');
   // Present the loader before introducing workspace CSS, web fonts or the app graph.
   if (!document.hidden)
     await new Promise((resolve) => {
@@ -114,6 +125,7 @@ try {
   document.documentElement.dataset.startupState = 'ready';
   performance.mark('arg:startup-ready');
 } catch {
+  startup.hidden = false;
   startup.dataset.state = 'error';
   startup.setAttribute('aria-busy', 'false');
   startup.setAttribute('role', 'alert');

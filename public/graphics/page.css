@@ -97,6 +97,9 @@
   visibility: hidden;
   pointer-events: none;
 }
+.graphic-mindmap me-tpc > .text {
+  overflow-wrap: anywhere;
+}
 .graphic-mindmap .context-menu .menu-list {
   max-height: min(65dvh, 440px);
   overflow: auto;

@@ -161,6 +161,8 @@ export function mountToolSearch(header, navigate) {
         : total
           ? `${total} 项匹配${matches.length > 30 ? ' · 显示前 30 项工具' : ''}`
           : '没有匹配项，请换一个名称或用途。';
+    list.scrollTop = 0;
+    popover.scrollTop = 0;
     highlight();
   }
   function load() {
@@ -241,10 +243,22 @@ export function mountToolSearch(header, navigate) {
     }
   });
   listen(document, 'keydown', (event) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
-      event.preventDefault();
-      open();
-    }
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.repeat ||
+      event.altKey ||
+      event.shiftKey ||
+      !(event.ctrlKey || event.metaKey) ||
+      event.key.toLowerCase() !== 'k' ||
+      // Only navigation dialogs participate in the synchronous
+      // arg:searchopen handoff. Leave editor and confirmation keys alone.
+      document.querySelector('dialog[open]:not([data-search-handoff])')
+    )
+      return;
+    event.preventDefault();
+    open();
   });
   listen(document, 'pointerdown', (event) => {
     if (!root.contains(event.target)) close();

@@ -27,13 +27,51 @@ export function panelTaskTitle(registry, panel, capabilityId) {
   return (registry.byId.get(capabilityId) || selectPanelTask(registry, panel).entry)?.title;
 }
 
-// Page IDs remain valid preference keys. They select a task, never an aggregate
-// renderer. Only task identity is remembered; controllers retain private input.
-export function selectPanelTask(registry, panel, { remembered, operation } = {}) {
+// These bookmarks predate the current panel / task split. Other group links
+// still carry a real route on the task, a topic member or an operation.
+const formerPaths = new Map([
+  ['text', 'native:cyberchef'],
+  ['pipeline', 'native:cyberchef'],
+  ['instruments', 'native:audio-play'],
+  ['qrrepair', 'native:image-qr'],
+  ['file/hex', 'native:hex-editor'],
+  // Numeric primitives moved into recipes. The only standalone operation
+  // remaining on the old panel (Analyse UUID) cannot represent either group.
+  ['mathlab/maths', 'native:qalculate'],
+  ['mathlab/units', 'native:units-everyday'],
+]);
+
+function isTool(entry) {
+  return entry && entry.listed !== false && entry.category !== 'knowledge';
+}
+
+function groupSelection(registry, path) {
+  for (const entry of registry.entries) {
+    if (!isTool(entry)) continue;
+    const member = entry.variants?.find((item) => item.route === path);
+    if (member) return resolveCapability(registry, entry.id, undefined, undefined, member.id);
+    if (entry.topicKind === 'operation') {
+      const op = entry.sourceOperationIds.find(
+        (id) => registry.operationTargets.get(id)?.route === path,
+      );
+      if (op) return resolveCapability(registry, entry.id, op);
+    } else if (entry.route === path) return resolveCapability(registry, entry.id);
+  }
+  return {};
+}
+
+// Only a bare panel has no explicit destination. It may restore a remembered
+// task identity; controllers retain private input.
+export function selectPanelTask(registry, path, { remembered, operation } = {}) {
+  if (formerPaths.has(path)) {
+    const selection = resolveCapability(registry, formerPaths.get(path));
+    return isTool(selection.entry) ? selection : {};
+  }
+  if (path.includes('/')) return groupSelection(registry, path);
+  const panel = path;
   const entries = registry.entries.filter(
     (entry) =>
-      entry.listed !== false &&
-      entry.category !== 'knowledge' &&
+      isTool(entry) &&
       (entry.open.panel === panel || entry.variants?.some((member) => member.open.panel === panel)),
   );
   const previous =

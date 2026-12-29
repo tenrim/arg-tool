@@ -270,7 +270,12 @@ export function createOnlineQueryService({
           records,
           fetchedAt: new Date(now()).toISOString(),
           sourceURL: url.href,
-          nextStart: records.length === 10 && start < 10000 ? start + 10 : null,
+          nextStart:
+            records.length === 10 &&
+            start < 10000 &&
+            (total === null || start + records.length < total)
+              ? start + 10
+              : null,
           total,
         });
       } catch (error) {

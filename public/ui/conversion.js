@@ -1,6 +1,6 @@
 import { Box, Card, FormGrid, SplitView, Toolbar } from './layout.js';
 import { Button, Field, Textarea } from './controls.js';
-import { Status } from './feedback.js';
+import { Status, updateStatus } from './feedback.js';
 import { bindRunShortcut } from './shortcuts.js';
 
 // Shared composition only. Engines, revision state and format rules belong to
@@ -64,13 +64,14 @@ export function ConversionWorkbench({
   settings = [],
   inputLabel = '输入',
   resultLabel = '结果',
+  inputLimit = { codeUnits: 65536 },
 } = {}) {
   const input = Textarea({
     id: id + '-input',
     autoSize: true,
     minRows: 4,
     maxRows: 12,
-    attrs: { spellcheck: 'false', maxlength: 65536 },
+    attrs: { spellcheck: 'false' },
   });
   const output = Textarea({
     id: id + '-output',
@@ -106,6 +107,30 @@ export function ConversionWorkbench({
   }
   input.setAttribute('aria-label', inputLabel);
   output.setAttribute('aria-label', resultLabel);
+  // Native maxlength silently discards the end of a paste but ignores .value
+  // assignments. Validate the controller's full source, including original CRLF.
+  function validateInput(text = input.value) {
+    if (!inputLimit) return true;
+    const { bytes, codeUnits } = inputLimit;
+    const limit = bytes ?? codeUnits;
+    const tooLong =
+      text.length > limit ||
+      (bytes != null && text.length * 3 > bytes && new TextEncoder().encode(text).length > bytes);
+    if (tooLong) {
+      const unit = bytes != null ? '个 UTF-8 字节' : '个 UTF-16 码元';
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', status.id);
+      updateStatus(
+        status,
+        `输入超过 ${limit.toLocaleString('zh-CN')} ${unit}。已保留全文，请缩短后重试。`,
+        'error',
+      );
+    } else if (input.getAttribute('aria-describedby') === status.id) {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+    return !tooLong;
+  }
   return {
     root,
     panes,
@@ -113,6 +138,7 @@ export function ConversionWorkbench({
     resultCard,
     parameters,
     input,
+    validateInput,
     output,
     run,
     stop,

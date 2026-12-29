@@ -1,4 +1,5 @@
 import { newDrawing, validateDrawing, encodeDrawing, MAX_NODES, MAX_DRAWING } from './model.js';
+import { noteTitle } from '../notebook/model.js';
 import { listArchive, extractArchive, createArchive } from '../round2/archive-engine.js';
 const enc = new TextEncoder(),
   dec = new TextDecoder('utf-8', { fatal: true }),
@@ -16,24 +17,40 @@ function xmlDocument(text) {
   if (doc.querySelector('parsererror')) throw Error('XML 格式无效。');
   return doc;
 }
+// Only our own outlines encode the root and quote every note line. Ordinary
+// Markdown (including quoted text) keeps its original heading/list semantics.
+const outlineHeader = '<!-- mist-mindmap:1 -->';
 export function markdownTree(text, title = '笔记大纲') {
   const root = { id: id(), topic: title, root: true, children: [] },
-    stack = [{ level: 0, node: root }];
+    stack = [{ level: 0, node: root }],
+    lines = text.split(/\r?\n/),
+    portable = lines[0] === outlineHeader && lines[1]?.startsWith('# ');
+  if (portable) lines.shift();
   let fence = null,
-    count = 1;
-  for (const line of text.split('\n')) {
+    count = portable ? 0 : 1;
+  for (const line of lines) {
+    if (portable && !fence && line.startsWith('> ')) {
+      const node = stack.at(-1).node;
+      node.note = (node.note === undefined ? '' : node.note + '\n') + line.slice(2);
+      if (node.note.length > 10000) throw Error('单节正文超过脑图备注上限 10,000 字，请拆分章节。');
+      continue;
+    }
     const marker = line.match(/^\s*(`{3,}|~{3,})/);
     if (marker) {
       if (!fence) fence = marker[1];
       else if (marker[1][0] === fence[0] && marker[1].length >= fence.length) fence = null;
     }
-    const heading = !fence && line.match(/^(#{1,6})\s+(.+)$/),
-      bullet = !fence && line.match(/^(\s*)[-*+]\s+(.+)$/);
+    const heading = !fence && line.match(portable ? /^(#{1,6}) (.*)$/ : /^(#{1,6})\s+(.+)$/),
+      bullet = !fence && line.match(portable ? /^( *)- (.*)$/ : /^(\s*)[-*+]\s+(.+)$/);
     if (heading || bullet) {
       if (++count > MAX_NODES) throw Error('大纲超过 2,000 节点。');
       const level = heading ? heading[1].length : 7 + Math.floor(bullet[1].length / 2);
       while (stack.length > 1 && stack.at(-1).level >= level) stack.pop();
-      const node = { id: id(), topic: (heading || bullet)[2], children: [] };
+      const raw = (heading || bullet)[2];
+      const topic = portable
+        ? raw.replace(/\\([\\rn])/g, (_, c) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c))
+        : raw;
+      const node = { id: id(), topic, children: [] };
       stack.at(-1).node.children.push(node);
       stack.push({ level, node });
     } else if (line.trim()) {
@@ -42,6 +59,9 @@ export function markdownTree(text, title = '笔记大纲') {
       if (node.note.length > 10000) throw Error('单节正文超过脑图备注上限 10,000 字，请拆分章节。');
     }
   }
+  if (portable && root.children.length === 1 && root.note === undefined)
+    return { nodeData: { ...root.children[0], root: true }, direction: 1 };
+  if (portable && count >= MAX_NODES) throw Error('大纲超过 2,000 节点。');
   return { nodeData: root, direction: 1 };
 }
 export function exportOutline(drawing, format) {
@@ -51,13 +71,21 @@ export function exportOutline(drawing, format) {
       `<outline text="${xml(n.topic)}"${n.note ? ` _note="${xml(n.note)}"` : ''}${n.hyperLink ? ` url="${xml(n.hyperLink)}"` : ''}>${(n.children || []).map(walk).join('')}</outline>`;
     return `<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><head><title>${xml(drawing.title)}</title></head><body>${walk(root)}</body></opml>`;
   }
-  const lines = [];
+  const lines = [outlineHeader];
   const walk = (n, depth) => {
     lines.push(
       (depth < 6 ? '#'.repeat(depth + 1) + ' ' : '  '.repeat(depth - 6) + '- ') +
-        n.topic.replace(/\n/g, ' '),
+        n.topic.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\r/g, '\\r'),
     );
-    if (n.note) lines.push('', n.note, '');
+    if (n.note)
+      lines.push(
+        '',
+        n.note
+          .split(/\r?\n/)
+          .map((line) => '> ' + line)
+          .join('\n'),
+        '',
+      );
     (n.children || []).forEach((c) => walk(c, depth + 1));
   };
   walk(root, 0);
@@ -104,7 +132,7 @@ export function exportXmind(drawing) {
 }
 export function importDrawingFile(bytes, name, kind) {
   if (bytes.length > MAX_DRAWING) throw Error('图稿最多 24 MB。');
-  let doc = newDrawing(kind, name.replace(/\.[^.]+$/, ''));
+  let doc = newDrawing(kind, noteTitle(name.replace(/\.[^.]+$/, '')));
   if (kind === 'mindmap' && /\.xmind$/i.test(name)) {
     const archive = listArchive(bytes),
       entry = archive.entries.find((e) => e.name === 'content.json');
@@ -185,4 +213,70 @@ export function importDrawingFile(bytes, name, kind) {
   }
   if (doc.kind !== kind) throw Error('图稿类型不匹配。');
   return validateDrawing({ ...doc, id: id(), previewId: id(), revision: 0 });
+}
+
+// Existing targets retain their identity, styles, content and source files.
+// A fresh namespace for every import lets even an exported copy of the target
+// be inserted twice without aliasing its original nodes or file references.
+export function mergeDrawing(target, imported) {
+  const result = validateDrawing(target),
+    incoming = validateDrawing(imported);
+  if (result.kind !== incoming.kind) throw Error('图稿类型不匹配。');
+  const names = new Map();
+  const rename = (value) => {
+    if (!names.has(value)) names.set(value, id());
+    return names.get(value);
+  };
+  const scene = result.scene,
+    part = incoming.scene;
+  if (result.kind === 'mindmap') {
+    const visit = (node) => {
+      node.id = rename(node.id);
+      delete node.root;
+      (node.children || []).forEach(visit);
+    };
+    visit(part.nodeData);
+    (scene.nodeData.children ||= []).push(part.nodeData);
+    scene.nodeData.expanded = true;
+    for (const edge of part.arrows)
+      scene.arrows.push({
+        ...edge,
+        id: id(),
+        from: rename(edge.from),
+        to: rename(edge.to),
+      });
+    for (const summary of part.summaries)
+      scene.summaries.push({
+        ...summary,
+        id: id(),
+        parent: rename(summary.parent),
+      });
+  } else {
+    if (!part.elements.length) throw Error('导入的白板没有可合并的对象。');
+    const dx = scene.elements.length
+      ? Math.max(...scene.elements.map((e) => e.x + e.width)) +
+        60 -
+        Math.min(...part.elements.map((e) => e.x))
+      : 0;
+    for (const [key, file] of Object.entries(part.files)) {
+      const fileId = rename(key);
+      scene.files[fileId] = { ...file, id: fileId };
+    }
+    for (const e of part.elements) {
+      e.id = rename(e.id);
+      e.x += dx;
+      // Excalidraw will assign a new stacking index in the merged scene.
+      delete e.index;
+      for (const key of ['fileId', 'containerId', 'frameId']) if (e[key]) e[key] = rename(e[key]);
+      if (e.groupIds) e.groupIds = e.groupIds.map(rename);
+      for (const bound of e.boundElements || []) bound.id = rename(bound.id);
+      for (const binding of [e.startBinding, e.endBinding])
+        if (binding?.elementId) binding.elementId = rename(binding.elementId);
+      scene.elements.push(e);
+    }
+    delete scene.appState.scrollX;
+    delete scene.appState.scrollY;
+  }
+  for (const source of incoming.sources) result.sources.push({ ...source, id: rename(source.id) });
+  return validateDrawing(result);
 }

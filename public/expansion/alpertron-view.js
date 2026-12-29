@@ -16,6 +16,7 @@ import {
   Toolbar,
   Link,
   onDisconnect,
+  setFilePickerFiles,
   updateStatus,
 } from '../ui/index.js';
 import { ALPERTRON_CALCULATORS, ALPERTRON_LIMITS } from './alpertron-catalog.js';
@@ -118,11 +119,11 @@ export function mountAlpertron(host) {
     const view = ConversionWorkbench({
       id,
       settings,
+      inputLimit: { bytes: ALPERTRON_LIMITS.inputBytes },
       inputLabel: '数值表达式／批处理',
       resultLabel: '完整计算报告',
     });
     view.run.textContent = '计算';
-    view.input.maxLength = ALPERTRON_LIMITS.inputBytes;
     const readOptions = () => {
       const values = {
         calculator: calculator.id,
@@ -219,11 +220,18 @@ export function mountAlpertron(host) {
           triggerLabel: calculator.supportsBatch ? '载入文本／批处理文件' : '载入表达式文件',
         }),
       );
+      let sourceName = '';
+      const syncFile = () => setFilePickerFiles(file, null, { sourceName });
+      view.input.addEventListener('input', () => {
+        if (!sourceName) return;
+        sourceName = '';
+        syncFile();
+      });
       file.addEventListener('change', async () => {
-        const selected = file.files?.[0],
-          revision = ++fileRevision;
-        file.value = '';
+        const selected = file.files?.[0];
+        syncFile();
         if (!selected) return;
+        const revision = ++fileRevision;
         try {
           if (selected.size > ALPERTRON_LIMITS.inputBytes)
             throw Error('批处理文件超过 900,000 字节限制。');
@@ -232,6 +240,8 @@ export function mountAlpertron(host) {
           );
           if (revision !== fileRevision) return;
           session.adopt(text);
+          sourceName = selected.name;
+          syncFile();
           updateStatus(view.status, '已载入本地文本文件，尚未执行。');
         } catch (error) {
           if (revision === fileRevision) updateStatus(view.status, error.message, 'error');

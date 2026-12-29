@@ -17,6 +17,7 @@ import {
   Toolbar,
   disclosureController,
   onDisconnect,
+  setFilePickerFiles,
   setState,
   setTextareaValue,
   updateStatus,
@@ -30,6 +31,23 @@ import {
   MORSE_LIMITS,
   validateMorseAlphabet,
 } from './morse-engine.js';
+
+// Only the native Morse decoder is limited to 48 kHz. Do not change the
+// shared source used by the spectrum, SSTV, playback, downloads or notes.
+async function recognitionInput({ samples, sampleRate }) {
+  const target = MORSE_LIMITS.sampleRate[1];
+  if (sampleRate <= target) return { samples, sampleRate };
+  const frames = Math.ceil((samples.length * target) / sampleRate);
+  if (frames * 4 > MORSE_LIMITS.inputBytes) throw Error('音频超过摩斯识别的容量上限，请先裁剪。');
+  const ctx = new OfflineAudioContext(1, frames, target);
+  const node = ctx.createBufferSource();
+  node.buffer = ctx.createBuffer(1, samples.length, sampleRate);
+  node.buffer.copyToChannel(samples, 0);
+  node.connect(ctx.destination);
+  node.start();
+  const rendered = await ctx.startRendering();
+  return { samples: rendered.getChannelData(0), sampleRate: rendered.sampleRate };
+}
 
 const number = (id, value, min, max, step = 1) =>
   Input({ id, type: 'number', value, attrs: { min, max, step } });
@@ -254,6 +272,7 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
   alphabetBody.dataset.span = 'full';
   const view = ConversionWorkbench({
     id: 'morse',
+    inputLimit: null,
     inputLabel: '要生成音频的文字',
     resultLabel: '结果',
     settings: [
@@ -264,7 +283,6 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
       alphabetBody,
     ],
   });
-  view.input.removeAttribute('maxlength');
   const inputField = view.input.closest('[data-ui="field"]');
   const inputCard = inputField.parentElement;
   const file = Input({
@@ -386,7 +404,10 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
     sync();
   }
   function refreshAudio() {
+    if (currentAudio?.samples?.length && currentAudio.generation === getAudio(false)?.generation)
+      return;
     currentAudio = getAudio();
+    setFilePickerFiles(file, null, { sourceName: currentAudio?.name });
     stopPlayer(sourcePlayer);
     revoke('input');
     sourceWave.hidden = true;
@@ -395,7 +416,9 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
       return;
     }
     const { samples, sampleRate } = currentAudio;
-    sourceInfo.textContent = `${currentAudio.name || '当前音频'} · ${(samples.length / sampleRate).toFixed(2)} 秒 · ${sampleRate} Hz · ${(samples.byteLength / 1024 / 1024).toFixed(2)} MB PCM`;
+    sourceInfo.textContent = `当前音频 · ${(samples.length / sampleRate).toFixed(2)} 秒 · ${sampleRate} Hz · ${(samples.byteLength / 1024 / 1024).toFixed(2)} MB PCM`;
+    if (sampleRate > MORSE_LIMITS.sampleRate[1])
+      sourceInfo.textContent += ' · 识别时使用 48000 Hz 副本，保留原音频';
     if (samples.byteLength <= MORSE_LIMITS.inputBytes) {
       inputURL = URL.createObjectURL(
         new Blob([wavEncode([samples], sampleRate)], { type: 'audio/wav' }),
@@ -421,7 +444,11 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
     inputField.hidden = decode;
     view.save.textContent = decode ? '下载文字' : '下载 WAV';
     view.panes.dataset.align = 'start';
-    if (!decode) sourcePlayer.pause();
+    if (decode) refreshAudio();
+    else {
+      loadRevision++;
+      sourcePlayer.pause();
+    }
     sync();
   }
   const readOptions = () => ({
@@ -509,11 +536,11 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
       const payload = decoding
         ? {
             action: 'morse-decode',
-            samples: currentAudio.samples,
-            sampleRate: currentAudio.sampleRate,
+            ...(await recognitionInput(currentAudio)),
             options,
           }
         : { action: 'morse-encode', text: view.input.value, options };
+      if (version !== revision) return;
       const value = await startWorkerJob(payload, {
         audio: true,
         signal: controller.signal,
@@ -623,7 +650,7 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
       const extension = /mp4/.test(blob.type) ? 'm4a' : /ogg/.test(blob.type) ? 'ogg' : 'webm';
       await loadAudioFile(
         new File([blob], `麦克风录音-${Date.now()}.${extension}`, { type: blob.type }),
-        { isCurrent: () => microphoneCurrent(job) },
+        { isCurrent: () => microphoneCurrent(job), withSamples: false },
       );
       if (!microphoneCurrent(job)) return;
       refreshAudio();
@@ -775,8 +802,12 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
     invalidate();
     refreshAudio();
   };
+  const audioReady = () => {
+    if (!panel.hidden && direction.value === 'decode') refreshAudio();
+  };
   const leaving = ({ detail }) => {
     if (detail.name !== 'morse') {
+      loadRevision++;
       cancelMicrophone();
       invalidate();
       sourcePlayer.pause();
@@ -786,6 +817,7 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
     if (detail.panel === 'morse') changeDirection(detail.direction ?? direction.value);
   };
   document.addEventListener('arg:audiochange', audioChanged);
+  document.addEventListener('arg:audioready', audioReady);
   document.addEventListener('arg:panelchange', leaving);
   document.addEventListener('arg:nativetaskchange', taskChanged);
   direction.addEventListener('change', () => changeDirection(direction.value));
@@ -795,15 +827,16 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
   });
   view.input.addEventListener('input', () => invalidate());
   file.addEventListener('change', async () => {
-    const selected = file.files?.[0],
-      serial = ++loadRevision;
+    const selected = file.files?.[0];
     if (!selected) return;
+    const serial = ++loadRevision;
     cancelMicrophone();
     invalidate('正在读取音频…');
     try {
       if (!loadAudioFile) throw Error('音频载入接口尚未连接。');
       await loadAudioFile(selected, {
         isCurrent: () => serial === loadRevision && !dead && !panel.hidden,
+        withSamples: false,
       });
       if (serial !== loadRevision || dead) return;
       refreshAudio();
@@ -933,10 +966,10 @@ export function mountMorse({ host, getAudio = () => null, loadAudioFile } = {}) 
     stopPlayer(sourcePlayer);
     revoke('input');
     document.removeEventListener('arg:audiochange', audioChanged);
+    document.removeEventListener('arg:audioready', audioReady);
     document.removeEventListener('arg:panelchange', leaving);
     document.removeEventListener('arg:nativetaskchange', taskChanged);
   });
-  refreshAudio();
   changeDirection('decode');
   return { panels: [panel], sessions: { morse: api }, activate: changeDirection, panel, view };
 }

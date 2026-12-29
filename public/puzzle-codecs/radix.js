@@ -51,12 +51,25 @@ export function radixBytes(digits, base) {
     bytes[zeros + i / 2] = Number.parseInt(hex.slice(i, i + 2), 16);
   return bytes;
 }
-export function tableUnits(value, style, separator = '') {
-  if (style === 'words') return value ? value.split(separator || /\s+/u).filter(Boolean) : [];
-  return Array.from(alphabetUnits(value, style));
+function activePadding({ mode = 'fixed', padType, padding = '' }) {
+  if (mode !== 'fixed' || padType === 'none') return '';
+  if (padType === 'auto') return '=';
+  if (padType === 'custom') requireCodec(padding, '请填写自定义填充符。');
+  return padding;
+}
+export function tableUnits(value, style, separator = '', pad = '') {
+  if (style === 'words')
+    return value.split(separator || /\s+/u).filter((word) => word && word !== pad);
+  if (separator)
+    return value
+      .split(separator)
+      .filter((token) => token && token !== pad)
+      .flatMap((token) => Array.from(alphabetUnits(token, style)));
+  return Array.from(alphabetUnits(pad ? value.replaceAll(pad, '') : value, style));
 }
 export function extractAlphabet(text, opts = {}) {
-  const units = tableUnits(text, opts.unit, opts.separator);
+  const units = tableUnits(text, opts.unit, opts.separator, activePadding(opts));
+  requireCodec(units.length, '除去分隔符与填充符后没有可统计的符号。');
   const counts = new Map();
   for (const x of units) counts.set(x, (counts.get(x) || 0) + 1);
   requireCodec(counts.size <= 65536, '最多统计 65,536 种符号。');
@@ -64,17 +77,27 @@ export function extractAlphabet(text, opts = {}) {
   if (opts.order === 'freq') list.sort((a, b) => b[1] - a[1]);
   if (opts.order === 'unicode')
     list.sort((a, b) => a[0].codePointAt(0) - b[0].codePointAt(0) || (a[0] < b[0] ? -1 : 1));
-  return {
-    count: units.length,
-    list,
-    alphabet: list.map(([k]) => k).join(opts.unit === 'words' ? '\n' : ''),
-  };
+  const items = list.map(([k]) => k);
+  let unit = opts.unit || 'char';
+  let alphabet = items.join(unit === 'words' ? '\n' : '');
+  // Adjacent regional indicators and modifiers can merge after sorting or
+  // removing separators. Adopt the same units that were actually counted.
+  if (unit === 'emoji') {
+    const segments = Array.from(alphabetUnits(alphabet, unit));
+    if (segments.length !== items.length || segments.some((s, i) => s !== items[i])) {
+      if (items.every((s) => !/[\r\n]/u.test(s))) {
+        unit = 'words';
+        alphabet = items.join('\n');
+      } else if (items.every((s) => [...s].length === 1)) unit = 'char';
+      else unit = null;
+    }
+  }
+  if (unit === 'words' && items.some((s) => /[\r\n]/u.test(s))) unit = null;
+  return { count: units.length, list, unit, alphabet };
 }
-function checkTokens(alphabet, sep) {
-  requireCodec(
-    alphabet.length >= 2 && alphabet.length <= 65536,
-    '字表需要 2～65,536 个不同的符号。',
-  );
+function checkTokens(table, sep, pad) {
+  requireCodec(table.length >= 2 && table.length <= 65536, '字表需要 2～65,536 个不同的符号。');
+  const alphabet = pad ? [...table, pad] : table;
   requireCodec(new Set(alphabet).size === alphabet.length, '字表中存在重复符号，请先去重。');
   if (sep)
     requireCodec(
@@ -89,6 +112,7 @@ function checkTokens(alphabet, sep) {
         '符号有相同前缀，请指定分隔符以便准确拆分。',
       );
   }
+  return alphabet;
 }
 // Concatenating emoji can change grapheme boundaries (flags, skin tones, ZWJ).
 // Tokenise against the supplied alphabet instead of re-segmenting the result.
@@ -125,7 +149,6 @@ export function customCodec(input, decode, options) {
     alphabet = '',
     reverse = false,
     mode = 'fixed',
-    padding = '',
     little = false,
     separator = '',
   } = options;
@@ -133,7 +156,8 @@ export function customCodec(input, decode, options) {
   if (reverse) table.reverse();
   const base = table.length,
     width = Math.log2(base);
-  checkTokens(table, separator);
+  const pad = activePadding(options);
+  const tokensWithPadding = checkTokens(table, separator, pad);
   requireCodec(['fixed', 'integer', 'bytes'].includes(mode), '未知的转换规则。');
   if (mode === 'fixed')
     requireCodec(
@@ -141,8 +165,6 @@ export function customCodec(input, decode, options) {
       '固定位模式需要 2 的整数次幂个符号，例如 2、4、8、16、32 或 64。',
     );
   if (mode === 'bytes') requireCodec(base === 256, '逐字节映射需要正好 256 个符号。');
-  const pad = mode === 'fixed' ? padding : '';
-  if (pad) checkTokens([...table, pad], separator);
   if (!decode) {
     const words =
       mode === 'integer'
@@ -156,7 +178,7 @@ export function customCodec(input, decode, options) {
     return result + (separator + pad).repeat((n - (words.length % n)) % n);
   }
   // A word can end in the padding character without being padding itself.
-  const tokens = tokenize(input, pad ? [...table, pad] : table, separator);
+  const tokens = tokenize(input, tokensWithPadding, separator);
   let count = 0;
   while (pad && tokens.at(-1) === pad) {
     tokens.pop();

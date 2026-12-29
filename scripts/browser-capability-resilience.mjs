@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { readFile, mkdir } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 import assert from 'node:assert/strict';
@@ -22,7 +23,8 @@ const mime = {
   '.png': 'image/png',
   '.webp': 'image/webp',
 };
-await mkdir('/tmp/mist-capability-resilience', { recursive: true });
+const artifacts = resolve(tmpdir(), 'mist-capability-resilience');
+await mkdir(artifacts, { recursive: true });
 const errors = [],
   missing = [],
   external = [],
@@ -386,9 +388,7 @@ try {
   );
 } catch (error) {
   if (active && !active.isClosed())
-    await active
-      .screenshot({ path: '/tmp/mist-capability-resilience/failure.png' })
-      .catch(() => {});
+    await active.screenshot({ path: resolve(artifacts, 'failure.png') }).catch(() => {});
   throw error;
 } finally {
   await browser.close();

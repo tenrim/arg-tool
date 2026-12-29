@@ -1,4 +1,6 @@
 // Rule-based encodings; no external requests, evaluation or truncated output.
+import { readKeyGroups, spaceKey } from './keyboard-layout.js';
+
 export const DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz+/';
 export function radix(text, from, to) {
   if (![from, to].every((n) => Number.isInteger(n) && n >= 2 && n <= 64))
@@ -143,11 +145,11 @@ export function nato(text, direction) {
         return String.fromCharCode(65 + i);
       })
       .join('');
+  if (/[^A-Za-z ]/.test(text)) throw Error('仅接受 A–Z 与空格。');
   return [...text.toUpperCase()]
     .map((c) => {
       if (c === ' ') return '/';
       const i = c.charCodeAt(0) - 65;
-      if (i < 0 || i > 25) throw Error('仅接受 A–Z 与空格。');
       return NATO[i];
     })
     .join(' ');
@@ -176,7 +178,7 @@ export function keyboardCode(text, mode, direction) {
     });
   else if (mode === 'dvorak') {
     from = [..."qwertyuiop[]asdfghjkl;'zxcvbnm,./"];
-    to = [..."',.pyfgcrl/=aoeuidhtns;qjkxbmwvz"];
+    to = [..."',.pyfgcrl/=aoeuidhtns-;qjkxbmwvz"];
   } else if (mode === 'multitap' || mode === 't9')
     to = from.map((c) => {
       const i = phone.findIndex((p) => p.includes(c));
@@ -195,20 +197,22 @@ export function keyboardCode(text, mode, direction) {
   else throw Error('未知键盘模式。');
   if (direction === 'decode' && mode === 't9')
     throw Error('T9 数字需使用词库查询，不能唯一还原字母。');
+  if (from.length !== to.length) throw Error('键位表与目标布局的长度不一致。');
   const reverse = direction === 'decode',
     map = new Map((reverse ? to : from).map((c, i) => [c, (reverse ? from : to)[i]]));
   const grouped = ['coordinates', 'column-row', 'multitap'].includes(mode);
-  const words = text.toLowerCase().split(reverse && grouped ? /\s*\/\s*/ : /\s+/);
-  return words
-    .map((word) =>
-      (reverse && grouped ? word.trim().split(/\s+/) : [...word])
-        .map((c) => {
-          if (!map.has(c)) throw Error('映射中没有：' + c);
-          return map.get(c);
-        })
-        .join(!reverse && grouped ? ' ' : ''),
-    )
-    .join(!reverse && grouped ? ' / ' : ' ');
+  const lookup = (key) => {
+    const value = map.get(key);
+    if (!value) throw Error('映射中没有：' + key);
+    return value;
+  };
+  if (reverse && grouped) return readKeyGroups(text, lookup);
+  return [...text]
+    .map((c) => {
+      if (/\s/u.test(c)) return grouped ? spaceKey(c) : c;
+      return lookup(/[A-Z]/.test(c) ? c.toLowerCase() : c);
+    })
+    .join(grouped ? ' ' : '');
 }
 export function t9Matches(rows, input) {
   if (!/^[2-9]+$/.test(input)) throw Error('T9 查询需为连续的 2–9。');

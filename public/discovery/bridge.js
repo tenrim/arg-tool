@@ -24,7 +24,13 @@ export function appendDiscoveryActions(host, record) {
         text: '货币资料 · ' + code,
         attrs: { 'data-currency': code },
         on: {
-          click: () => openReference('currencies', { query: code, filter: 'current', region: '' }),
+          click: () =>
+            openReference('currencies', {
+              query: code,
+              recordId: code + ':current',
+              filter: 'current',
+              region: '',
+            }),
         },
       }),
     );

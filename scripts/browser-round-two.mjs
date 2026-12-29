@@ -6,6 +6,7 @@ import { resolve, extname } from 'node:path';
 import assert from 'node:assert/strict';
 import { go, chooseOperation, chooseNativeTask } from './browser-navigation.mjs';
 import { wavEncode } from '../public/media.js';
+import { png } from '../tests/fixtures/animation.mjs';
 import { createArchive } from '../public/round2/archive-engine.js';
 import { Midi } from '../public/vendor/round2/midi.js';
 const { chromium } = createRequire(import.meta.url)('playwright'),
@@ -88,6 +89,10 @@ try {
   await status('pitch-status', '完成');
   assert.match(await value('pitch-output'), /A4,69,44/);
   await click('pitch-melody');
+  await status('music-status', '音高结果已转换');
+  assert.equal(new URL(page.url()).hash, '#audio/play?task=native%3Aaudio-play');
+  assert.match(await page.title(), /乐器弹奏与 MIDI/);
+  assert.equal(await page.locator('#music-melody-notebook').isEnabled(), true);
   assert.equal(await page.locator('#audio-play-pane').isVisible(), true);
   assert.equal(await page.locator('#sstv-run').isVisible(), false);
   assert.equal(await page.locator('#audio-input').isVisible(), false);
@@ -102,8 +107,31 @@ try {
     .setInputFiles({ name: 'melody.mid', mimeType: 'audio/midi', buffer: midiBytes });
   await status('midi-status', '已读取');
   assert.match(await value('midi-output'), /A4/);
+  assert.match(await value('midi-output'), /ARG Melody/);
+  await fill('music-sequence', 'C0:1');
   await click('midi-to-melody');
   await status('midi-status', '已转换');
+  await click('music-melody-notebook');
+  await page.locator('#notebook-capture-save:enabled').waitFor();
+  assert.equal(await value('notebook-entry-title'), '乐器弹奏与 MIDI');
+  const preview = JSON.parse(await page.locator('.notebook-capture-preview').innerText());
+  assert.equal(preview.notes[0].note, 'A4');
+  assert.equal(`A4:${preview.notes[0].beats}`, await value('music-sequence'));
+  await page.keyboard.press('Escape');
+  await fill('music-bpm', '120');
+  for (const [id, change] of [
+    ['music-sequence', 'R:2'],
+    ['music-bpm', '60'],
+  ]) {
+    await fill('music-sequence', 'R:1 A4:1');
+    await click('music-play');
+    await status('music-status', '正在播放');
+    await status('music-readout', '休止');
+    await fill(id, change);
+    await page.waitForTimeout(580);
+    assert.equal(await page.locator('#music-readout').textContent(), '休止');
+    assert.equal(await page.locator('#music-status').textContent(), '');
+  }
   await task('audio-sstv');
   assert.equal(await page.locator('#sstv-run').isVisible(), true);
   await task('audio-music');
@@ -119,6 +147,9 @@ try {
   await click('theory-run');
   assert.match(await value('theory-output'), /A C E/);
   await click('theory-play');
+  await status('music-status', '已按顺序填入');
+  assert.equal(new URL(page.url()).hash, '#audio/play?task=native%3Aaudio-play');
+  assert.equal(await page.locator('#music-melody-graphics').isEnabled(), true);
   assert.match(await value('music-sequence'), /A4:1 C4:1 E4:1/);
   await go(page, 'image');
   const fixture = await page.evaluate(() => {
@@ -143,6 +174,8 @@ try {
   });
   await status('image-info', '32 × 32');
   await task('image-compare');
+  const formats = (await page.locator('#compare-input').getAttribute('accept')).split(',');
+  for (const format of ['image/tiff', '.tif', '.tiff']) assert.ok(formats.includes(format), format);
   await page.locator('#compare-input').setInputFiles({
     name: 'b.png',
     mimeType: 'image/png',
@@ -164,12 +197,45 @@ try {
   await fill('color-y', '5');
   await click('color-read');
   assert.match(await value('color-output'), /HEX #ff0000/);
+  await fill('color-x', '');
+  await click('color-read');
+  await status('color-status', '请填写 X 和 Y');
+  assert.equal(await page.locator('#color-swatches button').count(), 1);
   await fill('color-hex', '#11223380');
   await click('color-convert');
   assert.match(await value('color-output'), /Alpha 0.502/);
+  assert.equal(
+    (await value('color-output'))
+      .split('\n')
+      .find((line) => line.startsWith('HSL '))
+      .split(',').length,
+    3,
+  );
+  await select('color-source', 'comparison');
+  await click('color-load');
+  await fill('color-x', '5');
+  await click('color-read');
+  assert.match(await value('color-output'), /HEX #000000/);
+  const colorCanvas = page.locator('#color-canvas');
+  await colorCanvas.scrollIntoViewIfNeeded();
+  const corner = await colorCanvas.evaluate((c) => {
+    const rect = c.getBoundingClientRect();
+    return {
+      x: rect.left + c.clientLeft + c.clientWidth - 0.5,
+      y: rect.top + c.clientTop + c.clientHeight - 0.5,
+    };
+  });
+  await page.mouse.click(corner.x, corner.y);
+  assert.match(await value('color-output'), /^\(31, 31\)\nHEX #000000/);
+  assert.equal(await page.locator('#color-save').isEnabled(), true);
   await task('image-compare');
   await select('compare-mode', 'perceptual');
   assert.equal(await page.locator('#compare-canvas').isVisible(), false);
+  await task('image-color');
+  await click('color-load');
+  await status('color-status', '请先生成比较结果');
+  assert.equal(await page.locator('#color-result-notebook').isEnabled(), false);
+  await task('image-compare');
   await click('compare-run');
   await status('compare-status', '差异 1 / 1024');
   // Shared image is sent directly to the existing QR sampler, without a second upload or window.
@@ -177,9 +243,54 @@ try {
   await click('qr-use-image');
   await status('qr-status', '图片 32 × 32');
   assert.equal(await page.locator('#qr-preview').isVisible(), true);
+  await task('image-color');
+  await select('color-source', 'original');
+  await click('color-load');
+  await click('color-read');
+  await status('color-status', '已记录');
+  await page.locator('#image-input').setInputFiles({
+    name: 'replacement.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(fixture[0], 'base64'),
+  });
+  await status('image-info', 'replacement.png');
+  assert.equal(await page.locator('#color-swatches button').count(), 0);
+  assert.equal(await page.locator('#color-save').isEnabled(), false);
+  assert.equal(await page.locator('#color-status').textContent(), '');
+  assert.equal(await value('color-output'), '');
+  await task('image-compare');
+  for (const [width, height, depth, row] of [
+    [8, 4, 2, [0x1b, 0x1b]],
+    [9, 3, 4, [0x01, 0x23, 0x45, 0x67, 0x80]],
+  ]) {
+    const name = 'gray-' + depth + '.png';
+    const buffer = png({
+      width,
+      height,
+      depth,
+      color: 0,
+      rows: Array.from({ length: height }, () => [0, ...row]).flat(),
+    });
+    for (const [picker, info] of [
+      ['image-input', 'image-info'],
+      ['compare-input', 'compare-info'],
+    ]) {
+      await page.locator('#' + picker).setInputFiles({ name, mimeType: 'image/png', buffer });
+      await page.waitForFunction(
+        ({ info, name }) => document.getElementById(info).textContent.startsWith(name),
+        { info, name },
+      );
+    }
+    for (const mode of ['difference', 'xor']) {
+      await select('compare-mode', mode);
+      await click('compare-run');
+      await status('compare-status', '差异 0 / ' + width * height);
+    }
+  }
   await go(page, 'file');
   const zip = createArchive([
     { name: '线索.txt', bytes: new TextEncoder().encode('第二轮 ARG clue') },
+    { name: '边界.txt', bytes: new TextEncoder().encode('a'.repeat(8191) + '𠮷') },
   ]);
   await page
     .locator('#file-input')
@@ -193,6 +304,13 @@ try {
   assert.equal(await value('archive-output'), '第二轮 ARG clue');
   await click('archive-hex');
   assert.match(await value('archive-output'), /000000/);
+  await select('archive-entry', '1');
+  await click('archive-extract');
+  await status('archive-status', '解压完成');
+  assert.equal(await value('archive-output'), 'a'.repeat(8191));
+  await click('archive-hex');
+  await click('archive-text');
+  assert.equal(await value('archive-output'), 'a'.repeat(8191));
   const legacyZip = createArchive([
     { name: 'xx.txt', bytes: new TextEncoder().encode('legacy name') },
   ]);
@@ -206,6 +324,10 @@ try {
     buffer: Buffer.from(legacyZip),
   });
   await status('file-status', '文件已载入');
+  assert.equal(await value('archive-name-encoding'), 'cp437');
+  await click('archive-list');
+  await status('archive-status', 'CP437');
+  assert.match(await page.locator('#archive-status').innerText(), /GB18030/);
   await select('archive-name-encoding', 'gb18030');
   await click('archive-list');
   await status('archive-status', '已读取 ZIP');
@@ -245,6 +367,57 @@ try {
   await select('coord-format', 'utm');
   await click('coord-decode');
   await status('coord-status', '坐标转换完成');
+  await fill('coord-code', '31 S 500000.000 1118414.184 米');
+  await click('coord-decode');
+  await status('coord-status', '坐标转换完成');
+  assert.match(await value('coord-output'), /纬度：-80\.00000000/);
+  await select('coord-format', 'mgrs');
+  await fill('coord-code', '00SMA0000000000');
+  await click('coord-decode');
+  await status('coord-status', '带号');
+  assert.equal(await value('coord-output'), '');
+  await fill('coord-code', '60XXE0343391508');
+  await click('coord-decode');
+  await status('coord-status', '坐标转换完成');
+  assert.match(await value('coord-output'), /MGRS：60XXE0343391508/);
+  await fill('coord-code', '30CWS5813216915');
+  await click('coord-decode');
+  await status('coord-status', '坐标转换完成');
+  const clipped = await value('coord-output');
+  assert.match(clipped, /MGRS：30CWS5813216915/);
+  assert.ok(Number(await value('coord-lon')) < 0);
+  await click('coord-run');
+  await status('coord-status', '坐标转换完成');
+  assert.equal(await value('coord-output'), clipped);
+  await select('coord-format', 'utm');
+  await fill('coord-code', '60 N 756099.648 4432069.057 米');
+  await click('coord-decode');
+  await status('coord-status', '坐标转换完成');
+  assert.equal(await value('coord-lon'), '180.00000000');
+  assert.match(await value('coord-output'), /UTM：60 N 756099\.648 4432069\.057 米/);
+  await fill('coord-lat', '0S');
+  await fill('coord-lon', '0W');
+  assert.equal(await value('coord-output'), '');
+  await go(page, 'home');
+  await go(page, 'coordinates');
+  assert.equal(await value('coord-lat'), '0S');
+  assert.equal(await value('coord-lon'), '0W');
+  assert.equal(await value('coord-format'), 'utm');
+  assert.equal(await value('coord-code'), '60 N 756099.648 4432069.057 米');
+  await click('coord-run');
+  await status('coord-status', '坐标转换完成');
+  const signed = await value('coord-output');
+  assert.match(signed, /度分秒：0°0′0\.000″S 0°0′0\.000″W/);
+  assert.match(signed, /UTM：31 S 166021\.443 10000000\.000 米/);
+  const coordDownload = page.waitForEvent('download');
+  await click('coord-save');
+  const exportedCoords = await coordDownload;
+  assert.equal(await readFile(await exportedCoords.path(), 'utf8'), signed);
+  await select('time-format', 'jd');
+  await fill('time-input', '1000000');
+  await click('time-run');
+  assert.match(await value('time-output'), /天文纪年.*\n.*公元前1976/);
+  await select('time-format', 'iso');
   await fill('time-input', '1970-01-01T08:00:00+08:00');
   await click('time-run');
   assert.match(await value('time-output'), /Unix 秒：0/);

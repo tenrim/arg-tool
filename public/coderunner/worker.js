@@ -127,7 +127,7 @@ function snapshot(kind = 'progress') {
     output,
     stderr,
     steps,
-    range: locationRange,
+    range: ended ? null : locationRange,
     state: view,
     elapsed: Math.round(elapsed),
   });
@@ -222,14 +222,17 @@ async function prepareEsoteric(code, input) {
         ended = true;
       },
     );
+    const updateLocation = () => {
+      const next = prog[engine.state.progCount]?.pos;
+      locationRange = next ? { startLine: next.line - 1, startCol: next.column - 1 } : null;
+    };
+    updateLocation();
     stepper = async () => {
       if (engine.state.progCount >= prog.length) throw Error('Whitespace 缺少结束指令 LF LF LF。');
       const instr = engine.proceed();
-      locationRange = {
-        startLine: Math.max(0, (instr.pos?.line || 1) - 1),
-        startCol: Math.max(0, (instr.pos?.column || 1) - 1),
-      };
       await instr.do(engine);
+      // Jumps, calls and returns can change the counter as part of do().
+      updateLocation();
       if (engine.state.stack.length > 100000 || Object.keys(engine.state.heap).length > 100000)
         throw Error('栈或堆超过 100,000 项，已停止。');
     };
@@ -276,6 +279,55 @@ function readyRuntime(id) {
       throw error;
     }));
 }
+// Installed entirely inside QuickJS. Quote strings on both sides of its
+// zero-terminated C string API. The host never evaluates the user's input.
+function installQuickJSIO(write, encodedInput) {
+  const stringify = JSON.stringify;
+  const input = JSON.parse(encodedInput);
+  delete globalThis.__argInput;
+  delete globalThis.__write;
+  globalThis.stdin = input;
+  let pos = 0;
+  globalThis.readline = () => {
+    if (pos >= input.length) return null;
+    const n = input.indexOf('\n', pos),
+      line = input.slice(pos, n < 0 ? input.length : n).replace(/\r$/, '');
+    pos = n < 0 ? input.length : n + 1;
+    return line;
+  };
+  function scalar(value) {
+    if (typeof value === 'bigint') return String(value) + 'n';
+    if (Object.is(value, -0)) return '-0';
+    return String(value);
+  }
+  function format(value) {
+    try {
+      if (value === null || typeof value !== 'object') return scalar(value);
+      const parents = [];
+      return (
+        stringify(value, function (_, item) {
+          if (item === null || typeof item === 'string' || typeof item === 'boolean') return item;
+          if (typeof item === 'number' && Number.isFinite(item) && !Object.is(item, -0))
+            return item;
+          if (typeof item !== 'object') return scalar(item);
+          // A shared child is not circular unless it is also an ancestor.
+          while (parents.length && parents[parents.length - 1] !== this) parents.pop();
+          if (parents.includes(item)) return '[Circular]';
+          parents.push(item);
+          return item;
+        }) ?? scalar(value)
+      );
+    } catch {
+      return '[无法显示的值]';
+    }
+  }
+  const line = (args, error) => write(stringify(args.map(format).join(' ') + '\n'), error);
+  globalThis.console = {
+    log: (...args) => line(args, false),
+    error: (...args) => line(args, true),
+  };
+  globalThis.print = console.log;
+}
 async function executeJS(code, input) {
   const module = await readyRuntime('javascript');
   harden();
@@ -285,32 +337,17 @@ async function executeJS(code, input) {
   const deadline = Date.now() + 10000;
   runtime.setInterruptHandler(() => Date.now() > deadline);
   const vm = runtime.newContext();
-  let pos = 0;
-  function bind(name, fn) {
-    const h = vm.newFunction(name, fn);
-    vm.setProp(vm.global, name, h);
-    h.dispose();
-  }
-  bind('__write', (s, isError) => {
-    append(vm.getString(s), !!vm.dump(isError));
-  });
-  bind('readline', () => {
-    if (pos >= input.length) return vm.null;
-    const n = input.indexOf('\n', pos),
-      s = input.slice(pos, n < 0 ? input.length : n).replace(/\r$/, '');
-    pos = n < 0 ? input.length : n + 1;
-    return vm.newString(s);
-  });
-  const stdin = vm.newString(input);
-  vm.setProp(vm.global, 'stdin', stdin);
-  stdin.dispose();
-  vm.unwrapResult(
-    vm.evalCode(
-      `globalThis.console={log:(...xs)=>__write(xs.map(x=>typeof x==='string'?x:JSON.stringify(x)).join(' ')+'\\n',false),error:(...xs)=>__write(xs.map(String).join(' ')+'\\n',true)};globalThis.print=console.log;`,
-    ),
-  ).dispose();
-  send({ kind: 'running' });
   try {
+    const write = vm.newFunction('__write', (line, isError) => {
+      append(JSON.parse(vm.getString(line)), !!vm.dump(isError));
+    });
+    vm.setProp(vm.global, '__write', write);
+    write.dispose();
+    const stdin = vm.newString(JSON.stringify(input));
+    vm.setProp(vm.global, '__argInput', stdin);
+    stdin.dispose();
+    vm.unwrapResult(vm.evalCode(`(${installQuickJSIO})(__write, __argInput);`)).dispose();
+    send({ kind: 'running' });
     const res = vm.evalCode(code, '代码.js');
     if (res.error) {
       const e = vm.dump(res.error);
@@ -337,8 +374,8 @@ async function executePython(code, input) {
   py.runPython('import sys, io, traceback');
   py.globals.set('__arg_stdin', input);
   py.runPython('sys.stdin = io.StringIO(__arg_stdin)\ndel __arg_stdin');
-  const outDecoder = new TextDecoder(),
-    errDecoder = new TextDecoder();
+  const outDecoder = new TextDecoder('utf-8', { ignoreBOM: true }),
+    errDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
   py.setStdout({
     write: (b) => {
       append(outDecoder.decode(b, { stream: true }));
@@ -351,14 +388,36 @@ async function executePython(code, input) {
       return b.length;
     },
   });
+  const streams = [
+    [py.runPython('sys.stdout'), outDecoder, false],
+    [py.runPython('sys.stderr'), errDecoder, true],
+  ];
   harden();
   send({ kind: 'running' });
+  let failure;
   try {
     py.runPython(code, { filename: '代码.py' });
+  } catch (error) {
+    failure = error;
   } finally {
-    append(outDecoder.decode());
-    append(errDecoder.decode(), true);
+    // Flush Python's own buffers before finishing each UTF-8 decoder. A
+    // secondary stream error must not mask the program's original exception.
+    for (const [stream, decoder, isError] of streams) {
+      try {
+        if (!stream.closed) stream.flush();
+      } catch (error) {
+        failure ??= error;
+      } finally {
+        stream.destroy();
+      }
+      try {
+        append(decoder.decode(), isError);
+      } catch (error) {
+        failure ??= error;
+      }
+    }
   }
+  if (failure) throw failure;
 }
 async function executeLua(code, input) {
   const factory = await readyRuntime('lua');
@@ -370,9 +429,30 @@ async function executeLua(code, input) {
     functionTimeout: 10000,
   });
   lua.global.setMemoryMax(32 * 1024 * 1024);
-  lua.global.set('__arg_write', (s) => append(String(s)));
+  // Wasmoon's callback strings also stop at NUL. Quote '%' as well so a
+  // literal "%00" in output cannot be confused with an encoded zero byte.
+  lua.global.set('__arg_write', (s) =>
+    append(String(s).replace(/%(00|25)/g, (_, hex) => (hex === '00' ? '\0' : '%'))),
+  );
   lua.doStringSync(
-    `io.input('/input.txt'); print=function(...) local t={} for i=1,select('#',...) do t[i]=tostring(select(i,...)) end __arg_write(table.concat(t,'\\t')..'\\n') end; io.write=function(...) for i=1,select('#',...) do __arg_write(tostring(select(i,...))) end end; os.execute=nil; io.popen=nil`,
+    String.raw`
+      io.input('/input.txt')
+      local send, quote = __arg_write, { ['\0'] = '%00', ['%'] = '%25' }
+      __arg_write = nil
+      local function write(text)
+        send((string.gsub(text, '[%z%%]', quote)))
+      end
+      print = function(...)
+        local t = {}
+        for i = 1, select('#', ...) do t[i] = tostring(select(i, ...)) end
+        write(table.concat(t, '\t') .. '\n')
+      end
+      io.write = function(...)
+        for i = 1, select('#', ...) do write(tostring(select(i, ...))) end
+      end
+      os.execute = nil
+      io.popen = nil
+    `,
   );
   harden();
   send({ kind: 'running' });
@@ -386,6 +466,7 @@ async function executeSQL(code, dbBytes) {
   const SQL = await readyRuntime('sql');
   harden();
   const db = dbBytes ? new SQL.Database(new Uint8Array(dbBytes)) : new SQL.Database();
+  const decodeText = new TextDecoder('utf-8', { ignoreBOM: true });
   const tables = [];
   let rowsCount = 0;
   send({ kind: 'running' });
@@ -395,13 +476,15 @@ async function executeSQL(code, dbBytes) {
         rows = [];
       while (stmt.step()) {
         if (++rowsCount > 10000) throw Error('查询结果超过 10,000 行，请用 LIMIT 缩小范围。');
-        const row = stmt
-          .get()
-          .map((v) =>
-            v instanceof Uint8Array
-              ? '0x' + Array.from(v, (x) => x.toString(16).padStart(2, '0')).join('')
-              : v,
-          );
+        const row = stmt.get(null, { useBigInt: true }).map((v, index) => {
+          if (typeof v === 'bigint') return Number.isSafeInteger(Number(v)) ? Number(v) : String(v);
+          // get() identifies SQLite TEXT, but its string conversion stops at
+          // NUL. The pinned getBlob(index) reads the full byte count.
+          if (typeof v === 'string') return decodeText.decode(stmt.getBlob(index));
+          if (v instanceof Uint8Array)
+            return '0x' + Array.from(v, (x) => x.toString(16).padStart(2, '0')).join('');
+          return v;
+        });
         append(JSON.stringify(row) + '\n');
         rows.push(row);
       }
@@ -448,8 +531,10 @@ listen('message', async ({ data }) => {
       if (!['brainfuck', 'ook', 'befunge', 'deadfish', 'whitespace', 'malbolge'].includes(language))
         throw Error('不支持的语言。');
       await prepareEsoteric(data.code, data.input);
-      if (ended) {
-        snapshot('done');
+      // A pause can arrive while the language module loads. Honour it before
+      // run() clears the pause flag for a normal resume.
+      if (ended || paused) {
+        snapshot(ended ? 'done' : 'paused');
         return;
       }
       if (data.mode === 'step') {

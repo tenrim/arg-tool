@@ -449,6 +449,9 @@ try {
     );
     assert.equal(await page.locator('#turing-input').inputValue(), '😀棋');
     assert.equal(await page.locator('#turing-head').inputValue(), '-3');
+    const configSource = page.locator('#turing-file ~ [data-ui=file-name]');
+    assert.equal(await configSource.textContent(), saved.suggestedFilename());
+    assert.equal(await page.locator('#turing-file').inputValue(), '');
     await page.locator('#turing-file').setInputFiles({
       name: 'invalid.json',
       mimeType: 'application/json',
@@ -464,10 +467,16 @@ try {
     );
     assert.equal(await page.locator('#turing-input').inputValue(), '😀棋');
     assert.equal(await page.locator('#turing-head').inputValue(), '-3');
+    assert.equal(
+      await configSource.textContent(),
+      saved.suggestedFilename(),
+      '拒收时保留原配置来源',
+    );
 
     // Bound actual execution, cancel while running, then leave without an orphan
     // Worker. Waiting observes real state/counters, not a fixed timing delay.
     await compile(endless, '');
+    assert.equal(await configSource.textContent(), '尚未选择文件');
     await page.locator('#turing-limit').fill('20');
     await page.locator('#turing-run').click();
     await finish();

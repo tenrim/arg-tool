@@ -54,6 +54,47 @@ test('Grid tiles split an Adam7 palette PNG at a non-byte boundary without remap
     assert.deepEqual([...inflateSync(tile.subarray(tile.indexOf('IDAT') + 4))], rows);
   }
 });
+test('1-bit Adam7 PNG and APNG retain every grayscale and palette index in composited frames', () => {
+  const rows = [0, 0xc0, 0, 0, 0, 0xe0, 0, 0x40, 0, 0x69, 0xc0];
+  const bits = '1011001010101101001110';
+  for (const color of [0, 3]) {
+    const palette =
+      color === 0
+        ? [
+            [0, 0, 0, 255],
+            [255, 255, 255, 255],
+          ]
+        : [
+            [19, 7, 99, 0],
+            [70, 51, 25, 145],
+          ];
+    for (const frames of [
+      null,
+      [{ rows }, { rows: rows.map((v, i) => ([1, 3, 5, 7, 9, 10].includes(i) ? v ^ 255 : v)) }],
+    ]) {
+      const base = png({ width: 11, height: 2, depth: 1, color, rows, frames });
+      const header = Buffer.from(base.subarray(16, 29));
+      header[12] = 1;
+      const original = Buffer.concat([
+        base.subarray(0, 8),
+        chunk('IHDR', header),
+        ...(color === 3 ? [chunk('PLTE', [19, 7, 99, 70, 51, 25]), chunk('tRNS', [0, 145])] : []),
+        base.subarray(33),
+      ]);
+      const animation = decodeAnimation(original);
+      const archive = unzipSync(exportAll(animation));
+      assert.deepEqual(archive['original.bin'], new Uint8Array(original));
+      assert.equal(animation.outputs.length, frames ? 2 : 1);
+      for (const [index, frame] of animation.outputs.entries()) {
+        const expected = [...bits].flatMap((bit) => palette[Number(bit) ^ index]);
+        assert.deepEqual([...frame], expected);
+        const encoded = Buffer.from(archive[`composited/000${index + 1}.png`]);
+        const raw = inflateSync(encoded.subarray(encoded.indexOf('IDAT') + 4));
+        assert.deepEqual([...raw], [0, ...expected.slice(0, 44), 0, ...expected.slice(44)]);
+      }
+    }
+  }
+});
 test('GIF: all 35 frames, exact zero delay, loops and complete reversible exports', () => {
   const bytes = gif(),
     m = decodeAnimation(bytes);
@@ -154,6 +195,12 @@ test('sprite round trip retains every original pixel; invalid grid rejects lefto
   assert.equal(sliced.frames.length, 4);
   for (let i = 0; i < 4; i++) assert.deepEqual(sliced.outputs[i], m.outputs[i]);
   assert.throws(() => sliceSheet(sheet, { width: 3, height: 1 }), /完整覆盖/);
+  assert.throws(() => sliceSheet(sheet, { width: 1, height: 1, gap: 1e20 }), /非负整数/);
+  assert.throws(
+    () => sliceSheet(sheet, { width: 3, height: 2, gap: Number.MAX_SAFE_INTEGER }),
+    /完整覆盖/,
+  );
+  assert.equal(sliceSheet(sheet, { width: 1, height: 2, gap: 2 }).frames.length, 2);
   assert.throws(() => spriteSheet(m, 0), /列数/);
 });
 test('container integrity, invalid LZW, CRC, bomb and frame-budget failures never return truncated success', () => {

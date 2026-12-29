@@ -1,4 +1,6 @@
 import { animationClient } from '../animation/client.js';
+import { tiffToPng } from '../image-tiff.js';
+import { rasterFormat } from './image-format.js';
 
 export const FRAME_EXPORT_LIMIT = 64 * 1024 * 1024;
 async function animationCheck(buffer, signal) {
@@ -50,7 +52,7 @@ async function animationCheck(buffer, signal) {
   }
 }
 
-export function runLocalImageCheck(step, file, buffer, signal) {
+export async function runLocalImageCheck(step, file, buffer, signal) {
   signal.throwIfAborted();
   if (step.engine === 'svg')
     return import('../material-tools/svg.js').then(({ surveySvg }) => surveySvg(file, signal));
@@ -59,6 +61,11 @@ export function runLocalImageCheck(step, file, buffer, signal) {
       step.end && step.end < buffer.byteLength ? buffer.slice(0, step.end) : buffer,
       signal,
     );
+  if (step.engine === 'barcode' && rasterFormat(new Uint8Array(buffer)) === 'tiff') {
+    const png = await tiffToPng(buffer, 16_000_000, signal);
+    signal.throwIfAborted();
+    file = new Blob([png], { type: 'image/png' });
+  }
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./local-image-worker.js', import.meta.url), {
       type: 'module',

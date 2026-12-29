@@ -198,10 +198,24 @@ try {
     assert.match(await text('iching'), /100010/);
     assert.equal(await page.locator('#iching-results .ref-hexagram > div').count(), 6);
     await page.locator('.ref-lines-input summary').click();
-    await page.locator('[data-line="0"]').click();
-    await page.locator('[data-line="4"]').click();
+    const toggleTun = async (previous) => {
+      for (const index of [0, 4]) {
+        const line = page.locator('#iching-lines [data-line="' + index + '"]');
+        assert.equal(await line.getAttribute('aria-pressed'), String(previous));
+        await line.click();
+      }
+    };
+    // A unique lookup now fills in the diagram. Flip the two yang lines
+    // off, then back on, and check both directions against the name lookup.
+    await toggleTun(true);
+    await run('iching');
+    assert.match(await text('iching'), /坤/);
+    assert.match(await text('iching'), /000000/);
+    await toggleTun(false);
     await run('iching');
     assert.match(await text('iching'), /屯/);
+    assert.match(await text('iching'), /100010/);
+    await page.locator('.ref-lines-input[open] summary').click();
     await go('tarot');
     await page.locator('#tarot-query').fill('力量');
     await run('tarot');
@@ -228,9 +242,17 @@ try {
     await go('countries');
     await page.locator('#countries-query').fill('中国');
     const url = 'https://arg.test' + prefix + 'vendor/reference/countries.json';
-    await page.evaluate(async () =>
-      (await import(new URL('idle-worker.js', document.baseURI))).clearIdleLookup(),
-    );
+    // Force the next actual query through the fetch gate, even after page prewarming.
+    const coldLookup = () =>
+      page.evaluate(async () => {
+        const [idle, prepared] = await Promise.all([
+          import(new URL('idle-worker.js', document.baseURI)),
+          import(new URL('prepared-worker.js', document.baseURI)),
+        ]);
+        idle.clearIdleLookup();
+        prepared.clearPreparedWorker();
+      });
+    await coldLookup();
     await ctx.route(url, (r) => r.fulfill({ status: 503, body: 'Unavailable' }));
     await page.locator('#countries-run').click();
     await page.waitForSelector('#countries-status.error');
@@ -243,9 +265,7 @@ try {
     const seen = new Promise((resolve) => (requestSeen = resolve)),
       release = new Promise((resolve) => (releaseResponse = resolve)),
       done = new Promise((resolve) => (responseDone = resolve));
-    await page.evaluate(async () =>
-      (await import(new URL('idle-worker.js', document.baseURI))).clearIdleLookup(),
-    );
+    await coldLookup();
     await ctx.route(url, async (r) => {
       requestSeen();
       await release;
@@ -390,6 +410,28 @@ try {
     await page.locator('#ports-query').fill('CNSGH');
     await run('ports');
     assert.equal(await page.locator('#ports-browser .ref-map-point').count(), 1);
+    await ready('currencies');
+    await page.locator('#currencies-country-picker').selectOption('');
+    await completed('currencies');
+    await ready('airports');
+    await completed('airports');
+    assert.equal(await page.locator('#airports-map-country').inputValue(), '');
+    assert.equal(await page.locator('#airports-region').inputValue(), '');
+    await page.locator('#airports-query').fill('KJFK');
+    await run('airports');
+    assert.equal(await page.locator('#airports-results [data-record="KJFK"]').count(), 1);
+    await ready('ports');
+    await completed('ports');
+    // The earlier port-only search intentionally excludes CNSHA (airport only).
+    // This scenario tests country filtering across all transport functions.
+    await page.locator('#ports-filter').selectOption('');
+    for (const code of ['CNSHA', 'USNYC']) {
+      await page.locator('#ports-query').fill(code);
+      await run('ports');
+      assert.equal(await page.locator('#ports-map-country').inputValue(), '');
+      assert.equal(await page.locator('#ports-region').inputValue(), '');
+      assert.equal(await page.locator('#ports-results [data-record="' + code + '"]').count(), 1);
+    }
     await ready('iching');
     await page.locator('#iching-browser [data-trigram="1"]').click();
     await completed('iching');
@@ -415,6 +457,29 @@ try {
     await completed('iching');
     assert.equal(await page.locator('#iching-results article').count(), 1);
     assert.match(await text('iching'), /未济|未濟/);
+    await page.locator('.ref-lines-input summary').click();
+    const visibleBits = () =>
+      page.locator('#iching-lines button:visible').evaluateAll((buttons) =>
+        buttons
+          .reverse()
+          .map((b) => (b.getAttribute('aria-pressed') === 'true' ? '1' : '0'))
+          .join(''),
+      );
+    await page.locator('#iching-visual-mode').selectOption({ index: 0 });
+    await page.locator('#iching-browser [data-trigram="8"]').click();
+    await completed('iching');
+    assert.equal(await visibleBits(), '110');
+    await page.locator('#iching-lines [data-line="2"]').click();
+    await run('iching');
+    assert.match(await text('iching'), /乾/);
+    await page.locator('#iching-mode').selectOption('hexagram');
+    await page.locator('#iching-mode').selectOption('trigram');
+    await page.locator('#iching-browser .ref-hexagram-choice[data-choice="63"]').click();
+    await completed('iching');
+    assert.equal(await visibleBits(), '101010');
+    await page.locator('#iching-lines [data-line="0"]').click();
+    await run('iching');
+    assert.match(await text('iching'), /001010/);
     await ready('unicode');
     assert.equal(await page.locator('#unicode-browser .ref-character-choice').count(), 64);
     await page.locator('#unicode-browser [data-choice="2200"]').click();
@@ -573,6 +638,24 @@ try {
     );
     trace('tarot versions and images complete');
     await ready('colors');
+    for (const [query, hex] of [
+      ['#123456', '#123456'],
+      ['红色', '#FF0000'],
+      ['Bee', '#F1BA55'],
+      ['#Bee', '#BBEEEE'],
+    ]) {
+      await page.locator('#colors-query').fill(query);
+      await run('colors');
+      assert.equal(await page.locator('#colors-hex').inputValue(), hex);
+      if (query === 'Bee')
+        assert.equal(
+          await page.locator('#colors-results article').first().getAttribute('data-record'),
+          'Bee',
+        );
+      await page.getByRole('button', { name: '查找相近色名', exact: true }).click();
+      await completed('colors');
+      assert.equal(await page.locator('#colors-query').inputValue(), hex);
+    }
     await page.locator('#colors-hex').fill('#ff0000');
     await page.getByRole('button', { name: '查找相近色名', exact: true }).click();
     await completed('colors');

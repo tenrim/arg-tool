@@ -153,6 +153,66 @@ try {
     );
     assert.equal(await page.locator('#qalculate-memory-indicator').textContent(), '');
     assert(await page.locator('#qalculate-memory-recall').isDisabled());
+    const keys = async (...names) => {
+      for (const name of names) await page.locator('#qalculate-' + name).click();
+      await page.locator('#qalculate-run').click();
+      await waitCalculation();
+      return page.locator('#qalculate-display-value').textContent();
+    };
+    await keys('clear-all', 'key-2', 'key-divide', 'key-3');
+    assert.equal(await keys('key-multiply', 'key-3'), '2');
+    assert.equal(await keys('clear-all', 'key-sqrt', 'key-9'), '3');
+    assert.equal(await keys('key-add', 'key-1'), '4');
+    assert.equal(await keys('clear-all', 'key-sqrt', 'key-2', 'key-5'), '5');
+    assert.equal(await keys('key-7'), '7');
+    assert.match(await execute('1 m to cm'), /= 100 cm/);
+    await page.locator('#qalculate-key-add').click();
+    assert.match(await page.locator('#qalculate-status').textContent(), /无法.*续算/);
+    assert.equal(await keys('key-7'), '7');
+    const expression = page.locator('#qalculate-expression');
+    await expression.fill('sqrt(9');
+    await expression.press('Enter');
+    await waitCalculation();
+    await expression.press('+');
+    await expression.press('1');
+    await expression.press('Enter');
+    await waitCalculation();
+    assert.equal(await page.locator('#qalculate-display-value').textContent(), '4');
+    await execute('1/3');
+    await page.locator('#qalculate-memory-store').click();
+    await page.locator('#qalculate-memory-indicator').filter({ hasText: 'M：1/3' }).waitFor();
+    assert.equal(await keys('clear-all', 'key-1', 'key-divide', 'memory-recall'), '3');
+    await execute('1/3+1/6');
+    assert.equal(await keys('clear-all', 'key-1', 'key-divide', 'answer'), '2');
+    await execute('-2');
+    assert.equal(await keys('clear-all', 'answer', 'key-square'), '4');
+    await page.getByRole('tab', { name: '设置', exact: true }).click();
+    await page.locator('#qalculate-base').fill('2');
+    await execute('3');
+    assert.equal(await keys('key-add', 'key-1'), '0000 0100');
+    await page.getByRole('tab', { name: '设置', exact: true }).click();
+    await page.locator('#qalculate-base').fill('10');
+    await page.getByRole('tab', { name: '历史', exact: true }).click();
+    for (const [invalid, message] of [
+      ['5*/2', '算式有误'],
+      ['1/0', '算式有误'],
+      ['7 kg to cm', '量纲'],
+      ['1 m to s', '量纲'],
+      ['5 m to kg', '量纲'],
+      ['1 EUR to USD', '不支持'],
+      ['1 EUR to US Dollar', '不支持'],
+      ['1 EUR to USD/day', '不支持'],
+      ['1 euro to yen', '不支持'],
+    ]) {
+      await page.locator('#qalculate-expression').fill(invalid);
+      await page.locator('#qalculate-run').click();
+      await page.locator('#qalculate-status').filter({ hasText: message }).waitFor();
+      assert.equal(await page.locator('#qalculate-display-value').textContent(), '—');
+      assert(await page.locator('#qalculate-download').isDisabled());
+      assert(await page.locator('#qalculate-answer').isDisabled());
+      assert(await page.locator('#qalculate-memory-add').isDisabled());
+    }
+    await page.locator('#qalculate-memory-clear').click();
     assert.match(await execute('3'), /= 3/);
     await page.locator('#qalculate-key-square').click();
     await page.locator('#qalculate-run').click();
@@ -318,8 +378,47 @@ try {
       await page.waitForFunction(() => !document.getElementById('unit-download').disabled);
       return page.locator('#unit-output').textContent();
     };
+    assert.equal(await convert('everyday', 'Time/Frequency', 'Hz', 'kHz', '1500'), '1.5 kHz');
+    assert.match(await convert('thermal', 'Energy/Power', 'W', 'dBm', '1'), /^30 dBm/);
+    for (const amount of ['0', '-1']) {
+      await page.locator('#unit-amount').fill(amount);
+      await page.locator('#unit-status').filter({ hasText: '功率必须大于 0' }).waitFor();
+      assert.equal(await page.locator('#unit-output').innerText(), '—');
+      assert.ok(await page.locator('#unit-copy').isDisabled());
+      assert.ok(await page.locator('#unit-download').isDisabled());
+    }
+    assert.match(await convert('thermal', 'Energy/Power', 'dBm', 'W', '0'), /^0\.001 W/);
     assert.match(await convert('thermal', 'Temperature', 'oC', 'oF', '20'), /68/);
     assert.equal(await page.locator('#unit-status').isVisible(), false);
+    assert.match(await convert('mechanics', 'Mass', 'zentner', 'kg_c', '1'), /^50 kg/);
+    assert.match(await page.locator('#unit-from option:checked').textContent(), /德制担.*50 千克/);
+    const file = page.waitForEvent('download');
+    await page.locator('#unit-download').click();
+    const mass = JSON.parse(await readFile(await (await file).path(), 'utf8'));
+    assert.match(mass.values[0].expression, /zentner to \(kg\)/);
+    assert.match(mass.values[0].output, /^50 kg/);
+    assert.match(
+      await convert(
+        'chemistry',
+        'Substance/Substance Concentration',
+        'mol_p_cum',
+        'mol_p_cudm',
+        '1',
+      ),
+      /^0\.001 mol/,
+    );
+    assert.match(await page.locator('#unit-from option:checked').textContent(), /摩尔每立方米/);
+    assert.match(await page.locator('#unit-to option:checked').textContent(), /摩尔每立方分米/);
+    assert.match(
+      await convert('light', 'Radioactivity/Absorbed Dose', 'erg_p_g', 'Gy', '1'),
+      /^0\.0001 Gy/,
+    );
+    assert.match(await page.locator('#unit-from option:checked').textContent(), /尔格每克/);
+    assert.match(await convert('currency', 'Currency', 'EUR', 'FRF', '1'), /₣6\.55957/);
+    await page
+      .locator('#panel-unitconvert')
+      .getByText(/不含美元/)
+      .waitFor();
     assert.match(await convert('mechanics', 'Speed', 'km_p_h', 'm_p_s', '72'), /20 m/);
     await page.evaluate(() => {
       document.getElementById('unit-swap').click();

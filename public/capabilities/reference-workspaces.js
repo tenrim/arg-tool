@@ -163,12 +163,8 @@ function createPlacesOwner() {
     );
     map?.setPoints(result.items);
     if (active === 'countries') updateCountry(result.total === 1 ? item.id : '');
-    else if (
-      result.items.length &&
-      result.items.every((record) => record.country === item.country) &&
-      item.country
-    )
-      updateCountry(item.country);
+    // Transport results locate points on the map. They never select a filter
+    // for the next query, even if this entire page belongs to one country.
   }
   function buildFlags() {
     const directory = element('details', undefined, 'ref-visual-directory');
@@ -685,7 +681,8 @@ export function mountReferenceWorkspaces(main, { navigate } = {}) {
       worldTask = id;
       places?.moveTo(id);
       updateStatus(worldContext, places?.country ? places.context() : '');
-      if (places?.country && changed) {
+      const region = id !== 'countries' && document.getElementById(id + '-region');
+      if (changed && places && (places.country || region?.value)) {
         const query = document.getElementById(id + '-query')?.value || '';
         places.controllers.get(id)?.api.select(worldSelection(id, places.country, query));
       }

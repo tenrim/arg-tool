@@ -59,6 +59,12 @@ export function presetControls({ snapshot, apply }) {
     hidden: true,
     children: [Box({ tag: 'summary', text: '参数预设' })],
   });
+  // Browsing and naming presets never edits a tool's own form. Applying a
+  // preset dispatches events on the actual fields, outside this disclosure.
+  for (const type of ['input', 'change']) root.addEventListener(type, (e) => e.stopPropagation());
+  root.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') e.stopPropagation();
+  });
   let key = '';
   const perform = (fn) => {
     try {

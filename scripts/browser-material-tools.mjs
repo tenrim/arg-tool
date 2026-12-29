@@ -73,6 +73,12 @@ try {
   );
   const batch = page.locator('#panel-file-batch'),
     pickBatch = batch.locator('input[type=file]').first();
+  async function returnToBatch() {
+    await route('home');
+    await page.locator('#panel-home:visible').waitFor();
+    await page.goBack();
+    await batch.waitFor();
+  }
   assert.equal(await batch.locator('#file-batch-operation').inputValue(), 'folder');
   await pickBatch.setInputFiles([pick('A.png', 'image/png', png), pick('B.png', 'image/png', png)]);
   const folder = await section('文件夹去重与批量改名');
@@ -81,6 +87,34 @@ try {
   const zip = unzipSync(await save(folder.getByText('下载处理后文件夹 ZIP')));
   assert.deepEqual(Buffer.from(zip['文件/图-001.png']), png);
   assert.equal(JSON.parse(new TextDecoder().decode(zip['映射.json']))[1].duplicate, true);
+  await returnToBatch();
+  assert.deepEqual(unzipSync(await save(folder.getByText('下载处理后文件夹 ZIP'))), zip);
+  const start = folder.locator('input[type=number]');
+  await start.fill('');
+  await start.pressSequentially('1e');
+  assert.ok(await start.evaluate((field) => field.validity.badInput));
+  await folder.getByRole('button', { name: '预览文件清单' }).click();
+  await folder.locator('[data-ui=status][data-state=error]').waitFor();
+  assert.match(await folder.innerText(), /起始序号需为非负整数/);
+  assert.equal(await folder.getByText('下载处理后文件夹 ZIP').count(), 0);
+  await start.fill('0');
+  await run(folder, '预览文件清单');
+  assert.match(await folder.innerText(), /图-000\.png/);
+  const operation = batch.locator('#file-batch-operation');
+  const quality = batch.locator('#file-batch-quality');
+  await operation.selectOption('image-jpeg');
+  await quality.fill('');
+  await operation.selectOption('image-png');
+  assert.ok(await quality.isHidden());
+  await batch.locator('#file-batch-run').click();
+  await batch.locator('#file-batch-status').filter({ hasText: '成功 2 / 2' }).waitFor();
+  const converted = await save(batch.getByRole('button', { name: '下载', exact: true }).first());
+  assert.equal(Buffer.from(converted).toString('ascii', 1, 4), 'PNG');
+  await operation.selectOption('image-webp');
+  assert.ok(await quality.isVisible());
+  await batch.locator('#file-batch-run').click();
+  await batch.locator('#file-batch-status').filter({ hasText: '成功 0 / 2' }).waitFor();
+  assert.match(await batch.innerText(), /质量须为/);
   await search('图片联系表', 'native:file-batch');
   await batch.locator('summary').filter({ hasText: '图片联系表' }).waitFor();
   assert.equal(await batch.locator('#file-batch-operation').inputValue(), 'contact');
@@ -90,6 +124,13 @@ try {
   assert.equal((await save(sheet.getByText('下载联系表 PNG')))[1], 80);
   await sheet.getByText('查看选中项').click();
   assert.deepEqual(Buffer.from(await save(sheet.getByText('下载原图'))), png);
+  await returnToBatch();
+  assert.ok(
+    await sheet.locator('img').evaluate((node) => node.complete && node.naturalWidth === 11),
+  );
+  assert.deepEqual(Buffer.from(await save(sheet.getByText('下载原图'))), png);
+  await sheet.locator('input[type=number]').fill('2');
+  assert.equal(await sheet.getByText('下载联系表 PNG').count(), 0);
   console.log('PASS folder and image sheet');
   await search('网格切图', 'native:fragments');
   const grid = await section('按网格切分图片');
@@ -219,6 +260,32 @@ try {
     await run(compare, '比较选定页面');
     assert.equal((await save(compare.getByText('下载当前视图 PNG')))[1], 80);
   }
+  await compare.locator('canvas').evaluate((sheet) => {
+    const encode = sheet.toBlob.bind(sheet);
+    sheet.toBlob = (callback, type) =>
+      encode((blob) => (window.finishComparison = () => callback(blob)), type);
+  });
+  await compare.getByText('下载当前视图 PNG').click();
+  await page.waitForFunction(() => !!window.finishComparison);
+  await compare.getByLabel('新版页码').fill('1');
+  assert.equal(await compare.locator('canvas').count(), 0);
+  const staleDownload = await page.evaluate(async () => {
+    const click = HTMLAnchorElement.prototype.click;
+    let requested = false;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.download === 'PDF页面比较.png') requested = true;
+      else click.call(this);
+    };
+    try {
+      window.finishComparison();
+      await Promise.resolve();
+      return requested;
+    } finally {
+      HTMLAnchorElement.prototype.click = click;
+      delete window.finishComparison;
+    }
+  });
+  assert.equal(staleDownload, false);
   console.log('PASS PDF compare');
   await search('视频联系表', 'topic:video');
   const video = execFileSync('ffmpeg', [

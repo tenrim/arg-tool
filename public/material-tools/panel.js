@@ -128,11 +128,14 @@ export function section(title, label, work) {
   return { root, controls, out, clear, sources, execute };
 }
 export async function archive(entries) {
-  const { zipSync } = await import('../vendor/round2/fflate.js');
+  const [{ zipSync }, { validateArchivePaths }] = await Promise.all([
+    import('../vendor/round2/fflate.js'),
+    import('../round2/archive-engine.js'),
+  ]);
+  validateArchivePaths(entries.map(([name]) => name));
   const files = Object.create(null);
   let total = 0;
   for (const [name, value] of entries) {
-    if (Object.hasOwn(files, name)) throw Error('压缩包内路径重复：' + name);
     const bytes = value instanceof Blob ? new Uint8Array(await value.arrayBuffer()) : value;
     total += bytes.length;
     if (total > 128 * 1024 * 1024) throw Error('打包超过 128 MB。');

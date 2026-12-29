@@ -292,15 +292,13 @@ export function mountScore(host) {
   midi.onclick = () =>
     void saveCurrent(async (result) => {
       const version = audioRevision;
-      const { Midi } = await import('../vendor/round2/midi.js');
+      const { melodyMidi } = await import('../round2/midi-timeline.js');
       if (current !== result || version !== audioRevision) return;
-      const file = new Midi();
-      file.header.setTempo(result.bpm);
-      const track = file.addTrack();
-      for (const e of result.events)
-        if (e.midi !== null)
-          track.addNote({ midi: e.midi, time: e.start, duration: e.duration, velocity: 0.75 });
-      await saveFile(file.toArray(), '迷雾工具箱_乐谱.mid', 'audio/midi');
+      await saveFile(
+        melodyMidi(result.events, result.bpm, 0.75),
+        '迷雾工具箱_乐谱.mid',
+        'audio/midi',
+      );
     });
   const p = panel(host, id, '五线谱与节奏录入', view.root);
   const leave = ({ detail }) => {

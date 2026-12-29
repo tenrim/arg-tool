@@ -296,6 +296,31 @@ test('PubChem details preserve full annotation/reference sections, synonyms and 
   assert.equal(new URL(c.calls[0].url).searchParams.get('record_type'), '3d');
 });
 
+test('PubChem empty structure or synonym collections preserve raw data without creating a record', async () => {
+  const p = provider('pubchem');
+  for (const [parameters, raw] of [
+    [{ mode: 'structure', cid: 2244, dimension: '2d' }, { PC_Compounds: [] }],
+    [{ mode: 'structure', cid: 2244, dimension: '3d' }, { PC_Compounds: [] }],
+    [{ mode: 'synonyms', cid: 2244 }, { InformationList: { Information: [] } }],
+  ]) {
+    const value = await p.execute(
+      p.validate(parameters),
+      context(() => response(raw)),
+    );
+    assert.equal(value.total, 0);
+    assert.deepEqual(value.records, []);
+    assert.deepEqual(value.rawResponse, raw);
+    assert.equal(value.next, null);
+  }
+  for (const raw of [{ PC_Compounds: null }, { PC_Compounds: [null] }, {}])
+    await assert.rejects(
+      p.execute(
+        p.validate({ mode: 'structure', cid: 2244 }),
+        context(() => response(raw)),
+      ),
+      { status: 502 },
+    );
+});
 test('PubChem documented no-result errors are empty; 3D absence and malformed/inconsistent IDs cannot invent results', async () => {
   const p = provider('pubchem'),
     empty = {

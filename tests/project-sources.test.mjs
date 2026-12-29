@@ -133,15 +133,20 @@ test('all declared projects have precise licenses and real bundled notices', asy
   }
 });
 
-test('QR implementations declare their real engines and conditional PNG input decoder', () => {
-  const png = 'https://github.com/Ge0rg3/StegOnline';
+test('QR implementations declare their real engines and conditional PNG and TIFF input decoders', () => {
+  const png = ['https://github.com/photopea/UPNG.js', 'https://github.com/nodeca/pako'];
+  const tiff = 'https://github.com/gchq/CyberChef';
   const scanner = TASK_PROJECT_SOURCES['native:image-barcode'],
     repair = TASK_PROJECT_SOURCES['native:image-qr'];
   assert.deepEqual(OPERATION_PROJECT_SOURCES['Parse QR Code'].urls, [
     'https://github.com/gchq/CyberChef',
-    png,
+    ...png,
   ]);
-  assert.match(OPERATION_PROJECT_SOURCES['Parse QR Code'].roles[png], /PngToy.*MIT/);
+  assert.deepEqual(TASK_PROJECT_SOURCES['native:image-steg'].urls, [
+    'https://github.com/Ge0rg3/StegOnline',
+    ...png,
+    tiff,
+  ]);
   assert.equal(
     OPERATION_PROJECT_SOURCES['Generate QR Code'],
     undefined,
@@ -150,17 +155,30 @@ test('QR implementations declare their real engines and conditional PNG input de
   assert.deepEqual(scanner.urls, [
     'https://github.com/Sec-ant/zxing-wasm',
     'https://github.com/zxing-cpp/zxing-cpp',
-    png,
+    ...png,
+    tiff,
   ]);
   assert.deepEqual(repair.urls, [
     'https://github.com/Merricx/qrazybox',
     'https://github.com/cozmo/jsQR',
-    png,
+    ...png,
+    tiff,
   ]);
-  for (const spec of [scanner, repair]) {
+  for (const spec of [
+    scanner,
+    repair,
+    TASK_PROJECT_SOURCES['native:image-steg'],
+    TASK_PROJECT_SOURCES['native:forensics-image-survey'],
+  ]) {
+    assert.ok(spec.urls.includes(tiff));
+    assert.match(spec.roles[tiff], /经典 TIFF.*首图/);
+  }
+  for (const spec of [scanner, repair, OPERATION_PROJECT_SOURCES['Parse QR Code']]) {
     assert.equal(spec.panel, 'image');
     for (const url of spec.urls) assert.ok(spec.roles[url], url + ' names its actual role');
-    assert.match(spec.roles[png], /PngToy.*MIT/);
-    assert.match(spec.roles[png], /不调用隐写提取/);
+    assert.match(spec.roles[png[0]], /PNG.*逐行/);
+    assert.match(spec.roles[png[1]], /PNG.*有界解压/);
+    assert.ok(!spec.urls.includes('https://github.com/Ge0rg3/StegOnline'));
+    for (const url of png) assert.match(projectLicense(url).license, /MIT/);
   }
 });

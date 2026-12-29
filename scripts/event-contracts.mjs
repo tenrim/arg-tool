@@ -9,9 +9,9 @@ export const EVENT_CONTRACTS = {
   'arg:audiochange': ['media-workspace/audio.js', '原音频变更', '无载荷；同步清除结果与录入租约'],
   'arg:audioready': ['media-workspace/audio.js', '原音频载入完成', '无载荷；从原音频所有者读取'],
   'arg:capability-direction': [
-    'chef-tools/task-view.js',
-    'CyberChef 方向变化',
-    'capabilityId、op；由 app 同步实际任务',
+    'chef-tools/task-view.js capabilities/native-workspaces.js',
+    '按操作名登记的方向变化',
+    'capabilityId、op，供 app 同步 CyberChef 或原生操作对的路由、最近工具与收藏入口',
   ],
   'arg:capability-native-direction': [
     'capabilities/native-workspaces.js',
@@ -24,11 +24,7 @@ export const EVENT_CONTRACTS = {
   'arg:fileready': ['media-workspace/file.js', '文件载入完成', '无载荷；从文件所有者读取'],
   'arg:imagechange': ['image-tools.js', '原图片变化', '无载荷；同步清除结果租约'],
   'arg:imageready': ['image-tools.js', '图片载入完成', '无载荷；从图片所有者读取'],
-  'arg:imageviewchange': [
-    'image-tools.js hunt-media.js',
-    '当前图片视图变化',
-    '无载荷；原图与当前视图分离',
-  ],
+  'arg:imageviewchange': ['image-tools.js', '当前图片视图变化', '无载荷；原图与当前视图分离'],
   'arg:materialchange': [
     'capabilities/native-workspaces.js',
     '素材可用性变化',

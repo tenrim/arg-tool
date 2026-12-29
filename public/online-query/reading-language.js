@@ -1,3 +1,5 @@
+import { readingExcerpt } from './reading-text.js';
+
 // Read-only projections of fields already returned by the fixed language adapters.
 // The Wiki subset is intentionally not a renderer: unsupported templates are omitted,
 // no transclusion, HTML, URL or media is evaluated, and raw records are never changed.
@@ -498,7 +500,7 @@ function wikiReading(record) {
   if (!original)
     return { title: record.title, summary: '原站未提供可摘读的正文；请查看原文。', sections: [] };
   // UI extraction is bounded independently of the complete raw record and note export.
-  const source = original.slice(0, 524288),
+  const source = readingExcerpt(original, 524288, ''),
     templates = topTemplates(source),
     box = templates.find((t) => /(?:信息框|訊息框|infobox|基本资料|基本資料)/i.test(t.name)),
     sections = [],
@@ -536,7 +538,7 @@ function wikiReading(record) {
       .filter(Boolean)
       .slice(0, 3)
       .join('\n\n'),
-    intro = lead.slice(0, 1800);
+    intro = readingExcerpt(lead, 1800);
   if (intro) sections.push(section('词条导语', [], [intro]));
   // A recognized first overview/description paragraph is useful when the lead is short.
   const overview =
@@ -548,7 +550,7 @@ function wikiReading(record) {
       .split(/\n\s*\n/)
       .map((p) => p.trim())
       .find(Boolean);
-    if (paragraph) sections.push(section('内容摘读', [], [paragraph.slice(0, 1800)]));
+    if (paragraph) sections.push(section('内容摘读', [], [readingExcerpt(paragraph, 1800)]));
   }
   sections.push(...formSections);
   if (!sections.length)

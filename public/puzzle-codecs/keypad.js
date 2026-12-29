@@ -1,5 +1,6 @@
 import { Box, Button, Toolbar, element, Status, updateStatus } from '../ui/index.js';
-import { glyphTable, editGlyph } from './glyphs.js';
+import { glyphTable, editGlyph, undoGlyphInput } from './glyphs.js';
+import { dniInputDigit } from './dni.js';
 import { vowels, consonants, trunicCode, trunic } from './trunic.js';
 import { drawing } from './drawing.js';
 import { fluteRoot, scale, arrows, noteName } from './music.js';
@@ -28,14 +29,7 @@ function chart({ id, append, change, values, decode, read, protect }) {
   const spaced = kind === 'moves' || values.fezSet === 'numbers';
   function push(k) {
     if (decode) protect(() => change(editGlyph(id, read(), k, values)));
-    else if (k === null)
-      change(
-        spaced
-          ? read()
-              .trimEnd()
-              .replace(/\s*\S+$/u, '')
-          : Array.from(read()).slice(0, -1).join(''),
-      );
+    else if (k === null) change(undoGlyphInput(id, read(), values));
     else append(k, spaced ? ' ' : '');
   }
   const tools = Toolbar({
@@ -220,7 +214,9 @@ export function keypad(ctx) {
   if (id === 'dni')
     return keys(
       [...Array.from({ length: 25 }, (_, i) => i), 'X'].map((n) =>
-        tile(n === 'X' ? 'X · 25' : String(n), { kind: 'dni', rows: [[n]] }, () => ctx.addDigit(n)),
+        tile(n === 'X' ? 'X · 25' : String(n), { kind: 'dni', rows: [[n]] }, () =>
+          ctx.addDigit(dniInputDigit(ctx.read(), n)),
+        ),
       ),
     );
   if (id === 'animal-flute') return toNotes(ctx);

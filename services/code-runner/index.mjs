@@ -3,7 +3,8 @@ import { runCode } from './process.mjs';
 const LIMIT = 256 * 1024;
 const BODY_LIMIT = 4 * 1024 * 1024;
 export function validateCodeJob(value) {
-  if (!value || !Object.hasOwn(SERVER_LANGUAGES, value.language)) throw Error('不支持的运行语言');
+  if (typeof value?.language !== 'string' || !Object.hasOwn(SERVER_LANGUAGES, value.language))
+    throw Error('不支持的运行语言');
   if (typeof value.code !== 'string' || !value.code.length || typeof value.input !== 'string')
     throw Error('代码和标准输入必须是文本');
   if ([value.code, value.input].some((s) => Buffer.byteLength(s, 'utf8') > LIMIT))

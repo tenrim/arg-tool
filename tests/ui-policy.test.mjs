@@ -1,11 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { generateStartupEntry } from '../scripts/ui-style-source.mjs';
 import {
   javascriptViolations as js,
   cssViolations as css,
   catalogueViolations as catalogue,
   uiOwnership,
+  validateUIEntry,
 } from '../scripts/ui-policy.mjs';
+
+test('startup retry is built once and no additional entry controls can be embedded', async () => {
+  const entry = await readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotThrow(() => validateUIEntry(entry));
+  for (const newline of ['\n', '\r\n']) {
+    const source = entry.replace(/\r?\n/g, newline);
+    assert.equal(generateStartupEntry(source.replace(/<form .*?<\/form>/, '')), source);
+    assert.equal(generateStartupEntry(source), source);
+  }
+  for (const invalid of [
+    entry.replace('rel="noopener"', 'onclick="alert(1)"'),
+    entry.replace('method="get"', 'action="/another"'),
+    entry.replace('在新标签页重新加载', '请点击'),
+    entry.replace('<!-- ui:startup-retry -->', ''),
+    entry.replace('<!-- /ui:startup-retry -->', '$&$&'),
+    entry.replace('</form>', '$&<input>'),
+    entry.replace('</body>', '<form></form>$&'),
+    entry.replace('</body>', '<button>追加</button>$&'),
+    entry.replace(/<form .*?<\/form>/, '$&$&'),
+  ])
+    assert.throws(() => validateUIEntry(invalid));
+});
 test('only named internal UI style parts own component presentation', () => {
   assert.equal(uiOwnership('public/ui/styles/controls.css').stylesheet, true);
   assert.equal(uiOwnership('public/ui/styles/unknown.css').stylesheet, false);

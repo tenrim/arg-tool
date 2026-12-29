@@ -1,3 +1,5 @@
+// Game diagrams are line-oriented. A raw file may contain LF, CRLF or CR.
+export const gameRowBreak = /\r\n?|\n/u;
 export const fluteArrows = Array.from('→↘↓↙←↖↑↗');
 const compass = ['R', 'DR', 'D', 'DL', 'L', 'UL', 'U', 'UR'];
 export function fluteDirections(text) {

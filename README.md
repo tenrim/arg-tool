@@ -1,6 +1,6 @@
 # 迷雾工具箱
 
-面向 ARG 与 Puzzlehunt 玩家的中文解谜工作台。当前同步版本为 **V2.6.1**，原创程序代码按 GPL-3.0-or-later 开源，第三方引擎、资料与素材保留各自许可证。
+面向 ARG 与 Puzzlehunt 玩家的中文解谜工作台。当前同步版本为 **V2.7**，原创程序代码按 GPL-3.0-or-later 开源，第三方引擎、资料与素材保留各自许可证。
 
 ## 安卓版与 Windows 电脑版
 
@@ -8,10 +8,12 @@
 
 | 平台 | 安装包 | 开源代码与构建 |
 | --- | --- | --- |
-| Android 9 及以上，需新版 Android System WebView | [下载 V2.6.1 Android 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.6.1-android-r1/Mist-Toolbox-2.6.1-android-r1.apk) | [Android 源码与构建说明](android-test/README.md) |
-| Windows x64 | [下载 V2.6.1 Windows 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.6.1-windows-r1/Mist-Toolbox-2.6.1-windows-r1-win-x64-setup.exe) | [Electron 源码与构建说明](desktop/README.md) |
+| Android 9 及以上，需新版 Android System WebView | [下载 V2.7 Android 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.7-android-r1/Mist-Toolbox-2.7-android-r1.apk) | [Android 源码与构建说明](android-test/README.md) |
+| Windows x64 | [下载 V2.7 Windows 修订 1](https://github.com/tenrim/arg-tool/releases/download/v2.7-windows-r1/Mist-Toolbox-2.7-windows-r1-win-x64-setup.exe) | [Electron 源码与构建说明](desktop/README.md) |
 
-Windows 安装程序提供安装向导，支持选择安装范围和目录。安装程序未使用 Authenticode 签名。Android APK 使用项目原有发行证书，已有正式版可以覆盖安装。下载页提供 SHA-256 校验文件及该发行对应的源码。两个客户端的原创代码遵循 [GPL-3.0-or-later 授权说明](OPEN_SOURCE.md)，第三方组件保留各自许可。 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.6.1-android-r1) · [Windows 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.6.1-windows-r1)
+Windows 安装程序提供安装向导，支持选择安装范围和目录。安装程序未使用 Authenticode 签名。Android APK 使用项目原有发行证书，已有正式版可以覆盖安装。下载页提供 SHA-256 校验文件及该发行对应的源码。两个客户端的原创代码遵循 [GPL-3.0-or-later 授权说明](OPEN_SOURCE.md)，第三方组件保留各自许可。 [Android 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.7-android-r1) · [Windows 发布页](https://github.com/tenrim/arg-tool/releases/tag/v2.7-windows-r1)
+
+V2.7 改进长文本、文件导入、笔记备份与恢复，校正多项工具的处理结果，调整搜索、收藏和工作台切换。详见[完整更新日志](CHANGELOG.md)。
 
 V2.6.1 更新了 [SSTV 声音还原图片](docs/SSTV.md)，修复部分 Robot 36 录音无法识别、偏色或错位的问题。支持 87 个模拟接收选项，可指定制式、选择起点，或在缺少信号头时尝试恢复画面。
 

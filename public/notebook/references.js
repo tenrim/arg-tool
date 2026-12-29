@@ -1,7 +1,29 @@
-// Rewrite attachment destinations, never arbitrary occurrences in puzzle text.
-// The same exact URL mapping is used when opening, saving and exporting Markdown.
+// Rewrite notebook destinations, never arbitrary occurrences in puzzle text.
+// The same exact URL mapping is used for attachments and inter-note links.
 export function mapAttachmentURLs(markdown, mapping) {
-  const destination = '(?:notebook-asset:[a-z0-9-]+|blob:[^\\s<>()\"\']+)';
+  const destination = '(?:notebook-(?:asset|note):[a-z0-9-]+|blob:[^\\s<>()\"\']+)';
+  return mapDestinations(markdown, mapping, destination);
+}
+
+// Older notes may have horizontal whitespace around MIME parameter
+// separators. Preserve it verbatim, without admitting whitespace in tokens,
+// the Base64 payload, or the boundary between lines.
+const attachmentData =
+  'data:([a-z0-9.+/-]+(?:[ \\t]*;[ \\t]*[a-z0-9_.+-]+=[a-z0-9_.+-]+)*);base64,([A-Za-z0-9+/]*=*)';
+export const standaloneAttachment = new RegExp(
+  '^(!?\\[.*\\]\\()' + attachmentData + '\\)(\\r?)$',
+  'i',
+);
+
+export function mapPortableAttachments(markdown, mapping) {
+  return mapDestinations(
+    markdown,
+    mapping,
+    attachmentData + '(?:#mist-(?:preview|drawing|asset)-[a-z0-9-]{1,80}(?:\\.[a-z0-9_.%~-]*)?)?',
+  );
+}
+
+function mapDestinations(markdown, mapping, destination) {
   const tokens = new RegExp(
     '`+|(?:\\]\\([ \\t]*<?|^ {0,3}\\[[^\\]\\n]+\\]:[ \\t]*<?)(' +
       destination +
@@ -15,7 +37,11 @@ export function mapAttachmentURLs(markdown, mapping) {
     for (let i = matches.length - 1; i >= 0; i--) {
       const m = matches[i];
       if (m[0][0] === '`') {
-        closing.set(i, next.get(m[0].length));
+        // A backslash can escape the first opening tick. Backslashes *in*
+        // code are literal, so a closing run still counts at its full width.
+        let start = m.index;
+        while (start > 0 && text[start - 1] === '\\') start--;
+        closing.set(i, next.get(m[0].length - ((m.index - start) % 2)));
         next.set(m[0].length, i);
       }
     }
@@ -31,7 +57,18 @@ export function mapAttachmentURLs(markdown, mapping) {
         replacement = mapping.get(url);
       if (replacement === undefined) continue;
       const at = match.index + match[0].length - url.length;
-      result += text.slice(end, at) + replacement;
+      // Only relabel links the scanner actually removed. Matching a temporary
+      // anchor across the document would rewrite unrelated clues and code.
+      if (replacement === null && match[0].startsWith('](') && text[at + url.length] === ')') {
+        const before = text.slice(end, match.index),
+          label = /!?\[((?:\\.|[^\[\]\\\n])*)$/.exec(before);
+        if (label) {
+          result += before.slice(0, label.index) + '[已移除附件：' + label[1] + ']';
+          end = at + url.length + 1;
+          continue;
+        }
+      }
+      result += text.slice(end, at) + (replacement ?? '#removed-attachment');
       end = at + url.length;
     }
     return result + text.slice(end);
@@ -53,7 +90,7 @@ export function mapAttachmentURLs(markdown, mapping) {
         fence = null;
       continue;
     }
-    if (marker || /^(?: {4}|\t)/.test(content)) {
+    if (marker || /^[ \t]*$|^(?: {4}|\t)/.test(content)) {
       output += inline(buffer) + line;
       buffer = '';
       if (marker) fence = marker[1];

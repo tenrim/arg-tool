@@ -101,6 +101,7 @@ export function mountFeedback({ getTask }) {
     context = null,
     files = [],
     fileRevision = 0,
+    preparing = false,
     busy = false,
     submitted = false,
     attempted = false;
@@ -118,15 +119,41 @@ export function mountFeedback({ getTask }) {
   function refresh() {
     setTextareaValue(preview, reportText(report()), { feedback: false });
   }
+  function attachmentState(pending) {
+    preparing = pending;
+    copy.disabled = save.disabled = pending;
+    send.disabled = busy || pending;
+  }
+  function clearAttachments() {
+    fileRevision++;
+    files = [];
+    attachment.value = '';
+    attachmentInfo.textContent = '';
+    screenshots.forEach((preview) => preview.show(null));
+    attachmentState(false);
+  }
   function show(statusId = '') {
-    if (!busy && !attempted)
-      context = diagnostics({
-        task: getTask()?.id,
-        status: statusId,
-        width: innerWidth,
-        height: innerHeight,
-        userAgent: navigator.userAgent,
-      });
+    if (!busy) {
+      const task = getTask()?.id || '';
+      const differentError =
+        statusId && context && (context.task !== task || context.status !== statusId);
+      if (submitted || differentError) {
+        type.selectedIndex = 0;
+        for (const field of [description, expected, steps]) setTextareaValue(field, '');
+        contact.value = '';
+        clearAttachments();
+        edited();
+      }
+      // A failed send can be retried unchanged, including its diagnostic snapshot and id.
+      if (!attempted)
+        context = diagnostics({
+          task,
+          status: statusId,
+          width: innerWidth,
+          height: innerHeight,
+          userAgent: navigator.userAgent,
+        });
+    }
     refresh();
     modal.open();
   }
@@ -135,17 +162,22 @@ export function mountFeedback({ getTask }) {
     id = crypto.randomUUID();
     submitted = false;
     attempted = false;
+    updateStatus(status, '');
     refresh();
   }
   for (const field of [type, description, expected, steps, contact])
-    field.addEventListener('input', edited);
+    field.addEventListener('input', () => {
+      if (submitted) clearAttachments();
+      edited();
+    });
   attachment.addEventListener('change', async () => {
     const rev = ++fileRevision;
     files = [];
     const selected = [...attachment.files];
     screenshots.forEach((preview) => preview.show(null));
     attachmentInfo.textContent = '正在准备附件…';
-    send.disabled = true;
+    attachmentState(true);
+    edited();
     try {
       if (selected.length > 2 || selected.reduce((n, f) => n + f.size, 0) > MAX_ATTACHMENTS)
         throw Error('附件最多 2 个，合计不能超过 4 MB。');
@@ -163,23 +195,25 @@ export function mountFeedback({ getTask }) {
       attachmentInfo.textContent = selected
         .map((f) => `${f.name} · ${f.size.toLocaleString()} 字节`)
         .join('；');
-      edited();
-      updateStatus(status, '');
+      refresh();
     } catch (error) {
       if (rev === fileRevision) {
-        attachment.value = '';
-        attachmentInfo.textContent = '';
-        updateStatus(status, error.message, 'error');
+        clearAttachments();
+        refresh();
+        updateStatus(status, error.message + ' 当前报告不含附件。', 'error');
       }
     } finally {
-      if (rev === fileRevision) send.disabled = busy;
+      if (rev === fileRevision) attachmentState(false);
     }
   });
   copy.onclick = async () => {
+    const current = id;
     try {
       await navigator.clipboard.writeText(reportText(report()));
+      if (current !== id) return;
       updateStatus(status, '报告已复制，可粘贴到群里。', 'success');
     } catch {
+      if (current !== id) return;
       details.open = true;
       preview.select();
       updateStatus(status, '请手动复制选中的报告。');
@@ -194,7 +228,7 @@ export function mountFeedback({ getTask }) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   send.onclick = async () => {
-    if (!endpoint || busy) return;
+    if (!endpoint || busy || preparing) return;
     if (description.value.trim().length < 5) {
       updateStatus(status, '请至少用 5 个字描述发生的问题。', 'error');
       description.focus();

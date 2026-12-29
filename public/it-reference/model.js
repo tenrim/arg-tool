@@ -9,6 +9,11 @@ const searchCache = new WeakMap();
 const FETCH_TIMEOUT = 30_000;
 const MAX_DATA_BYTES = 24 * 1024 * 1024;
 const normalized = (value) => normalizeChineseSearch(value).trim();
+// Accept standalone suffix notation such as .cn, .中国 and .co.uk; never
+// change a URL's authority, wildcard/exception rules or filename extensions.
+function suffixInput(value) {
+  return value.replace(/^[.。．｡](?=[\p{L}\p{N}-]+(?:[.。．｡][\p{L}\p{N}-]+)*$)/u, '');
+}
 export async function loadITData(kind) {
   if (!kinds.has(kind)) throw new Error('未知的IT资料分类。');
   if (cache.has(kind)) return cache.get(kind);
@@ -86,7 +91,8 @@ export function searchITRecords(records, query, { limit = 100, offset = 0 } = {}
     offset < 0
   )
     throw new RangeError('查询分页参数不正确。');
-  const q = normalized(query);
+  const term = normalized(query);
+  const q = records[0]?.kind === 'domains' ? suffixInput(term) : term;
   const tokens = q.split(/\s+/u).filter(Boolean);
   const numeric = /^\d{1,5}$/.test(q) ? Number(q) : null;
   if (!tokens.length)
@@ -134,7 +140,7 @@ export function normalizeDomainInput(input) {
   if (/\s|\\/u.test(raw)) throw new Error('域名或网址不能包含空白或反斜杠。');
   let url;
   try {
-    url = new URL(raw.includes('://') ? raw : 'https://' + raw);
+    url = new URL(raw.includes('://') ? raw : 'https://' + suffixInput(raw));
   } catch {
     throw new Error('域名或网址格式不正确。');
   }

@@ -1,4 +1,5 @@
 import { Box, Textarea, onDisconnect } from '../ui/index.js';
+import { isPrintableText } from '../handoff/model.js';
 import { fileKind } from './result-view.js';
 
 // Presentation only: never decode bytes back into the computation input.
@@ -52,7 +53,7 @@ export function sourcePreview(root) {
     } catch {
       /* Show non-UTF-8 data as bytes. */
     }
-    if (text !== null && !/[\x00-\x08\x0E-\x1F]/.test(text)) {
+    if (isPrintableText(text)) {
       root.append(
         Textarea({
           className: 'ct-previous-text',

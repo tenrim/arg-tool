@@ -271,6 +271,29 @@ try {
     assert.equal(await page.locator('#braille-symbol').textContent(), '⠁');
     await page.screenshot({ path: screenshots + '/symbols-mobile.png' });
     await page.locator('.workbench-menu').click();
+    const zoom = await context.newCDPSession(page);
+    await zoom.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2.5 });
+    await page.waitForFunction(() => {
+      const rail = document.querySelector('.workbench-drawer .workbench-sidebar');
+      return (
+        rail.clientHeight < 440 &&
+        rail.scrollHeight > rail.clientHeight &&
+        getComputedStyle(rail.querySelector('.rail-scroll')).overflowY === 'visible'
+      );
+    });
+    await page
+      .locator('#report-problem')
+      .evaluate((button) => button.scrollIntoView({ block: 'end' }));
+    assert.ok(
+      await page.locator('#report-problem').evaluate((button) => {
+        const bounds = button.getBoundingClientRect();
+        const rail = button.closest('.workbench-sidebar').getBoundingClientRect();
+        return bounds.top >= rail.top && bounds.bottom <= rail.bottom + 1 && bounds.height >= 44;
+      }),
+      'zoomed drawers scroll as one column through their last action',
+    );
+    await zoom.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+    await zoom.detach();
     await page.locator('.rail-directory-button').click();
     assert.equal(
       await page
@@ -285,6 +308,9 @@ try {
       [320, 420],
       [390, 420],
       [844, 390],
+      [568, 320],
+      [667, 288],
+      [568, 220],
     ]) {
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(80);
@@ -314,7 +340,43 @@ try {
         geometry.close.top >= 0 && geometry.close.bottom <= height,
         'Close stays reachable after results scroll',
       );
+      const directory = page.locator('.tool-directory');
+      await directory.locator('[data-filter=reference]').click();
+      const group = directory.locator('[data-directory-group=world]');
+      await group.click();
+      assert.equal(await group.getAttribute('aria-pressed'), 'true');
+      assert.ok(await group.evaluate((el) => el === document.activeElement));
+      const reachable = await directory.evaluate((el) => {
+        const first = el.querySelector('.directory-grid button');
+        const rect = first.getBoundingClientRect();
+        return [rect.top + 2, rect.y + rect.height / 2, rect.bottom - 2].every((y) =>
+          first.contains(document.elementFromPoint(rect.x + rect.width / 2, y)),
+        );
+      });
+      assert.ok(reachable, 'First result is clickable after filtering at ' + width + '×' + height);
+      await directory.locator('[data-filter=""]').click();
     }
+    const dev = await context.newCDPSession(page);
+    for (const [width, height] of [
+      [844, 390],
+      [320, 568],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await dev.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+      await page.waitForFunction(() => {
+        const dialog = document.querySelector('.tool-directory');
+        return (
+          visualViewport.scale === 2 &&
+          dialog.getBoundingClientRect().width <= visualViewport.width &&
+          dialog.querySelector('.directory-search input').clientWidth >= 44
+        );
+      });
+      await page.locator('.directory-search input').fill('机场');
+      await page.locator('.directory-grid [data-capability="native:airports"]').waitFor();
+      await page.locator('.directory-search input').fill('');
+      await dev.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+    }
+    await dev.detach();
     await page.setViewportSize({ width: 390, height: 844 });
     // Emulate the Android case where the keyboard changes ONLY visualViewport,
     // leaving the layout viewport and 100dvh unchanged. This is not a phone test.
@@ -363,6 +425,28 @@ try {
       delete visualViewport.height;
       delete visualViewport.offsetTop;
     });
+    await page.setViewportSize({ width: 320, height: 534 });
+    await go('roman');
+    await page.keyboard.press('Control+k');
+    await page.keyboard.press('Escape');
+    const roman = page.locator('#roman-input');
+    for (let i = 0; i < 15 && !(await roman.evaluate((el) => el === document.activeElement)); i++)
+      await page.keyboard.press('Tab');
+    assert.ok(
+      await roman.evaluate((el) => el === document.activeElement),
+      'Tab reaches the editor',
+    );
+    // The earlier encoding task and Roman numerals share the text input session.
+    assert.equal(await roman.inputValue(), '5Lit5paH', 'Typing starts with the carried text');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type('2468');
+    assert.equal(await roman.inputValue(), '2468');
+    await page.waitForFunction(() => {
+      const input = document.getElementById('roman-input').getBoundingClientRect();
+      const bar = document.querySelector('[data-ui="floating-actions"]').getBoundingClientRect();
+      return input.top > 64 && input.bottom <= bar.top;
+    });
+    await go('symbols');
     await page.keyboard.press('Control+k');
     await page.setViewportSize({ width: 390, height: 420 });
     await page.locator('#workspace-search-input').fill('Base64');

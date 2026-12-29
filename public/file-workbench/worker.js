@@ -1,4 +1,11 @@
-import { readSet, compareSets, transformFile, validateFiles, MAX_FILE } from './model.js';
+import {
+  readSet,
+  compareSets,
+  transformFile,
+  validateFiles,
+  validateArchivePaths,
+  MAX_FILE,
+} from './model.js';
 import { zipSync } from '../vendor/round2/fflate.js';
 self.onmessage = async ({ data }) => {
   const progress = (text) => self.postMessage({ progress: text });
@@ -6,8 +13,11 @@ self.onmessage = async ({ data }) => {
     if (data.action === 'compare') {
       const before = await readSet(data.before, data.beforeZip, progress, data.beforeEncoding);
       const after = await readSet(data.after, data.afterZip, progress, data.afterEncoding);
-      const rows = await compareSets(before, after, progress);
-      self.postMessage({ result: rows });
+      const rows = await compareSets(before, after, progress, data.compareSingle);
+      const nameEncodings = [before, after].map(
+        (files) => files.find((f) => f.nameEncoding)?.nameEncoding ?? null,
+      );
+      self.postMessage({ result: { rows, nameEncodings } });
     } else if (data.action === 'batch') {
       validateFiles(data.files);
       let size = data.existingSize || 0;
@@ -29,10 +39,10 @@ self.onmessage = async ({ data }) => {
       }
       self.postMessage({ result: true });
     } else if (data.action === 'zip') {
+      validateArchivePaths(data.files.map((file) => file.name));
       const entries = Object.create(null);
       let size = 0;
       for (const file of data.files) {
-        if (Object.hasOwn(entries, file.name)) throw Error('输出文件名重复。');
         size += file.bytes.length;
         if (size > MAX_FILE) throw Error('打包结果超过 32 MB。');
         entries[file.name] = file.bytes;

@@ -11,17 +11,25 @@ export function detectPitch(samples, sampleRate, clarity = 0.9) {
     throw Error('音频需在 5 分钟以内，采样率 8–192 kHz。');
   if (!Number.isFinite(clarity) || clarity < 0.5 || clarity > 1)
     throw Error('置信度需在 0.5–1 之间。');
-  const size = 2048,
-    hop = Math.max(1, Math.round(sampleRate * 0.04)),
+  // Keep three periods of the lowest supported pitch in every analysis
+  // window, independent of the recording rate. Adjacent windows overlap.
+  const lowest = 50,
+    size = Math.ceil((3 * sampleRate) / lowest),
+    hop = Math.round(sampleRate * 0.04),
+    margin = Math.floor((size - hop) / 2),
+    window = new Float32Array(size),
     detector = PitchDetector.forFloat32Array(size),
     frames = [];
   detector.minVolumeDecibels = -45;
   for (let start = 0; start < samples.length; start += hop) {
-    const window = new Float32Array(size);
-    window.set(samples.subarray(start, Math.min(start + size, samples.length)));
+    const left = Math.max(0, Math.min(start - margin, samples.length - size));
+    window.set(samples.subarray(left, left + size));
+    // Apply the limits at the same 0.01 Hz precision as the time table.
+    // A pure 50 Hz tone may be estimated just below 50 by floating-point FFT.
     const [frequency, quality] = detector.findPitch(window, sampleRate),
+      measured = Math.round(frequency * 100) / 100,
       midi =
-        quality >= clarity && frequency >= 50 && frequency <= 2200
+        quality >= clarity && measured >= lowest && measured <= 2200
           ? Math.round(69 + 12 * Math.log2(frequency / 440))
           : null;
     frames.push({

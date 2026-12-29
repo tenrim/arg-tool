@@ -130,6 +130,76 @@ const algorithmName = (value) =>
       .replace(/^(?:To|From)\s+/i, '')
       .replace(/\s+(?:Encode|Decode|Encrypt|Decrypt)$/i, ''),
   );
+// Resolve a verb against the actual registered action. A hit here must carry
+// its operation through navigation, even inside a topic with many pairs.
+const verbs = {
+  to: 'encode',
+  from: 'decode',
+  encode: '编码',
+  decode: '解码',
+  encrypt: '加密',
+  decrypt: '解密',
+};
+function directionIndex(entry) {
+  const result = new Map();
+  function put(form, selection) {
+    // Two real choices can share a translation. Never guess between them.
+    const previous = result.get(form);
+    if (!result.has(form)) result.set(form, selection);
+    else if (
+      previous &&
+      (previous.op !== selection.op || previous.direction !== selection.direction)
+    )
+      result.set(form, null);
+  }
+  function register(stem, verb, selection) {
+    if (!stem) return;
+    for (const action of [verb, verbs[verb]]) {
+      put(stem + action, selection);
+      put(action + stem, selection);
+    }
+    if (verb === 'encode' || verb === 'decode')
+      put((verb === 'encode' ? 'to' : 'from') + stem, selection);
+  }
+  for (const { op, label } of [
+    ...(entry.actions || entry.directions || []),
+    ...(entry.variants || []).flatMap((v) => v.directions || []),
+  ]) {
+    if (!op) continue;
+    const named = op.match(/^(to|from)\s+|\s+(encode|decode|encrypt|decrypt)$/i);
+    if (!named) continue;
+    const verb = named[1] ? verbs[named[1].toLowerCase()] : named[2].toLowerCase();
+    const stems = new Set([
+      algorithmName(op.replace(/ Cipher (?=Encode|Decode)/i, ' ')),
+      algorithmName(op),
+    ]);
+    const translated = searchText(label || '');
+    if (translated.endsWith(verbs[verb])) stems.add(translated.slice(0, -2));
+    const selection = { op, label: op };
+    for (const stem of stems) register(stem, verb, selection);
+    // Base16 encodes bytes as hex, not an integer in an arbitrary radix.
+    if (op === 'To Hex' || op === 'From Hex') {
+      register('base16', verb, selection);
+      if (verb === 'encode') put('base16', selection);
+    }
+  }
+  for (const choice of entry.open?.nativeDirections || []) {
+    const verb = choice.verb || choice.id;
+    if (verb !== 'encode' && verb !== 'decode') continue;
+    const selection = { direction: choice.id, label: choice.label };
+    for (const alias of choice.aliases || []) {
+      const name = searchText(alias);
+      if (!name.endsWith(verbs[verb])) continue;
+      register(name.slice(0, -verbs[verb].length), verb, { ...selection, label: alias });
+    }
+    for (const name of choice.names || []) {
+      const stem = searchText(name);
+      register(stem, verb, selection);
+      if (verb === 'encode') put(stem, selection);
+    }
+  }
+  return result;
+}
 const operationNames = (entry) =>
   [
     ...(entry.sourceOperationIds || []),
@@ -166,6 +236,7 @@ function indexFor(entries, includeKnowledge) {
           entry,
           index,
           fields,
+          directions: directionIndex(entry),
           title: fields.title[0].normalized,
           memberTitles: (entry.variants || []).map((item) => searchText(item.title)),
           names: fields.names.map((field) => field.normalized),
@@ -226,19 +297,29 @@ export function rankCapabilities(entries, query, category = '', { includeKnowled
   const candidates = rows.filter(({ entry }) => eligible(entry));
   const found = new Map();
   for (const row of candidates) {
-    if (!matchesSearch(row.haystack, term)) continue;
+    const selection = row.directions.get(normalized);
+    if (!selection && !matchesSearch(row.haystack, term)) continue;
     const { entry, index, fields } = row;
-    const priority = literalPriority(row, term, normalized);
+    const priority = Math.max(selection ? 4.5 : 0, literalPriority(row, term, normalized));
     const rank =
       entry.category === 'knowledge' && category !== 'knowledge'
         ? Math.min(priority, 2.5)
         : priority;
     found.set(entry.id, {
-      entry,
+      entry: selection?.op
+        ? { ...entry, preferredOperation: selection.op }
+        : selection?.direction
+          ? { ...entry, preferredDirection: selection.direction }
+          : entry,
       index,
       priority: rank,
       score: 0,
-      searchMatch: evidence(fields, term),
+      searchMatch: evidence(
+        fields,
+        selection && (selection.direction || !matchesSearch(row.haystack, term))
+          ? selection.label
+          : term,
+      ),
     });
   }
   // A scene points only to its registered, visible owners. An unlocked-only
@@ -267,7 +348,13 @@ export function rankCapabilities(entries, query, category = '', { includeKnowled
   }
   // A recognized short algorithm name (SM4, SHA1) must not acquire similar but
   // unrelated algorithms. Fuzzy matching is a fallback when literals miss.
-  if (normalized.length >= 3 && found.size === 0) {
+  if (
+    normalized.length >= 3 &&
+    found.size === 0 &&
+    !/^(?:sha|sm|base|md)[-_]?\d+$/.test(
+      normalized.replace(/^(?:from|to|encode|decode|编码|解码)|(?:encode|decode|编码|解码)$/g, ''),
+    )
+  ) {
     for (const result of fuse.search(normalized)) {
       const { entry, index } = result.item;
       if (!eligible(entry) || found.has(entry.id)) continue;

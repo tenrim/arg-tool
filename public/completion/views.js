@@ -7,7 +7,9 @@ import {
   Input,
   Option,
   Select,
+  Status,
   Textarea,
+  Toolbar,
   ToolPanel,
   ToolHeader,
   Link,
@@ -15,8 +17,9 @@ import {
   updateStatus,
 } from '../ui/index.js';
 import { taskSession, saveFile } from '../expansion/session.js';
+import { restoreLoadedParameters } from '../tool-preferences.js';
 import { ENGLISH_DATASETS } from '../expansion/hunt-data.js';
-import { COMPLETION_TASKS } from './catalog.js';
+import { BYTE_CODEC_OPTIONS, COMPLETION_TASKS } from './catalog.js';
 import { completionJob } from './job.js';
 import { mountVirtualKeyboard } from './keyboard.js';
 import { mountOrigami } from './origami.js';
@@ -30,25 +33,6 @@ const choice = (id, rows) =>
 const direction = [
   ['encode', '编码'],
   ['decode', '解码'],
-];
-const byteCodecs = [
-  'base91',
-  'base100',
-  'base65536',
-  'crockford32',
-  'zbase32',
-  'uuencode',
-  'xxencode',
-  'bubblebabble',
-  ['unary7', 'Chuck Norris（7 位 ASCII）'],
-  ['unary', '一元编码（8 位字节）'],
-  'aaencode',
-  'jjencode',
-  'excess3',
-  'gray',
-  'hamming74',
-  'manchester',
-  'differential-manchester',
 ];
 const fields = {
   gs8: [
@@ -82,7 +66,7 @@ const fields = {
     ],
   ],
   'byte-codecs': [
-    ['codec', '编码', byteCodecs],
+    ['codec', '编码', BYTE_CODEC_OPTIONS],
     ['direction', '方向', direction],
     [
       'format',
@@ -299,6 +283,139 @@ fields['color-codes'].push(
     ],
   ],
 );
+const choiceLabels = {
+  'keyboard-extra': '完整语言布局',
+  'braille-languages': '盲文翻译规则',
+  'barcode-generate': '条码制式',
+};
+
+function choicesReady(id, controls) {
+  if (id === 'braille-languages') return !!controls.table.value;
+  if (id === 'barcode-generate') return !!controls.symbology.value;
+  if (id !== 'keyboard-extra' || !controls.mode.value.startsWith('layout-')) return true;
+  return !!(
+    controls.fromLayout.value &&
+    controls.fromLayer.value &&
+    (controls.mode.value !== 'layout-change' || (controls.toLayout.value && controls.toLayer.value))
+  );
+}
+
+// Option loading has its own status. Editing the input clears calculation
+// results, but must not erase the recovery action for a missing catalogue.
+function mountChoices(id, controls, view, panel, session) {
+  const label = choiceLabels[id];
+  if (!label) return;
+  const status = Status({ id: id + '-options-status' });
+  const retry = Button({ id: id + '-options-retry', text: '重新加载', hidden: true });
+  const feedback = Toolbar({ children: [status, retry], hidden: true });
+  view.parameters.after(feedback);
+  let ready = false,
+    request = null,
+    timer;
+  const pendingControls = fields[id]
+    .filter(([, , values]) => Array.isArray(values) && !values.length)
+    .map(([name]) => controls[name]);
+  for (const control of pendingControls) control.disabled = true;
+  function cancel() {
+    clearTimeout(timer);
+    request?.abort();
+    request = null;
+  }
+  function failed(reason) {
+    cancel();
+    updateStatus(status, label + reason + '，请重新加载。', 'error');
+    retry.hidden = false;
+    session.refreshRunState();
+  }
+  async function load() {
+    if (ready || request || panel.hidden || !panel.isConnected) return;
+    const controller = new AbortController();
+    request = controller;
+    feedback.hidden = false;
+    retry.hidden = true;
+    updateStatus(status, '正在加载' + label + '…');
+    timer = setTimeout(() => failed('加载超时'), 30000);
+    try {
+      if (id === 'keyboard-extra') {
+        const definitions = await keyboardLayouts();
+        if (request !== controller) return;
+        const layouts = Object.keys(definitions);
+        if (
+          !definitions.english ||
+          !definitions.french ||
+          layouts.some((key) => !Object.keys(definitions[key].layout).length)
+        )
+          throw Error();
+        for (const prefix of ['from', 'to']) {
+          const layout = controls[prefix + 'Layout'],
+            layer = controls[prefix + 'Layer'];
+          layout.replaceChildren(...layouts.map((key) => Option(key, key)));
+          layout.value = prefix === 'from' ? 'english' : 'french';
+          const sync = () => {
+            layer.replaceChildren(
+              ...Object.keys(definitions[layout.value].layout).map((key) => Option(key, key)),
+            );
+            session.refreshRunState();
+          };
+          layout.addEventListener('change', sync);
+          sync();
+        }
+      } else if (id === 'braille-languages') {
+        const res = await fetch(
+          new URL('../vendor/completion/liblouis/tables.json', import.meta.url),
+          { signal: controller.signal },
+        );
+        if (!res.ok) throw Error();
+        const tables = await res.json();
+        if (request !== controller) return;
+        if (!tables.some((t) => t.file === 'en-ueb-g2.ctb')) throw Error();
+        controls.table.replaceChildren(
+          ...tables.map((t) => Option(t.name + ' · ' + t.file, t.file)),
+        );
+        controls.table.value = 'en-ueb-g2.ctb';
+        updateStatus(view.status, `已载入全部 ${tables.length} 份规则表。`);
+      } else {
+        const { symbolList } = await import('../vendor/completion/bwip-js/bwip-js.mjs');
+        if (request !== controller) return;
+        const list = typeof symbolList === 'function' ? symbolList() : symbolList;
+        if (!list.some((t) => t.bcid === 'qrcode')) throw Error();
+        controls.symbology.replaceChildren(...list.map((t) => Option(t.desc || t.bcid, t.bcid)));
+        controls.symbology.value = 'qrcode';
+        view.parameters.after(
+          Link({
+            text: '完整制式与参数说明',
+            attrs: {
+              href: 'https://github.com/bwipp/postscriptbarcode/wiki/Barcode-Reference',
+              target: '_blank',
+              rel: 'noopener noreferrer',
+            },
+          }),
+        );
+      }
+      clearTimeout(timer);
+      request = null;
+      ready = true;
+      for (const control of pendingControls) control.disabled = false;
+      restoreLoadedParameters(panel, pendingControls);
+      feedback.hidden = true;
+      updateStatus(status, '');
+      session.refreshRunState();
+    } catch {
+      if (request === controller) failed('加载失败');
+    }
+  }
+  const change = ({ detail }) => {
+    if (detail?.name === id) load();
+    else cancel();
+  };
+  retry.addEventListener('click', load);
+  document.addEventListener('arg:panelchange', change);
+  onDisconnect(panel, () => {
+    cancel();
+    document.removeEventListener('arg:panelchange', change);
+  });
+}
+
 export function mountCompletion(host) {
   const keyboard = mountVirtualKeyboard(host),
     origami = mountOrigami(host),
@@ -327,7 +444,11 @@ export function mountCompletion(host) {
             })
           : field;
       });
-    const view = ConversionWorkbench({ id: task.id, settings });
+    const view = ConversionWorkbench({
+      id: task.id,
+      settings,
+      inputLimit: { codeUnits: task.id === 'braille-languages' ? 100000 : 2000000 },
+    });
     const panel = ToolPanel({
       id: 'panel-' + task.id,
       className: 'panel',
@@ -416,6 +537,7 @@ export function mountCompletion(host) {
     let previewURL = null;
     const session = taskSession(view, {
       id: task.id,
+      canRun: () => choicesReady(task.id, controls),
       options: () => Object.fromEntries(Object.entries(controls).map(([k, v]) => [k, v.value])),
       execute: (input, options, hooks) => completionJob({ task: task.id, input, options }, hooks),
       onInvalidate: () => {
@@ -441,67 +563,8 @@ export function mountCompletion(host) {
         ),
     });
     sessions.set(task.id, session);
-    let loaded = false,
-      disposed = false;
-    const load = async ({ detail }) => {
-      if (detail?.name !== task.id || loaded || disposed) return;
-      loaded = true;
-      try {
-        if (task.id === 'keyboard-extra') {
-          const definitions = await keyboardLayouts();
-          if (disposed) return;
-          for (const prefix of ['from', 'to']) {
-            const layout = controls[prefix + 'Layout'],
-              layer = controls[prefix + 'Layer'];
-            layout.replaceChildren(...Object.keys(definitions).map((key) => Option(key, key)));
-            layout.value = prefix === 'from' ? 'english' : 'french';
-            const sync = () =>
-              layer.replaceChildren(
-                ...Object.keys(definitions[layout.value].layout).map((key) => Option(key, key)),
-              );
-            layout.addEventListener('change', sync);
-            sync();
-          }
-        }
-        if (task.id === 'braille-languages') {
-          const res = await fetch(
-            new URL('../vendor/completion/liblouis/tables.json', import.meta.url),
-          );
-          if (!res.ok) throw Error('盲文规则目录加载失败。');
-          const tables = await res.json();
-          if (disposed) return;
-          controls.table.replaceChildren(
-            ...tables.map((t) => Option(t.name + ' · ' + t.file, t.file)),
-          );
-          controls.table.value = 'en-ueb-g2.ctb';
-          updateStatus(view.status, `已载入全部 ${tables.length} 份规则表。`);
-        }
-        if (task.id === 'barcode-generate') {
-          const { symbolList } = await import('../vendor/completion/bwip-js/bwip-js.mjs');
-          if (disposed) return;
-          const list = typeof symbolList === 'function' ? symbolList() : symbolList;
-          controls.symbology.replaceChildren(...list.map((t) => Option(t.desc || t.bcid, t.bcid)));
-          controls.symbology.value = 'qrcode';
-          view.details.append(
-            Link({
-              text: '完整制式与参数说明',
-              attrs: {
-                href: 'https://github.com/bwipp/postscriptbarcode/wiki/Barcode-Reference',
-                target: '_blank',
-                rel: 'noopener noreferrer',
-              },
-            }),
-          );
-        }
-      } catch (e) {
-        loaded = false;
-        updateStatus(view.status, e.message, 'error');
-      }
-    };
-    document.addEventListener('arg:panelchange', load);
+    mountChoices(task.id, controls, view, panel, session);
     onDisconnect(panel, () => {
-      disposed = true;
-      document.removeEventListener('arg:panelchange', load);
       if (previewURL) URL.revokeObjectURL(previewURL);
     });
   }

@@ -2,13 +2,148 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { queryRecords, REFERENCE_DATASETS } from '../public/reference/core.js';
+import { queryRecords, REFERENCE_DATASETS, unicodePoint } from '../public/reference/core.js';
 import { REFERENCE_TOOLS } from '../public/reference/catalog.js';
 const data = async (id) =>
   JSON.parse(
     await readFile(new URL('../public/vendor/reference/' + id + '.json', import.meta.url)),
   );
 const countries = await data('countries');
+test('完整地名、国家名和区号排在包含该词的结果之前，筛选条件保持有效', async () => {
+  const us = queryRecords('countries', { query: 'United States' }, countries);
+  assert.deepEqual(
+    us.items.map((r) => r.id),
+    ['US', 'UM', 'VI'],
+  );
+  const calls = queryRecords('countries', { query: '+1' }, countries);
+  assert.deepEqual(
+    calls.items.slice(0, 3).map((r) => r.id),
+    ['CA', 'UM', 'US'],
+  );
+  const ports = await data('ports');
+  const shanghai = queryRecords('ports', { query: 'Shanghai', region: 'CN' }, ports, countries);
+  assert.equal(shanghai.items[0].id, 'CNSGH');
+  assert.ok(shanghai.total > 1);
+  const airports = await data('airports');
+  const paris = queryRecords('airports', { query: 'Paris' }, airports, countries);
+  assert.ok(
+    paris.items[0].fields.some(([key, text]) => key === '城市（原文）' && text === 'Paris'),
+  );
+  assert.ok(paris.total > 24);
+});
+test('Unicode 完整标准名称、别名与中文注释优先，保留关键词命中', async () => {
+  const u = await data('unicode');
+  for (const [query, expected] of [
+    ['LATIN SMALL LETTER T', '0074'],
+    ['SPACE', '0020'],
+    ['雪人', '26C4'],
+  ]) {
+    const matches = queryRecords('unicode', { query, mode: 'name' }, u);
+    assert.equal(matches.items[0].id, expected);
+    assert.ok(matches.total > 1);
+  }
+});
+test('完整英文色名同步取色值，分页保留全部模糊命中且无重复', async () => {
+  const colors = await data('colors');
+  const lookup = (query, page = 0) => queryRecords('colors', { query, page }, colors);
+  for (const [query, title, colorHex] of [
+    [' Red ', 'Red', '#FF0000'],
+    ['bLUe', 'Blue', '#0000FF'],
+    ['Steel Blue', 'Steel Blue', '#4682B4'],
+  ]) {
+    const result = lookup(query);
+    assert.equal(result.items[0].title, title);
+    assert.equal(result.colorHex, colorHex);
+    assert.equal(result.items[0].swatch.toUpperCase(), colorHex);
+  }
+  const first = lookup('Cyan');
+  const second = lookup('Cyan', 1);
+  assert.equal(first.total, 26);
+  assert.equal(first.items[0].title, 'Cyan');
+  assert.equal(new Set([...first.items, ...second.items].map((r) => r.id)).size, first.total);
+  assert.equal(lookup('Blu').colorHex, undefined);
+});
+test('reference: every exact country code wins before pagination without losing other matches', () => {
+  for (const r of countries) {
+    const result = queryRecords('countries', { query: r.id.toLowerCase() }, countries);
+    assert.equal(result.items[0].id, r.id);
+    if (r.id === 'US') assert.equal(result.total, 37);
+  }
+  const region = countries.find((r) => r.id === 'US').continent;
+  const other = countries.find((r) => r.continent !== region).continent;
+  assert(
+    !queryRecords('countries', { query: 'US', region: other }, countries).items.some(
+      (r) => r.id === 'US',
+    ),
+  );
+});
+test('reference: exact UN/LOCODE rows lead name matches in source order before pagination', async () => {
+  const ports = await data('ports');
+  for (const code of ['GRAND', 'ISLAN', 'FRANC', 'USSEL', 'FIHEL', 'USLEB', 'USPHF', 'BEBRU']) {
+    const result = queryRecords('ports', { query: code.toLowerCase() }, ports, countries);
+    const expected = ports.filter((r) => r[0] + r[1] === code);
+    assert.ok(expected.length);
+    assert.deepEqual(
+      result.items.slice(0, expected.length).map((r) => [r.id, r.fields[0][1]]),
+      expected.map((r) => [code, r[2]]),
+    );
+    if (code === 'GRAND') {
+      assert.ok(result.total > 200);
+      assert.equal(result.items[1].id, 'AODGR');
+      const filtered = queryRecords('ports', { query: code, region: 'AO' }, ports, countries);
+      assert.equal(filtered.items[0].id, 'AODGR');
+      assert.ok(filtered.items.every((r) => r.country === 'AO'));
+    }
+  }
+});
+test('reference: tarot Roman and numeric ranks agree in both deck orders', async () => {
+  const cards = await data('tarot');
+  const ranks = 'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI'.split(
+    ' ',
+  );
+  for (const deck of ['gearberry', 'rws']) {
+    const find = (query) => queryRecords('tarot', { query, deck }, cards).items;
+    for (const [i, roman] of ranks.entries()) {
+      assert.deepEqual(find(roman), find(String(i + 1)));
+      assert(find(roman).every((r) => r.fields.some(([k, v]) => k === '罗马序号' && v === roman)));
+    }
+    assert.equal(find('Ⅷ')[0].title, deck === 'gearberry' ? '正义' : '力量');
+    assert.equal(find('xi')[0].title, deck === 'gearberry' ? '力量' : '正义');
+    assert.equal(find('0')[0].title, '愚者');
+  }
+});
+test('reference: code-point tokenizer consumes every adjacent prefix or rejects malformed input', async () => {
+  const u = await data('unicode');
+  const ids = (query) => queryRecords('unicode', { query }, u).items.map((r) => r.id);
+  for (const query of ['0x410x42', '0x41 0x42', 'U+0041U+0042', 'U+00410x42', '0X41，u+42'])
+    assert.deepEqual(ids(query), ['0041', '0042']);
+  assert.deepEqual(ids('0x1F6000x00U+10FFFF'), ['1F600', '0000', '10FFFF']);
+  for (const query of ['0x410x', '0x41XYZ', '0x41 42', 'U+0041U+ZZ', '0x0x42'])
+    assert.throws(() => ids(query), /格式/);
+  assert.throws(() => ids('0x00'.repeat(101)), /100/);
+  assert.throws(() => ids('0x410x110000'), /范围/);
+});
+test('reference: Unicode numeric fields agree with every bundled UCD 17 numeric character exactly', async () => {
+  const unicode = await data('unicode');
+  const table = JSON.parse(
+    await readFile(
+      new URL('../public/vendor/character-tables/characters.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  assert.equal(unicode.version, table.ucdVersion);
+  const numeric = table.rows.filter((r) => r[5] != null);
+  assert.equal(numeric.length, 2023);
+  assert.equal(numeric.filter((r) => r[3] === 'Han').length, 107);
+  for (const [cp, name, , , , expected] of numeric) {
+    const actual = unicodePoint(cp, unicode).fields.find(([k]) => k === '数值')?.[1];
+    assert.ok(actual, name);
+    const [a, b = 1n] = actual.split('/').map(BigInt),
+      [x, y = 1n] = expected.split('/').map(BigInt);
+    assert.equal(a * y, x * b, name);
+  }
+  assert(!unicodePoint('中'.codePointAt(0), unicode).fields.some(([k]) => k === '数值'));
+});
 test('reference: real country/flag metadata and airport/location code matching', async () => {
   const c = queryRecords('countries', { query: '中国' }, countries).items.find(
     (r) => r.id === 'CN',
@@ -89,6 +224,9 @@ test('reference: all hexagrams uniquely match bottom-to-top bits; all tarot name
   assert.equal(d.trigrams.length, 8);
   assert.equal(d.hexagrams.length, 64);
   for (const h of d.hexagrams) {
+    const byNumber = queryRecords('iching', { query: String(h.number) }, d);
+    assert.equal(byNumber.items[0].id, String(h.number));
+    if (h.number === 10 || h.number === 11) assert.ok(byNumber.total > 1);
     const r = queryRecords('iching', { bits: h.lines.join('') }, d);
     assert.equal(r.total, 1);
     assert.equal(r.items[0].id, String(h.number));
@@ -102,6 +240,29 @@ test('reference: all hexagrams uniquely match bottom-to-top bits; all tarot name
     queryRecords('tarot', { query: '力量' }, t).items[0].fields.find((f) => f[0] === '牌面编号')[1],
     '11',
   );
+});
+test('reference: colour codes, ambiguous English names and Chinese shortcuts share the chosen value', async () => {
+  const colors = await data('colors');
+  const collisions = colors.filter(([name]) => /^(?:[0-9a-f]{3}){1,2}$/i.test(name));
+  assert.deepEqual(
+    collisions.map(([name]) => name),
+    ['Ace', 'Bee', 'Bff', 'Ebb'],
+  );
+  const lookup = (query) => queryRecords('colors', { query }, colors);
+  for (const [name, hex] of collisions) {
+    const result = lookup(name.toLowerCase());
+    assert.equal(result.items[0].title, name);
+    assert.equal(result.items[0].swatch, hex);
+    assert.equal(result.colorHex, hex.toUpperCase());
+    assert.equal(result.total, 48);
+    assert.equal(result.items[0].fields.at(-1)[1], '0.000');
+  }
+  assert.equal(lookup('#Bee').colorHex, '#BBEEEE');
+  assert.equal(lookup('123abc').colorHex, '#123ABC');
+  assert.equal(lookup('红色').colorHex, '#FF0000');
+  assert.equal(lookup('藍色').colorHex, '#0000FF');
+  assert.equal(lookup('绿').colorHex, '#008000');
+  assert.throws(() => lookup('#red'), /色值/);
 });
 test('reference: perceptual colors and official Jurassic period numerical boundaries', async () => {
   const colors = await data('colors');

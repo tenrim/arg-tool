@@ -1,4 +1,7 @@
 import { createRequire } from 'node:module';
+import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { startBrowserTestSite } from './browser-test-site.mjs';
 import { chooseNativeTask, coldStart } from './browser-navigation.mjs';
@@ -58,6 +61,21 @@ try {
       .innerText()
       .then((t) => t.includes('fflate')),
   );
+  for (const [index, name, value] of [
+    [0, 'old.pdf', 'ABCDE'],
+    [2, 'new.pdf', 'ABDDE'],
+  ])
+    await comparison.locator('input[type=file]').nth(index).setInputFiles(file(name, value));
+  assert.equal(await page.inputValue('#file-versions-matching'), 'contents');
+  await comparison.getByRole('button', { name: '比较文件字节', exact: true }).click();
+  await comparison.getByText('修改 · old.pdf → new.pdf', { exact: true }).click();
+  await comparison.getByText(/1 字节不同，首次偏移 2/).waitFor();
+  assert.match(await comparison.innerText(), /1 字节不同，首次偏移 2/);
+  await page.selectOption('#file-versions-matching', 'paths');
+  assert.equal(await comparison.getByText('修改 · old.pdf → new.pdf', { exact: true }).count(), 0);
+  await page.locator('#file-versions-run').click();
+  await comparison.getByText('删除 · old.pdf', { exact: true }).waitFor();
+  assert.match(await comparison.innerText(), /新增 · new.pdf/);
   const z = (name) => ({
     name: 'set.zip',
     mimeType: 'application/zip',
@@ -91,6 +109,11 @@ try {
       mimeType: 'application/zip',
       buffer: Buffer.from(zipSync({ '中.txt': Buffer.from('same bytes') })),
     });
+  await page.locator('#file-versions-run').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#file-versions-status').textContent.includes('比较完成'),
+  );
+  assert.match(await page.locator('#file-versions-status').innerText(), /CP437.*GB18030/);
   await page.selectOption('#file-versions-encoding-0', 'gb18030');
   await page.locator('#file-versions-run').click();
   await page.waitForFunction(() =>
@@ -107,6 +130,34 @@ try {
   console.log('比较通过');
   await chooseNativeTask(page, 'native:file-batch');
   const batch = page.locator('#panel-file-batch');
+  const folder = await mkdtemp(join(tmpdir(), 'mist-batch-selection-'));
+  const chosen = join(folder, 'again.txt'),
+    other = join(folder, 'other.txt');
+  await writeFile(chosen, 'selected');
+  await writeFile(other, 'other');
+  try {
+    const choose = async (label, path) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        batch.getByRole('button', { name: label, exact: true }).click(),
+      ]);
+      await chooser.setFiles(path);
+    };
+    await choose('选择多个文件', chosen);
+    await choose('选择文件夹', folder);
+    await page.locator('#file-batch-selection').filter({ hasText: '2 个文件' }).waitFor();
+    await choose('选择多个文件', chosen);
+    await page.locator('#file-batch-run').click();
+    await page.locator('#file-batch-status').filter({ hasText: '成功 1 / 1' }).waitFor();
+    assert.match(await page.locator('#file-batch-selection').innerText(), /1 个文件 · again.txt/);
+    assert.doesNotMatch(await batch.innerText(), /other\.txt/);
+    await batch.locator('input[type=file]').first().dispatchEvent('cancel');
+    assert.equal(await batch.getByRole('button', { name: '下载', exact: true }).count(), 1);
+  } finally {
+    await unlink(chosen);
+    await unlink(other);
+    await rmdir(folder);
+  }
   await batch
     .locator('input[type=file]')
     .first()
@@ -117,6 +168,28 @@ try {
     document.querySelector('#file-batch-status').textContent.includes('处理结束'),
   );
   assert.match(await batch.innerText(), /成功 1 \/ 2/);
+  await page.evaluate(() => {
+    location.hash = '#home';
+  });
+  await page.locator('#panel-home:visible').waitFor();
+  await page.goBack();
+  await batch.waitFor();
+  assert.equal(await page.inputValue('#file-batch-operation'), 'base64-decode');
+  assert.equal(await batch.getByRole('button', { name: '下载', exact: true }).count(), 1);
+  assert.match(await batch.innerText(), /成功 1 \/ 2/);
+  for (const target of ['notebook', 'graphics'])
+    assert.ok(await page.locator('#file-batch-record-' + target).isEnabled());
+  for (const [target, list, submit] of [
+    ['notebook', 'notebook-result-file', 'notebook-capture-save'],
+    ['graphics', 'graphic-result-file', 'graphic-start'],
+  ]) {
+    await page.locator('#file-batch-record-' + target).click();
+    await page.locator('#' + submit + ':enabled').waitFor({ state: 'visible' });
+    assert.deepEqual(await page.locator('#' + list + ' option').allTextContents(), [
+      'good.txt.decoded.bin',
+    ]);
+    await page.keyboard.press('Escape');
+  }
   const output = page.waitForEvent('download');
   await batch.getByRole('button', { name: '打包下载成功结果', exact: true }).click();
   const stream = await (await output).createReadStream(),
@@ -134,6 +207,8 @@ try {
   );
   assert.match(await batch.innerText(), /成功 1 \/ 2/);
   await page.selectOption('#file-batch-operation', 'base64-encode');
+  for (const target of ['notebook', 'graphics'])
+    assert.ok(await page.locator('#file-batch-record-' + target).isDisabled());
   assert.equal(await batch.getByRole('button', { name: '下载', exact: true }).count(), 0);
   await page.evaluate(async () =>
     (await import('./preferences.js')).setPreferences({ showParameterPresets: true }),

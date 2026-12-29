@@ -104,6 +104,20 @@ try {
       '',
       'confirming an IME composition must not submit a calculation',
     );
+    await page.locator('#date-shift-date').fill('2024-03-01');
+    await page.locator('#date-shift-months').fill('0');
+    for (const field of ['days', 'weeks', 'months', 'years']) {
+      const input = page.locator('#date-shift-' + field);
+      await input.fill('');
+      await input.pressSequentially('1e');
+      assert.ok(await input.evaluate((n) => n.validity.badInput));
+      await page.locator('#date-shift-run').click();
+      assert.match(await page.locator('#date-shift-status').innerText(), /请补全/);
+      await empty('date-shift');
+      await input.fill('0');
+    }
+    await page.locator('#date-shift-days').fill('-1');
+    await run('date-shift', /2024-02-29/);
     const picker = await page.evaluate(async () => {
       const { zonePicker } = await import('./practical/timezone-picker.js');
       const p = zonePicker('review-zone');
@@ -136,6 +150,11 @@ try {
     assert.match(await run('date-difference', /2 天/), /周一至周五/);
     await page.locator('#date-difference-inclusive').check();
     assert.match(await run('date-difference', /3 天/), /含结束当天/);
+    await page.locator('#date-difference-start').fill('2026-01-01');
+    await page.locator('#date-difference-end').fill('2026-01-31');
+    assert.match(await run('date-difference', /31 天（含结束当天/), /0 年 1 月 0 天/);
+    await page.locator('#date-difference-end').fill('2026-01-01');
+    assert.match(await run('date-difference', /1 天（含结束当天/), /0 年 0 月 1 天/);
     await task('age');
     await page.locator('#age-birth').fill('2000-02-29');
     await page.locator('#age-at').fill('2025-02-28');
@@ -155,6 +174,14 @@ try {
     await task('geometry');
     await page.locator('#geometry-shape').selectOption('triangle');
     assert.match(await run('geometry', /6 cm²/), /12 cm/);
+    await page.locator('#geometry-a').fill('0.1');
+    await page.locator('#geometry-b').fill('0.2');
+    await page.locator('#geometry-c').fill('0.3');
+    await page.locator('#geometry-run').click();
+    await page.locator('#geometry-status').filter({ hasText: '两边之和' }).waitFor();
+    assert.equal(await empty('geometry'), '');
+    await page.locator('#geometry-a').fill('3');
+    await page.locator('#geometry-b').fill('4');
     await page.locator('#geometry-c').fill('7');
     await page.locator('#geometry-run').click();
     await page.locator('#geometry-status').filter({ hasText: '两边之和' }).waitFor();
@@ -211,6 +238,8 @@ try {
       () => document.getElementById('meeting-zone').options.length === 598,
     );
     await page.locator('#meeting-zone').selectOption('America/New_York');
+    await page.locator('#meeting-datetime').fill('9999-12-31T23:00:43');
+    await run('meeting', /\+010000-01-01 04:00:43Z/);
     await page.locator('#meeting-datetime').fill('2026-03-08T02:30');
     await page.locator('#meeting-run').click();
     await page.locator('#meeting-status').filter({ hasText: '不存在' }).waitFor();

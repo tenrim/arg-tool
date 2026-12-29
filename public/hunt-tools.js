@@ -1,5 +1,6 @@
 import { lookupWorker, releaseLookup } from './idle-worker.js';
 import { extractAnswer } from './hunt-extract.js';
+import { sendTo } from './round1/common.js';
 import {
   element as uiElement,
   insert as uiInsert,
@@ -14,7 +15,7 @@ import {
   Button,
   Toolbar,
 } from './ui/index.js';
-import { ENGLISH_DATASETS } from './expansion/hunt-data.js';
+import { ENGLISH_DATASETS, validateWordLimits, wordGrid } from './expansion/hunt-data.js';
 import { notebookActions } from './handoff/button.js';
 import { resultRecording } from './result-recording.js';
 const $ = (id) => document.getElementById(id);
@@ -93,7 +94,9 @@ function queryWorker(payload, statusId, result) {
       $(statusId).textContent = data.error;
       return;
     }
-    $(statusId).textContent = `找到 ${data.total} 项；文字与下载保留全部结果。`;
+    $(statusId).textContent = data.total
+      ? `找到 ${data.total} 项；文字与下载保留全部结果。`
+      : '找到 0 项。';
     result(data.rows);
   };
   w.onerror = () => {
@@ -127,9 +130,9 @@ export function initHuntTools() {
  <div class="hunt-tabs" role="group" aria-label="查词方式"><button data-word-tab="english" class="selected">英文查词</button><button data-word-tab="chinese">中文查词</button><button data-word-tab="grid">网格搜词</button></div>
  <div class="hunt-workspace"><div class="hunt-inputs">
  <div id="word-english">${field('查询方式', `<select id="word-mode"><option value="wildcard">通配符与重复字型</option><option value="anagram">字母重排 Anagram</option><option value="letters">使用给定字母组词</option><option value="regex">正则表达式</option><option value="fuzzy">相似词</option></select>`)}${field('单词或模式', `<input id="word-query" placeholder="例如：#a##le、A##A 或 silent" maxlength="180">`)}${field('允许的编辑距离', `<input id="word-distance" type="number" min="1" max="3" value="1">`)}</div>
- <div id="word-chinese" hidden>${field('汉字条件', `<input id="chinese-query" placeholder="例如：{h4}{h5}{h10}{h14}" maxlength="180">`)}<details><summary>中文查询语法</summary><p>#：一个汉字；*：一个或多个汉字。{h4}：4 笔；{b木}：含木部件；{pshan3}：拼音 shan3；{tA}{tA}{tB}{tB}：AABB；{z黑#}：能与“黑”组词。使用 & 组合条件。</p></details></div>
+ <div id="word-chinese" hidden>${field('汉字条件', `<input id="chinese-query" placeholder="例如：{h4}{h5}{h10}{h14}" maxlength="180">`)}<details><summary>中文查询语法</summary><p># 代表一个汉字，* 代表一个或多个汉字。{h4} 查 4 笔，{b木} 查木部件，{tA}{tA}{tB}{tB} 查 AABB，{z黑#} 查能与“黑”组词的字。用 &amp; 组合条件。</p><p>{pshan3} 精确匹配拼音 shan3，声调用 0–4 表示。也可用正则表达式，例如 {p.+an1} 查以 an 结尾的一声读音。</p></details></div>
  <div id="word-grid" hidden>${field('字母网格（每行等长）', area('word-grid-input', '粘贴网格，每行一排；空格会忽略。'))}${field('搜索路径', `<select id="word-grid-mode"><option value="straight">八方向直线 Word Search</option><option value="boggle">相邻格转弯 Boggle</option></select>`)}${field('最少字数', `<input id="word-min" type="number" min="2" max="30" value="3">`)}</div>
- <div id="word-custom-wrap">${field('自定义词表（可选，每行一词）', area('word-custom', '留空使用随站提供的英文词库；网格搜词可填题目给出的目标词。', 4))}</div><div class="button-row wrap">${button('word-run', '开始查找')}<button id="word-stop" class="secondary-button">停止</button></div>${status('word-status')}</div>
+ <div id="word-custom-wrap">${field('自定义词表（可选）', area('word-custom', '留空使用随站词库。重排时每行一个词或短语。其他模式还可用空格、逗号或分号分隔。', 4))}</div><div class="button-row wrap">${button('word-run', '开始查找')}<button id="word-stop" class="secondary-button">停止</button></div>${status('word-status')}</div>
  <div class="hunt-results"><h2>匹配结果</h2><div id="word-grid-view" class="hunt-letter-grid" hidden></div><div id="word-hits" class="hunt-hits"></div>${area('word-output', '查询结果会显示在这里。', 15)}<div class="button-row wrap"><button id="word-download" class="quiet-button">下载结果</button><button id="word-extract" class="quiet-button">送到答案提取</button></div></div></div>`,
       [source.cipher, source.chinese],
     ),
@@ -212,15 +215,20 @@ export function initHuntTools() {
   };
   $('word-mode').addEventListener('change', syncWordMode);
   syncWordMode();
+  function setWords(text) {
+    resultLease = text.trim() ? { value: { text } } : null;
+    $('word-output').value = text;
+    $('word-download').disabled = $('word-extract').disabled = !resultLease;
+    recording.setEnabled(!!resultLease);
+  }
   function clearWords() {
     stopQuery();
-    resultLease = null;
-    recording.setEnabled(false);
-    $('word-output').value = '';
+    setWords('');
     $('word-hits').replaceChildren();
     $('word-grid-view').hidden = true;
     $('word-status').textContent = '';
   }
+  clearWords();
   document.addEventListener('arg:panelchange', ({ detail }) => {
     if (detail.name !== 'words') clearWords();
   });
@@ -231,7 +239,10 @@ export function initHuntTools() {
     .querySelectorAll(
       '#panel-words input,#panel-words textarea:not(#word-output),#panel-words select',
     )
-    .forEach((e) => e.addEventListener('input', clearWords));
+    .forEach((e) => {
+      e.addEventListener('input', clearWords);
+      if (e.matches('select')) e.addEventListener('change', clearWords);
+    });
   $('word-output').readOnly = true;
   action('word-run', 'word-status', () => {
     clearWords();
@@ -254,17 +265,13 @@ export function initHuntTools() {
             distance: +$('word-distance').value,
             min: +$('word-min').value,
           };
+    validateWordLimits(payload);
     queryWorker(payload, 'word-status', (rows) => {
       if (tab !== 'grid') {
-        $('word-output').value = rows.join('\n');
-        resultLease = { value: { text: $('word-output').value } };
-        recording.setEnabled(rows.length > 0);
+        setWords(rows.join('\n'));
         return;
       }
-      const matrix = payload.grid
-        .trim()
-        .split(/\n/)
-        .map((x) => [...x.replace(/\s/g, '')]);
+      const matrix = wordGrid(payload.grid);
       const view = $('word-grid-view');
       view.hidden = false;
       view.style.gridTemplateColumns = `repeat(${matrix[0].length},2rem)`;
@@ -275,15 +282,22 @@ export function initHuntTools() {
           .map((c) => `<span>${esc(c)}</span>`)
           .join(''),
       );
-      $('word-output').value = rows
-        .map((x) =>
-          x.pos
-            ? `${x.word}\t${x.pos.map((i) => `${Math.floor(i / matrix[0].length) + 1},${(i % matrix[0].length) + 1}`).join(' → ')}`
-            : `${x.word}\t${x.x + 1},${x.y + 1} → ${x.x + x.dx * (x.word.length - 1) + 1},${x.y + x.dy * (x.word.length - 1) + 1}`,
-        )
-        .join('\n');
-      resultLease = { value: { text: $('word-output').value } };
-      recording.setEnabled(rows.length > 0);
+      setWords(
+        rows
+          .map(({ word, pos }) => {
+            const path = payload.mode === 'boggle' ? pos : [pos[0], pos.at(-1)];
+            return (
+              word +
+              '\t' +
+              path
+                .map(
+                  (i) => Math.floor(i / matrix[0].length) + 1 + ',' + ((i % matrix[0].length) + 1),
+                )
+                .join(' → ')
+            );
+          })
+          .join('\n'),
+      );
       let hitPage = 0;
       const drawHits = () => {
         const host = $('word-hits');
@@ -311,13 +325,7 @@ export function initHuntTools() {
           const b = Button({ text: hit.word });
           b.onclick = () => {
             view.querySelectorAll('span').forEach((x) => x.classList.remove('selected'));
-            const positions =
-              hit.pos ||
-              Array.from(
-                hit.word,
-                (_, i) => (hit.x + i * hit.dx) * matrix[0].length + hit.y + i * hit.dy,
-              );
-            positions.forEach((i) => view.children[i]?.classList.add('selected'));
+            hit.pos.forEach((i) => view.children[i]?.classList.add('selected'));
           };
           host.append(b);
         });
@@ -326,13 +334,14 @@ export function initHuntTools() {
     });
   });
   $('word-stop').onclick = () => {
-    stopQuery();
+    clearWords();
     $('word-status').textContent = '已停止查询。';
   };
-  $('word-download').onclick = () => download($('word-output').value, '查词结果.txt');
+  $('word-download').onclick = () => {
+    if (resultLease) download(resultLease.value.text, '查词结果.txt');
+  };
   $('word-extract').onclick = () => {
-    $('extract-input').value = $('word-output').value;
-    location.hash = 'extract';
+    if (resultLease) sendTo('extract-input', resultLease.value.text, 'extract');
   };
   uiInsert(
     $('main'),
@@ -351,21 +360,38 @@ export function initHuntTools() {
       ],
     ),
   );
-  const extractRecording = resultRecording({ id: 'extract-result', anchor: $('extract-download') });
-  for (const id of ['extract-input', 'extract-mode', 'extract-indices'])
-    $(id).addEventListener('input', () => extractRecording.clear());
-  action('extract-run', 'extract-status', () => {
+  let answer = '';
+  const extractRecording = resultRecording({
+    id: 'extract-result',
+    anchor: $('extract-download'),
+    onLeave: clearAnswer,
+  });
+  function clearAnswer() {
+    answer = '';
     extractRecording.clear();
-    const result = extractAnswer(
+    $('extract-output').value = '';
+    $('extract-status').textContent = '';
+    $('extract-download').disabled = true;
+  }
+  clearAnswer();
+  for (const id of ['extract-input', 'extract-mode', 'extract-indices'])
+    $(id).addEventListener('input', clearAnswer);
+  $('extract-mode').addEventListener('change', clearAnswer);
+  action('extract-run', 'extract-status', () => {
+    clearAnswer();
+    answer = extractAnswer(
       $('extract-input').value,
       $('extract-mode').value,
       $('extract-indices').value,
     );
-    $('extract-output').value = result;
-    extractRecording.publish({ text: result, name: '提取结果.txt' });
+    $('extract-output').value = answer;
+    $('extract-download').disabled = false;
+    extractRecording.publish({ text: answer, name: '提取结果.txt' });
     $('extract-status').textContent = '提取完成。';
   });
   $('extract-output').readOnly = true;
-  $('extract-download').onclick = () => download($('extract-output').value, '提取结果.txt');
+  $('extract-download').onclick = () => {
+    if (answer) download(answer, '提取结果.txt');
+  };
   return { footer, section, field, area, button, status, action };
 }

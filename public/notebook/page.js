@@ -11,41 +11,23 @@ import {
   ToolHeader,
   ToolHelp,
   Toolbar,
-  Field,
   Input,
-  Select,
-  Option,
-  SearchField,
   Status,
-  Result,
   EmptyState,
   updateStatus,
   onDisconnect,
-  animateCollection,
 } from '../ui/index.js';
-import {
-  newNote,
-  validateNote,
-  noteSummary,
-  appendResult,
-  exportBackup,
-  parseBackup,
-  portableMarkdown,
-  importMarkdown,
-  MAX_BACKUP,
-  MAX_ASSET,
-} from './model.js';
 import { createNotebookStore } from './store.js';
 import { createNoteEditor } from './editor.js';
-import { exportHTML } from './export.js';
 import { createNoteRecorder } from './recorder.js';
-import { snapshot } from '../handoff/model.js';
-import { connectNotebook } from '../handoff/button.js';
 import { drawingsIn, drawingName } from '../graphics/model.js';
 import { notebookViews } from '../navigation.js';
 import { createToolHelpContent } from '../tool-help.js';
-import { cloneImportedNotes, sortNotes } from './management.js';
 import { mountNotebookManager } from './manager-ui.js';
+import { createNotebookSession } from './session.js';
+import { mountNotebookIndex } from './index-ui.js';
+import { mountNotebookFiles, download } from './files-ui.js';
+import { mountNotebookCapture } from './capture-ui.js';
 
 export function mountNotebook(
   main,
@@ -54,33 +36,48 @@ export function mountNotebook(
   let docked = false,
     creatingNote = false;
   const store = createNotebookStore();
-  let notes = [],
-    active = null,
-    editor = null,
+  let editor = null,
     loadingEditor = null,
     needsEditorSync = false,
-    dirty = false,
-    editRevision = 0,
-    timer,
-    saveTail = Promise.resolve(),
-    actionTail = Promise.resolve(),
     disposed = false,
     view = 'notes',
     activeDrawingId = null;
-  const recorder = createNoteRecorder(async (id, file) => {
-    if (active?.id !== id) throw Error('当前笔记已变化，请重新录音。');
-    await attach([file]);
+  const session = createNotebookSession({
+    store,
+    readDraft: () => ({
+      title: title.value,
+      markdown: needsEditorSync ? undefined : editor?.get(),
+    }),
+    onSelect: showSelection,
+    onReplace(note) {
+      // Hidden editors keep their DOM and must not overwrite a newer note
+      // with stale text until the next activation has synchronized it.
+      if (panel.hidden || view !== 'notes') {
+        lockEditor();
+      } else {
+        editor?.set(note);
+        display();
+      }
+    },
+    onCommit(note, { autosave = false } = {}) {
+      if (autosave && !session.hasDraft()) savedStatus();
+      index.remember(note, !autosave);
+    },
+    onDirty: () => updateStatus(status, '尚未保存…'),
+    report,
   });
-  const status = Status({ tag: 'span', id: 'notebook-status', className: 'notebook-save-state' }),
-    search = Input({ id: 'notebook-search', type: 'search', placeholder: '搜索笔记' }),
-    list = Result({ id: 'notebook-list', layout: 'collection' });
+  const { action, after, flush, select } = session;
+  const recorder = createNoteRecorder(async (id, file) => {
+    if (session.current()?.id !== id) throw Error('当前笔记已变化，请重新录音。');
+    await files.attach([file]);
+  });
+  const status = Status({ tag: 'span', id: 'notebook-status', className: 'notebook-save-state' });
   const title = Input({
     id: 'notebook-title',
     placeholder: '笔记标题',
     attrs: { maxlength: 120, 'aria-label': '笔记标题' },
   });
-  const host = Box({ id: 'notebook-editor', className: 'notebook-editor' }),
-    attachments = Box({ id: 'notebook-attachments', className: 'notebook-attachments' });
+  const host = Box({ id: 'notebook-editor', className: 'notebook-editor' });
   const empty = Box({
     children: [
       EmptyState({ text: '记录线索、保存工具结果，或导入已有笔记。' }),
@@ -92,11 +89,6 @@ export function mountNotebook(
       }),
     ],
   });
-  const content = Box({
-    className: 'notebook-content',
-    hidden: true,
-    children: [host, attachments],
-  });
   const add = Button({
     text: '新建笔记',
     variant: 'primary',
@@ -106,21 +98,11 @@ export function mountNotebook(
         creatingNote = true;
         title.disabled = add.disabled = true;
         editor?.enable(false);
-        return afterNotebook(
-          async () => {
-            await flush();
-            const saved = await store.save(newNote());
-            notes.unshift(noteSummary(saved));
-            await select(saved);
-          },
-          () => {
-            if (panel.hidden || view !== 'notes') return navigate('notebook');
-          },
-        ).finally(() => {
+        return inNotes(() => action(session.create)).finally(() => {
           creatingNote = false;
           add.disabled = false;
-          title.disabled = !active || needsEditorSync;
-          editor?.enable(!!active);
+          title.disabled = !session.current() || needsEditorSync;
+          editor?.enable(!title.disabled);
           if (!panel.hidden && view === 'notes') editor?.focus();
         });
       },
@@ -132,110 +114,31 @@ export function mountNotebook(
     on: {
       click: () =>
         action(async () => {
-          if (!active) await refresh();
-          else {
+          const active = session.current();
+          if (!active) {
+            const notes = await index.refresh();
+            if (notes.length) await select(await store.get(notes[0].id));
+            else updateStatus(status, '笔记保存在此浏览器中。');
+          } else {
             await flush();
-            if (!editor) await select(active);
+            if (!editor || needsEditorSync) await select(active);
           }
+          retry.hidden = true;
         }),
     },
   });
-  const exportMD = Button({
-    text: '导出 Markdown',
-    on: {
-      click: () => {
-        if (!active) return;
-        capture();
-        download(portableMarkdown(active), active.title + '.md', 'text/markdown;charset=utf-8');
-      },
-    },
-  });
-  const exportPage = Button({
-    text: '导出 HTML',
+  const saveCopy = Button({
+    text: '另存草稿副本',
+    hidden: true,
     on: {
       click: () =>
         action(async () => {
-          if (!active || !editor) return;
-          capture();
-          const note = structuredClone(active),
-            document = await editor.document(note.title);
-          download(
-            await exportHTML(note, editor.portableHTML(document, note)),
-            note.title + '.html',
-            'text/html;charset=utf-8',
-          );
+          const saved = await session.saveCopy();
+          if (saved === false)
+            updateStatus(status, '已保存副本。之后的修改仍在当前草稿中，请再次另存。');
+          else if (saved) updateStatus(status, '已将草稿另存为副本，原笔记保留。', 'success');
         }),
     },
-  });
-  const print = Button({
-    text: '打印 / PDF',
-    on: {
-      click: () =>
-        action(async () => {
-          if (!active || !editor) return;
-          capture();
-          const sheet = await editor.document(active.title);
-          sheet.className = 'notebook-print-document';
-          sheet.removeAttribute('aria-hidden');
-          document.body.append(sheet);
-          document.body.classList.add('notebook-printing');
-          try {
-            window.print();
-          } finally {
-            document.body.classList.remove('notebook-printing');
-            sheet.remove();
-          }
-        }),
-    },
-  });
-  const backupOne = Button({
-    text: '完整备份当前笔记',
-    disabled: true,
-    on: {
-      click: () =>
-        action(async () => {
-          if (!active) return;
-          capture();
-          download(exportBackup([active]), active.title + '-完整备份.json', 'application/json');
-          updateStatus(status, '完整备份已下载，包含正文、附件和可编辑图稿。', 'success');
-        }),
-    },
-  });
-  const backup = Button({
-    text: '备份全部笔记',
-    on: { click: () => action(archive.prepareBackup) },
-  });
-  const importFile = Input({
-    id: 'notebook-import',
-    type: 'file',
-    attrs: { accept: '.json,.md,text/markdown,application/json' },
-  });
-  importFile.addEventListener('change', () =>
-    action(async () => {
-      const file = importFile.files?.[0];
-      importFile.value = '';
-      if (!file) return;
-      if (file.size > MAX_BACKUP) throw Error('导入文件最多 128 MB。');
-      await flush();
-      const text = await file.text();
-      const records = /\.md$/i.test(file.name)
-        ? [importMarkdown(text, file.name.replace(/\.md$/i, ''))]
-        : cloneImportedNotes(parseBackup(text));
-      await store.importCopies(records);
-      await refresh();
-      if (records.some((n) => !n.deletedAt)) await select(records.find((n) => !n.deletedAt));
-      updateStatus(
-        status,
-        `已导入 ${records.length} 篇笔记，原有笔记保留；回收站记录仍在回收站。`,
-        'success',
-      );
-    }),
-  );
-  const file = Input({ id: 'notebook-file', type: 'file', attrs: { multiple: true } });
-  file.addEventListener('change', () => {
-    const selected = Array.from(file.files || []);
-    file.value = '';
-    attach(selected);
   });
   let deleteTarget = null;
   const deleteButton = Button({
@@ -244,35 +147,85 @@ export function mountNotebook(
     disabled: true,
     on: { click: () => requestDelete().catch(report) },
   });
-  async function requestDelete() {
-    const id = active?.id;
-    if (!id) return;
-    // Navigation flushes and leaves the drawing controller before deletion.
-    // Never await graphics from the notebook transaction queue.
+  // Navigation first saves the drawing through this same transaction queue.
+  // Never enqueue a change of note until the router actually left the canvas.
+  async function inNotes(work) {
     if (view !== 'notes') {
       await navigate('notebook');
       if (disposed || panel.hidden || view !== 'notes') return;
     }
+    return work();
+  }
+  async function requestDelete() {
+    const id = session.current()?.id;
+    if (!id) return;
+    return inNotes(() =>
+      action(async () => {
+        await flush();
+        const active = session.current();
+        if (active?.id !== id) throw Error('当前笔记已切换，请重新选择后再删除。');
+        deleteTarget = id;
+        deleteTitle.textContent = `删除「${active.title}」？`;
+        deleteModal.open();
+      }),
+    );
+  }
+  const index = mountNotebookIndex({
+    store,
+    session,
+    empty,
+    deleteButton,
+    editDrawing,
+    report,
+    activeDrawing: () => (view === 'notes' ? null : activeDrawingId),
+    openBatch: () => manager.open('batch'),
+    openTrash: () => inNotes(openTrash).catch(report),
+    openNote: (id) =>
+      inNotes(() =>
+        action(async () => {
+          await flush();
+          const latest = await store.get(id);
+          if (!latest) throw Error('笔记已被删除，请刷新列表。');
+          await select(latest);
+        }),
+      ).catch(report),
+  });
+  const notebookIndex = index.element;
+  const archive = mountNotebookArchive({
+    store,
+    action,
+    refresh: index.refresh,
+    download,
+    status,
+    flush,
+    captureDraft: () => (session.hasDraft() ? session.capture() : null),
+  });
+  function openTrash() {
     return action(async () => {
       await flush();
-      if (active?.id !== id) throw Error('当前笔记已切换，请重新选择后再删除。');
-      deleteTarget = id;
-      deleteTitle.textContent = `删除「${active.title}」？`;
-      deleteModal.open();
+      await archive.openTrash();
     });
   }
+  const files = mountNotebookFiles({
+    session,
+    store,
+    archive,
+    refresh: index.refresh,
+    currentEditor: () => editor,
+    status,
+    report,
+    editDrawing,
+    sendNoteToGraphic,
+  });
+  const content = Box({
+    className: 'notebook-content',
+    hidden: true,
+    children: [host, files.attachments],
+  });
   const fileActions = Button({
     text: '导入 / 导出',
     id: 'notebook-actions',
     on: { click: openFiles },
-  });
-  const addFile = Button({
-    text: '添加附件',
-    on: {
-      click: () => {
-        if (active) file.click();
-      },
-    },
   });
   const heading = ToolHeader({ className: 'page-heading chronicle-heading', title: '笔记本' }),
     helpButton = Button({ text: '使用说明' }),
@@ -327,56 +280,33 @@ export function mountNotebook(
         }),
       ],
     });
-  // Finish the notebook action before entering graphics: graphics commits use
-  // this same transaction queue, so awaiting them inside it would deadlock.
   function insertGraphic(kind) {
-    let noteId,
-      ready = false;
-    action(async () => {
-      await flush();
-      noteId = active?.id;
-      ready = true;
-    })
-      .then(() => {
-        if (ready) return createGraphic(kind, noteId);
-      })
-      .catch(report);
-  }
-  function afterNotebook(prepare, next) {
-    let value,
-      ready = false;
-    return action(async () => {
-      value = await prepare();
-      ready = true;
-    })
-      .then(() => {
-        if (ready && !disposed) return next(value);
-      })
-      .catch(report);
+    after(
+      async () => {
+        await flush();
+        return session.current()?.id;
+      },
+      (noteId) => createGraphic(kind, noteId),
+    );
   }
   function openFiles() {
     if (view === 'notes') {
-      filesModal.open();
+      files.open();
       return;
     }
-    afterNotebook(
-      () => flush(),
-      async () => {
-        await navigate('notebook');
-        await action(async () => filesModal.open());
-      },
-    );
+    inNotes(() => action(() => files.open())).catch(report);
   }
   function editDrawing(noteId, id) {
-    afterNotebook(
+    after(
       () => flush(),
       () => openGraphic(noteId, id),
     );
   }
   function switchView(target) {
-    afterNotebook(
+    after(
       async () => {
         await flush();
+        const active = session.current();
         return active && drawingsIn(active).find((entry) => entry.drawing.kind === target.id);
       },
       (entry) => (entry ? openGraphic(entry.noteId, entry.drawing.id) : navigate(target.route)),
@@ -414,17 +344,11 @@ export function mountNotebook(
     children: [
       Box({
         className: 'notebook-document-heading',
-        children: [title, Toolbar({ children: [status, retry] })],
+        children: [title, Toolbar({ children: [status, retry, saveCopy] })],
       }),
       empty,
       content,
     ],
-  });
-  const drawingList = Result({
-    id: 'notebook-drawings',
-    layout: 'collection',
-    hidden: true,
-    attrs: { 'aria-label': '当前笔记的图稿' },
   });
   heading.append(
     Toolbar({
@@ -458,57 +382,6 @@ export function mountNotebook(
     hidden: true,
     children: [Box({ tag: 'summary', text: '笔记列表与图稿' })],
   });
-  const folderFilter = Select({
-      id: 'notebook-folder-filter',
-      attrs: { 'aria-label': '项目筛选' },
-      children: [Option('全部项目', '')],
-    }),
-    tagFilter = Select({
-      id: 'notebook-tag-filter',
-      attrs: { 'aria-label': '标签筛选' },
-      children: [Option('全部标签', '')],
-    }),
-    sort = Select({
-      id: 'notebook-sort',
-      attrs: { 'aria-label': '笔记排序' },
-      children: [
-        Option('最近修改', 'updated'),
-        Option('最近创建', 'created'),
-        Option('标题排序', 'title'),
-        Option('手动顺序', 'manual'),
-      ],
-    });
-  const notebookIndex = Card({
-    className: 'surface notebook-index',
-    children: [
-      SearchField({ label: '搜索笔记、图稿和文字附件', control: search }),
-      folderFilter,
-      tagFilter,
-      sort,
-      Toolbar({
-        children: [
-          Button({
-            text: '批量管理',
-            attrs: { 'data-notebook-batch': '' },
-            on: { click: () => manager.open('batch') },
-          }),
-          deleteButton,
-          Button({
-            text: '回收站',
-            on: {
-              click: () =>
-                action(async () => {
-                  await flush();
-                  await archive.openTrash();
-                }),
-            },
-          }),
-        ],
-      }),
-      list,
-      drawingList,
-    ],
-  });
   const notebookLayout = Box({
     className: 'notebook-layout',
     children: [
@@ -520,37 +393,31 @@ export function mountNotebook(
     id: 'panel-notebook',
     className: 'panel site-page',
     hidden: true,
-    children: [
-      heading,
-      help,
-      viewBar,
-      Box({ hidden: true, children: [importFile, file] }),
-      compactIndex,
-      notebookLayout,
-    ],
+    children: [heading, help, viewBar, files.inputs, compactIndex, notebookLayout],
   });
   panel.insertBefore(compactActions, compactIndex);
   main.append(panel);
   const manager = mountNotebookManager({
     store,
-    current: () => active,
+    current: session.current,
     download,
-    show: (id) =>
-      afterNotebook(
-        () => flush(),
-        async () => {
-          const n = await store.get(id);
-          if (!n) throw Error('引用笔记不存在或已删除。');
-          await select(n);
-          await navigate('notebook');
-        },
-      ),
+    show: (id) => openReference(id, true),
     perform: async (fn) => {
-      await flush();
-      if (view !== 'notes') await navigate('notebook');
+      if (view !== 'notes') {
+        await navigate('notebook');
+        if (disposed || panel.hidden || view !== 'notes')
+          throw Error('图稿未能保存。请先解决图稿冲突，再管理笔记。');
+      }
+      try {
+        await flush();
+      } catch (error) {
+        report(error);
+        throw error;
+      }
       return action(async () => {
         await fn();
-        await refresh();
+        await index.refresh();
+        const active = session.current();
         if (active) {
           const latest = await store.get(active.id);
           if (latest) await select(latest);
@@ -567,82 +434,6 @@ export function mountNotebook(
     ],
   });
   documentCard.insertBefore(managementActions, empty);
-  for (const control of [folderFilter, tagFilter, sort])
-    control.addEventListener('change', () => drawList(false));
-  const noteGraphicButtons = ['mindmap', 'whiteboard'].map((kind) =>
-    Button({
-      text: '正文加入' + drawingName(kind),
-      disabled: true,
-      on: {
-        click: () =>
-          afterNotebook(
-            async () => {
-              if (!active) throw Error('请先新建或打开笔记。');
-              await flush();
-              capture();
-              return structuredClone(active);
-            },
-            (note) => sendNoteToGraphic(kind, note),
-          ),
-      },
-    }),
-  );
-  const filesClose = Button({ text: '关闭' }),
-    filesDialog = Dialog({
-      id: 'notebook-actions-dialog',
-      className: 'ui-flow-dialog',
-      attrs: { 'aria-labelledby': 'notebook-actions-title' },
-      children: [
-        Toolbar({
-          children: [
-            Box({ tag: 'h2', id: 'notebook-actions-title', text: '笔记文件' }),
-            filesClose,
-          ],
-        }),
-        Box({ tag: 'h3', text: '当前笔记' }),
-        Toolbar({
-          children: [
-            backupOne,
-            Button({
-              text: '备份当前状态（不含历史）',
-              on: {
-                click: () => {
-                  if (!active) return;
-                  capture();
-                  const note = { ...active };
-                  delete note.history;
-                  download(
-                    exportBackup([note]),
-                    active.title + '-当前状态.json',
-                    'application/json',
-                  );
-                },
-              },
-            }),
-            exportMD,
-            exportPage,
-            print,
-            addFile,
-            ...noteGraphicButtons,
-          ],
-        }),
-        Box({ tag: 'h3', text: '全部笔记' }),
-        Toolbar({
-          children: [
-            backup,
-            Button({ text: '导入笔记 / 备份', on: { click: () => importFile.click() } }),
-          ],
-        }),
-      ],
-    });
-  document.body.append(filesDialog);
-  const filesModal = dialogController(filesDialog, {
-    closeButton: filesClose,
-    initialFocus: filesClose,
-  });
-  filesDialog.addEventListener('click', (e) => {
-    if (e.target.closest('button') && e.target !== filesClose) filesModal.close();
-  });
   const deleteTitle = Box({ tag: 'h2', id: 'notebook-delete-title' }),
     deleteClose = Button({ text: '取消' }),
     deleteConfirm = Button({
@@ -650,27 +441,17 @@ export function mountNotebook(
       on: {
         click: () =>
           action(async () => {
-            const id = deleteTarget;
-            if (!id || active?.id !== id) throw Error('当前笔记已切换，请重新选择后再删除。');
-            await flush();
-            if (active?.id !== id) throw Error('当前笔记已切换，请重新选择后再删除。');
-            const target = active;
-            await store.remove(target);
-            active = null;
-            activeDrawingId = null;
-            needsEditorSync = false;
-            dirty = false;
-            editRevision++;
-            recorder.close();
+            const removed = await session.remove(deleteTarget);
+            if (disposed) return;
             deleteModal.close();
-            editor?.enable(false);
-            await refresh();
-            if (notes.length) await select(await store.get(notes[0].id));
-            else {
-              editor?.set({ markdown: '', assets: [] });
-              display();
-              updateStatus(status, '笔记已移入回收站');
+            if (!removed) {
+              await index.refresh();
+              return;
             }
+            clearSelectionView();
+            const notes = await index.refresh();
+            if (notes.length) await select(await store.get(notes[0].id));
+            else updateStatus(status, '笔记已移入回收站');
           }),
       },
     });
@@ -695,257 +476,78 @@ export function mountNotebook(
     closeButton: deleteClose,
     initialFocus: deleteClose,
   });
-  const archive = mountNotebookArchive({
-    store,
-    action,
-    refresh,
-    download,
-    status,
-    captureDraft() {
-      capture();
-      return active ? structuredClone(active) : null;
-    },
-  });
-  function report(error) {
+  function report(error, context = '') {
+    if (disposed) return;
+    const dirty = session.hasDraft();
     retry.hidden = false;
+    if (dirty && error?.name === 'NoteConflictError') saveCopy.hidden = false;
     updateStatus(
       status,
-      (error?.message || '操作失败。') + ' 当前编辑仍保留，可导出后重试。',
+      context +
+        (error?.message || '操作失败。') +
+        (dirty && !context ? ' 当前编辑仍保留，可导出后重试。' : ''),
       'error',
     );
   }
-  function action(fn) {
-    const run = async () => {
-      if (disposed) return;
-      try {
-        await fn();
-      } catch (error) {
-        report(error);
-      }
-    };
-    actionTail = actionTail.then(run, run);
-    return actionTail;
+  function savedStatus() {
+    saveCopy.hidden = retry.hidden = true;
+    updateStatus(status, '已保存到本机', 'success');
   }
-  function capture() {
-    if (!active) return;
-    active = {
-      ...active,
-      title: title.value.trim().slice(0, 120) || '未命名笔记',
-      markdown: editor && !needsEditorSync ? editor.get() : active.markdown,
-      updated: dirty ? new Date().toISOString() : active.updated,
-    };
+  function clearSelectionView() {
+    activeDrawingId = null;
+    needsEditorSync = false;
+    saveCopy.hidden = retry.hidden = true;
+    recorder.close();
+    editor?.set({ markdown: '', assets: [] });
+    editor?.enable(false);
+    display();
+    index.drawList(false);
+  }
+  function display() {
+    const active = session.current();
+    files.display(active);
+    content.hidden = !active;
+    // A denied storage request can fail before any note is selected. Never
+    // hide the status or retry control along with the absent document title.
+    title.hidden = !active;
+    managementActions.hidden = docked || !active;
+    deleteButton.disabled = !active;
+    title.disabled = !active || needsEditorSync || creatingNote;
+    title.value = active?.title || '';
   }
   function markDirty() {
-    if (!active || needsEditorSync) return;
-    dirty = true;
-    editRevision++;
-    updateStatus(status, '尚未保存…');
-    clearTimeout(timer);
-    timer = setTimeout(() => flush().catch(report), 250);
+    if (!needsEditorSync) session.markDirty();
   }
-  function flush() {
-    clearTimeout(timer);
-    const work = async () => {
-      while (active && dirty) {
-        capture();
-        const target = active,
-          rev = editRevision;
-        validateNote(target);
-        const saved = await store.save(target);
-        notes = notes.filter((n) => n.id !== saved.id);
-        notes.unshift(noteSummary(saved));
-        if (active?.id === saved.id) {
-          active.revision = saved.revision;
-          active.history = saved.history;
-          if (rev === editRevision) {
-            dirty = false;
-            retry.hidden = true;
-            updateStatus(status, '已保存到本机', 'success');
-          }
-        } else break;
-        if (search.value.trim()) findNotes();
-        else drawList(false);
-      }
-    };
-    saveTail = saveTail.catch(() => {}).then(work);
-    return saveTail;
-  }
-  let searchRevision = 0,
-    searchTimer,
-    searchMatches = null;
-  function drawList(motion = true) {
-    for (const field of [
-      search.closest('[data-ui=search-field]'),
-      folderFilter.closest('.ui-select-host') || folderFilter,
-      tagFilter.closest('.ui-select-host') || tagFilter,
-      sort.closest('.ui-select-host') || sort,
-    ])
-      field.hidden = !notes.length;
-    deleteButton.hidden = !notes.length;
-    notebookIndex.querySelector('[data-notebook-batch]').hidden = !notes.length;
-    const query = search.value.trim().toLocaleLowerCase(),
-      filtered = sortNotes(
-        query
-          ? searchMatches || notes.filter((n) => n.title.toLocaleLowerCase().includes(query))
-          : notes,
-        { folder: folderFilter.value, tag: tagFilter.value, sort: sort.value },
-      );
-    const updateList = () =>
-      list.replaceChildren(
-        ...filtered.map((n) =>
-          Button({
-            layout: 'stacked',
-            variant: 'choice',
-            attrs: { 'data-note-id': n.id, 'aria-pressed': String(active?.id === n.id) },
-            children: [
-              Box({ tag: 'strong', text: n.title }),
-              Box({
-                tag: 'span',
-                text:
-                  (n.pinned ? '置顶 · ' : '') +
-                  new Date(n.updated).toLocaleDateString('zh-CN') +
-                  ' · ' +
-                  n.assetCount +
-                  ' 个附件' +
-                  (n.folder ? ' · ' + n.folder : '') +
-                  (n.tags?.length ? ' · ' + n.tags.map((t) => '#' + t).join(' ') : ''),
-              }),
-            ],
-            on: {
-              click: () =>
-                afterNotebook(
-                  async () => {
-                    await flush();
-                    const latest = await store.get(n.id);
-                    if (!latest) throw Error('笔记已被删除，请刷新列表。');
-                    await select(latest);
-                  },
-                  () => navigate('notebook'),
-                ),
-            },
-          }),
-        ),
-      );
-    if (motion && !query)
-      animateCollection(list, updateList, { key: (node) => node.dataset.noteId });
-    else updateList();
-    const drawings = active ? drawingsIn(active) : [];
-    drawingList.hidden = !drawings.length;
-    drawingList.replaceChildren(
-      ...drawings.map((entry) =>
-        Button({
-          layout: 'stacked',
-          variant: 'choice',
-          attrs: {
-            'data-notebook-drawing': entry.drawing.id,
-            'aria-pressed': String(view !== 'notes' && activeDrawingId === entry.drawing.id),
-          },
-          children: [
-            Box({ tag: 'strong', text: entry.drawing.title }),
-            Box({ tag: 'span', text: drawingName(entry.drawing.kind) }),
-          ],
-          on: { click: () => editDrawing(entry.noteId, entry.drawing.id) },
-        }),
-      ),
+  function openReference(id, navigateToNote = false) {
+    return after(
+      async () => {
+        await flush();
+        const note = await store.get(id);
+        if (!note) throw Error('引用笔记不存在或已删除。');
+        await select(note);
+      },
+      () => {
+        if (navigateToNote) return navigate('notebook');
+      },
     );
-    if (!filtered.length)
-      list.append(EmptyState({ text: query ? '没有匹配的笔记' : '尚未创建笔记' }));
-  }
-  function download(value, name, type) {
-    const url = URL.createObjectURL(value instanceof Blob ? value : new Blob([value], { type })),
-      a = Box({ tag: 'a', attrs: { href: url, download: name.replace(/[\\/:*?"<>|]/g, '_') } });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-  }
-  let attachmentURLs = [];
-  function display() {
-    for (const button of noteGraphicButtons) button.disabled = !active;
-    for (const url of attachmentURLs) URL.revokeObjectURL(url);
-    attachmentURLs = [];
-    attachments.replaceChildren();
-    content.hidden = !active;
-    empty.hidden = !!active;
-    documentCard.querySelector('.notebook-document-heading').hidden = !active;
-    managementActions.hidden = docked || !active;
-    backupOne.disabled =
-      exportMD.disabled =
-      exportPage.disabled =
-      print.disabled =
-      deleteButton.disabled =
-      addFile.disabled =
-        !active;
-    title.disabled = !active || needsEditorSync || creatingNote;
-    if (!active) {
-      title.value = '';
-      return;
-    }
-    title.value = active.title;
-    const drawings = drawingsIn(active);
-    for (const asset of active.assets) {
-      const info = snapshot(asset),
-        row = Box({ className: 'notebook-attachment' }),
-        label = Box({ tag: 'strong', text: asset.name }),
-        drawing = drawings.find(
-          (entry) => entry.drawing.id === asset.id || entry.drawing.previewId === asset.id,
-        );
-      if (info.mime.startsWith('image/')) {
-        const url = URL.createObjectURL(new Blob([asset.bytes], { type: info.mime }));
-        attachmentURLs.push(url);
-        row.append(Box({ tag: 'img', attrs: { src: url, alt: asset.name, loading: 'lazy' } }));
-      }
-      if (/^(?:audio\/(?:webm|ogg|mpeg|wav|mp4)|video\/(?:webm|mp4))(?:;|$)/i.test(asset.mime)) {
-        const url = URL.createObjectURL(new Blob([asset.bytes], { type: asset.mime }));
-        attachmentURLs.push(url);
-        row.append(
-          Box({
-            tag: asset.mime.startsWith('audio/') ? 'audio' : 'video',
-            attrs: { controls: true, preload: 'metadata', src: url, 'aria-label': asset.name },
-          }),
-        );
-      }
-      row.append(label, Box({ tag: 'span', text: asset.bytes.length.toLocaleString() + ' 字节' }));
-      if (drawing)
-        row.append(
-          Button({
-            text: '编辑' + drawingName(drawing.drawing.kind),
-            attrs: { 'data-edit-drawing': drawing.drawing.id },
-            on: { click: () => editDrawing(active.id, drawing.drawing.id) },
-          }),
-        );
-      row.append(
-        Button({
-          text: '下载原始附件',
-          on: { click: () => download(asset.bytes, asset.name, 'application/octet-stream') },
-        }),
-      );
-      attachments.append(row);
-    }
   }
   async function ensureEditor() {
     if (editor) return editor;
     if (loadingEditor) return loadingEditor;
     loadingEditor = createNoteEditor(host, {
       change: () => {
+        const active = session.current();
         if (active && editor && !needsEditorSync && editor.get() !== active.markdown) {
           markDirty();
-          capture();
+          session.capture();
         }
       },
       dirty: markDirty,
-      attach,
-      openAttachment: () => file.click(),
-      openNote: (id) =>
-        afterNotebook(
-          () => flush(),
-          async () => {
-            const n = await store.get(id);
-            if (!n) throw Error('引用笔记不存在或已删除。');
-            await select(n);
-          },
-        ),
+      attach: files.attach,
+      openAttachment: files.openAttachment,
+      openNote: (id) => openReference(id),
       openAsset: (id) => {
+        const active = session.current();
         const entry =
           active &&
           drawingsIn(active).find((e) => e.drawing.id === id || e.drawing.previewId === id);
@@ -954,9 +556,10 @@ export function mountNotebook(
         return true;
       },
       record: () => {
+        const active = session.current();
         if (active) recorder.open(active.id);
       },
-      exportNote: () => filesModal.open(),
+      exportNote: files.open,
     })
       .then((value) => {
         if (disposed) value.destroy();
@@ -971,86 +574,58 @@ export function mountNotebook(
       });
     return loadingEditor;
   }
-  async function select(note) {
-    active = structuredClone(note);
-    dirty = false;
-    editRevision++;
-    display();
-    drawList();
-    updateStatus(status, '正在打开笔记…');
-    const id = active.id;
+  function lockEditor() {
+    needsEditorSync = true;
+    title.disabled = true;
+    editor?.enable(false);
+  }
+  async function syncEditor(note) {
     const ed = await ensureEditor();
-    if (disposed || active?.id !== id) return;
-    ed.set(active);
+    if (disposed || session.current()?.id !== note.id) return;
+    ed.set(session.current());
     needsEditorSync = false;
     title.disabled = creatingNote;
-    ed.enable(true);
-    if (!dirty) updateStatus(status, '已保存到本机', 'success');
+    ed.enable(!creatingNote);
   }
-  async function refresh() {
-    notes = await store.summaries();
-    for (const [control, values, label] of [
-      [folderFilter, notes.map((n) => n.folder).filter(Boolean), '全部项目'],
-      [tagFilter, notes.flatMap((n) => n.tags || []), '全部标签'],
-    ]) {
-      const old = control.value;
-      control.replaceChildren(
-        Option(label, ''),
-        ...[...new Set(values)]
-          .sort((a, b) => a.localeCompare(b, 'zh-CN'))
-          .map((v) => Option(v, v)),
-      );
-      if (values.includes(old)) control.value = old;
+  async function showSelection(note, { deferEditor = false, drawingId } = {}) {
+    activeDrawingId = drawingId || null;
+    lockEditor();
+    display();
+    index.drawList();
+    if (deferEditor) return;
+    updateStatus(status, '正在打开笔记…');
+    await syncEditor(note);
+    if (!disposed && !session.hasDraft() && session.current()?.id === note.id) savedStatus();
+  }
+  function suspend() {
+    recorder.close();
+    editor?.suspend();
+    files.suspend();
+    flush().catch(report);
+  }
+  async function refreshSelection() {
+    const notes = await index.refresh(),
+      prior = session.current();
+    if (!prior || view !== 'notes' || session.hasDraft() || disposed) return notes;
+    const summary = notes.find((n) => n.id === prior.id);
+    if (summary && summary.revision === prior.revision) return notes;
+    // A missing summary can mean deletion, or a restore racing this read.
+    // Check the original ID before choosing a fallback, even for a namesake.
+    updateStatus(status, '正在读取笔记…');
+    const latest = await store.get(prior.id);
+    if (disposed || view !== 'notes' || session.current() !== prior || session.hasDraft())
+      return notes;
+    if (latest) {
+      if (summary?.revision !== latest.revision) index.remember(latest, false);
+      await select(latest);
+    } else if (session.releaseSelection(prior)) {
+      clearSelectionView();
+      // Another tab can create a replacement while the lookup is pending.
+      return index.refresh();
     }
-    searchMatches = null;
-    drawList();
-    if (search.value.trim()) findNotes();
-  }
-  function findNotes() {
-    const rev = ++searchRevision,
-      query = search.value.trim();
-    clearTimeout(searchTimer);
-    searchMatches = null;
-    drawList();
-    if (!query) return;
-    searchTimer = setTimeout(async () => {
-      try {
-        const matches = await store.search(query);
-        if (!disposed && rev === searchRevision) {
-          searchMatches = matches;
-          drawList();
-        }
-      } catch (error) {
-        if (rev === searchRevision) report(error);
-      }
-    }, 180);
-  }
-  function attach(files) {
-    return action(async () => {
-      if (!active) return;
-      const id = active.id,
-        results = [];
-      for (const f of files) {
-        if (f.size > MAX_ASSET) throw Error('单附件最多 32 MB。');
-        const data = snapshot({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name });
-        if (/^(?:audio\/(?:webm|ogg|mpeg|wav|mp4)|video\/(?:webm|mp4))(?:;|$)/i.test(f.type))
-          data.mime = f.type;
-        results.push(data);
-      }
-      if (disposed || active?.id !== id) return;
-      capture();
-      let next = active;
-      for (const data of results)
-        next = appendResult(next, data, { title: data.name, tool: '本地附件' });
-      active = next;
-      editor?.set(active);
-      display();
-      markDirty();
-      await flush();
-    });
+    return notes;
   }
   title.addEventListener('input', markDirty);
-  search.addEventListener('input', findNotes);
   const onPanel = (e) => {
     if (docked && e.detail.name !== 'notebook') return;
     if (e.detail.name === 'notebook') {
@@ -1066,34 +641,26 @@ export function mountNotebook(
         (view === 'notes' ? '笔记本' : drawingName(view)) + '使用说明',
       );
       action(async () => {
-        await refresh();
+        if (!index.ready()) updateStatus(status, '正在读取笔记…');
+        const notes = await refreshSelection();
+        if (disposed) return;
+        const active = session.current();
         if (active) {
-          if (needsEditorSync && view === 'notes') {
-            const ed = await ensureEditor();
-            ed.set(active);
-            needsEditorSync = false;
-          }
-          if (dirty) capture();
+          if (needsEditorSync && view === 'notes') await syncEditor(active);
+          if (disposed) return;
+          if (session.hasDraft()) session.capture();
           display();
-          if (!dirty) updateStatus(status, '已保存到本机', 'success');
+          if (!session.hasDraft()) updateStatus(status, '已保存到本机', 'success');
         } else if (notes.length) await select(await store.get(notes[0].id));
-        else if (docked) {
-          const saved = await store.save(newNote());
-          notes.unshift(noteSummary(saved));
-          await select(saved);
-        } else updateStatus(status, '笔记保存在此浏览器中。');
-        if (docked && view === 'notes' && active) {
+        else if (docked) await session.create();
+        else updateStatus(status, '笔记保存在此浏览器中。');
+        if (docked && view === 'notes' && session.current()) {
           const ed = await ensureEditor();
           if (docked && !panel.hidden) ed.focus();
         }
       });
     }
-    if (e.detail.name !== 'notebook' || view !== 'notes') {
-      recorder.close();
-      editor?.suspend();
-      attachments.querySelectorAll('audio,video').forEach((n) => n.pause());
-      flush().catch(report);
-    }
+    if (e.detail.name !== 'notebook' || view !== 'notes') suspend();
   };
   document.addEventListener('arg:panelchange', onPanel);
   const onHide = () => {
@@ -1101,7 +668,7 @@ export function mountNotebook(
   };
   document.addEventListener('visibilitychange', onHide);
   const beforeUnload = (e) => {
-    if (dirty) {
+    if (session.hasDraft()) {
       flush().catch(report);
       e.preventDefault();
       e.returnValue = '';
@@ -1109,233 +676,33 @@ export function mountNotebook(
   };
   window.addEventListener('beforeunload', beforeUnload);
 
-  // Source result capture is a named, explicit bridge. Never read text from the
-  // rendered result DOM; validate source ownership before and after async reads.
-  const captureTitle = Box({ tag: 'h2', id: 'notebook-capture-title', text: '加入笔记本' }),
-    captureClose = Button({ text: '关闭' }),
-    destination = Select({ id: 'notebook-destination', attrs: { 'aria-label': '目标笔记' } }),
-    entryTitle = Input({
-      id: 'notebook-entry-title',
-      attrs: { maxlength: 120, 'aria-label': '记录标题' },
-    }),
-    comment = Input({
-      id: 'notebook-comment',
-      placeholder: '可选：写下你的想法',
-      attrs: { 'aria-label': '备注', maxlength: 2000 },
-    }),
-    fileChoice = Select({
-      id: 'notebook-result-file',
-      attrs: { 'aria-label': '选择要保存的结果' },
-    }),
-    captureStatus = Status({ id: 'notebook-capture-status' });
-  const capturePreview = Box({ tag: 'pre', className: 'notebook-capture-preview' });
-  let request = null,
-    items = [],
-    captured = null,
-    sourceInfo = null,
-    captureRevision = 0;
-  const submit = Button({
-      id: 'notebook-capture-save',
-      text: '保存到笔记',
-      variant: 'primary',
-      disabled: true,
-      on: {
-        click: () =>
-          action(async () => {
-            const rev = captureRevision;
-            if (!captured || !request?.isCurrent()) {
-              updateStatus(captureStatus, '来源结果已改变，请关闭后重新执行。', 'error');
-              return;
-            }
-            submit.disabled = true;
-            try {
-              await flush();
-              if (rev !== captureRevision || !request?.isCurrent()) throw Error('来源结果已失效。');
-              let note = destination.value
-                ? await store.get(destination.value)
-                : newNote(entryTitle.value || sourceInfo.tool);
-              if (!note) throw Error('目标笔记已被删除，请重新选择。');
-              const next = appendResult(note, captured, {
-                title: entryTitle.value || sourceInfo.tool,
-                ...sourceInfo,
-                comment: comment.value,
-              });
-              const saved = await store.save(next);
-              await refresh();
-              if (active?.id === saved.id) {
-                active = saved;
-                editor?.set(active);
-                display();
-                dirty = false;
-              }
-              captured = null;
-              request = null;
-              updateStatus(captureStatus, '已加入笔记本', 'success');
-              openSaved.hidden = false;
-              openSaved.onclick = () => {
-                captureModal.close();
-                action(async () => {
-                  await select(saved);
-                  await navigate('notebook');
-                });
-              };
-            } catch (error) {
-              updateStatus(captureStatus, error.message, 'error');
-              submit.disabled = !captured;
-            }
-          }),
-      },
-    }),
-    openSaved = Button({ text: '查看笔记', hidden: true });
-  const captureDialog = Dialog({
-    id: 'notebook-capture',
-    className: 'ui-flow-dialog',
-    attrs: { 'aria-labelledby': 'notebook-capture-title' },
-    children: [
-      Toolbar({ children: [captureTitle, captureClose] }),
-      Field({ label: '保存位置', control: destination }),
-      Field({ label: '记录标题', control: entryTitle }),
-      fileChoice,
-      capturePreview,
-      comment,
-      Toolbar({ children: [submit, openSaved] }),
-      captureStatus,
-    ],
-  });
-  document.body.append(captureDialog);
-  const captureModal = dialogController(captureDialog, {
-    closeButton: captureClose,
-    initialFocus: destination,
-  });
-  async function pick(index, rev) {
-    try {
-      submit.disabled = true;
-      captured = null;
-      const item = items[index];
-      if (item instanceof Blob && item.size > MAX_ASSET) throw Error('结果超过 32 MB。');
-      const raw =
-        item instanceof Blob
-          ? { bytes: new Uint8Array(await item.arrayBuffer()), name: item.name }
-          : item;
-      if (rev !== captureRevision) return;
-      if (!request?.isCurrent()) throw Error('来源结果已改变，请重新执行。');
-      captured = snapshot(raw);
-      capturePreview.textContent = captured.mime.startsWith('text/')
-        ? captured.text.slice(0, 500) + (captured.text.length > 500 ? '\n…（保存完整内容）' : '')
-        : `${captured.name} · ${captured.bytes.length.toLocaleString()} 字节`;
-      submit.disabled = false;
-    } catch (error) {
-      if (rev === captureRevision) updateStatus(captureStatus, error.message, 'error');
-    }
-  }
-  fileChoice.addEventListener('change', () => pick(Number(fileChoice.value), ++captureRevision));
-  const disconnect = connectNotebook(async (value) => {
-    request = value;
-    captured = null;
-    items = [];
-    const rev = ++captureRevision;
-    entryTitle.value = '工具结果';
-    comment.value = '';
-    capturePreview.textContent = '';
-    submit.disabled = true;
-    openSaved.hidden = true;
-    fileChoice.hidden = true;
-    updateStatus(captureStatus, '正在读取结果…');
-    captureModal.open();
-    try {
-      sourceInfo = current();
-      entryTitle.value = sourceInfo.tool;
-      await flush();
-      const result = await value.read();
-      await refresh();
-      if (rev !== captureRevision) return;
-      if (!value.isCurrent()) throw Error('来源结果已改变，请重新执行。');
-      destination.replaceChildren(
-        Option('新建笔记', ''),
-        ...notes.map((n) => Option(n.title, n.id)),
-      );
-      if (active) destination.value = active.id;
-      items = result?.files?.length ? [...result.files] : [result];
-      fileChoice.replaceChildren(
-        ...items.map((n, i) => Option(n.name || `结果 ${i + 1}`, String(i))),
-      );
-      fileChoice.hidden = items.length < 2;
-      updateStatus(captureStatus, '');
-      await pick(0, rev);
-    } catch (error) {
-      if (rev === captureRevision) updateStatus(captureStatus, error.message, 'error');
-    }
-  });
-  captureDialog.addEventListener('close', () => {
-    captureRevision++;
-    request = null;
-    captured = null;
-    items = [];
-  });
+  const captureUI = mountNotebookCapture({ session, current, refresh: index.refresh, navigate });
   onDisconnect(panel, () => {
-    manager.destroy();
     disposed = true;
-    clearTimeout(timer);
-    clearTimeout(searchTimer);
-    searchRevision++;
+    const finishing = session.destroy();
+    manager.destroy();
+    index.destroy();
     recorder.destroy();
     editor?.destroy();
-    for (const url of attachmentURLs) URL.revokeObjectURL(url);
-    disconnect();
-    captureModal.destroy();
+    captureUI.destroy();
+    files.destroy();
     deleteModal.destroy();
-    filesModal.destroy();
     archive.destroy();
-    captureDialog.remove();
     deleteDialog.remove();
-    filesDialog.remove();
     document.removeEventListener('arg:panelchange', onPanel);
     document.removeEventListener('visibilitychange', onHide);
     window.removeEventListener('beforeunload', beforeUnload);
-    store.close();
+    finishing.finally(store.close).catch((error) => {
+      console.error('关闭笔记本时保存或释放存储失败。', error?.name);
+    });
   });
   display();
-  // Public transaction service for editable drawings. Refetch the latest note,
-  // flush any Vditor draft first, and use the same optimistic store revision.
-  function update(id, mutate, { title: initialTitle = '未命名笔记', checkpoint = false } = {}) {
-    const work = actionTail
-      .catch(() => {})
-      .then(async () => {
-        await flush();
-        const editorRevision = editRevision;
-        const note = id ? await store.get(id) : newNote(initialTitle);
-        if (!note) throw Error('所属笔记已被删除。');
-        const saved = await store.save(mutate(structuredClone(note)), { checkpoint });
-        notes = notes.filter((n) => n.id !== saved.id);
-        notes.unshift(noteSummary(saved));
-        if (active?.id === saved.id) {
-          if (editRevision === editorRevision) {
-            active = saved;
-            dirty = false;
-            if (panel.hidden || view !== 'notes') {
-              needsEditorSync = true;
-              title.disabled = true;
-            } else {
-              editor?.set(active);
-              display();
-            }
-          } else
-            report(
-              Error('保存图稿时正文也发生了修改。当前正文草稿已保留，请先导出，再重新打开笔记。'),
-            );
-        }
-        if (search.value.trim()) findNotes();
-        else drawList();
-        return saved;
-      });
-    actionTail = work.catch(() => {});
-    return work;
-  }
+  index.drawList(false);
   return {
     panel,
     graphicsHost,
     flush,
-    update,
+    update: session.update,
     openFiles,
     workspaceGet: store.workspaceGet,
     workspaceSet: store.workspaceSet,
@@ -1343,17 +710,13 @@ export function mountNotebook(
       await flush();
       return store.usage();
     },
-    openTrash: () =>
-      action(async () => {
-        await flush();
-        await archive.openTrash();
-      }),
+    openTrash,
     setDocked(value) {
       docked = value;
       heading.hidden = value;
       viewBar.hidden = value;
       compactActions.hidden = !value;
-      managementActions.hidden = value || !active;
+      managementActions.hidden = value || !session.current();
       compactFormatting = false;
       formatToggle.setAttribute('aria-expanded', 'false');
       editor?.setToolbarVisible(!value);
@@ -1364,43 +727,34 @@ export function mountNotebook(
       compactIndex.hidden = !value;
       if (value) compactIndex.append(notebookIndex);
       else notebookLayout.prepend(notebookIndex);
-      if (!value) {
-        recorder.close();
-        editor?.suspend();
-        attachments.querySelectorAll('audio,video').forEach((n) => n.pause());
-        flush().catch(report);
-      }
+      if (!value) suspend();
     },
     activate() {
       onPanel({ detail: { name: 'notebook', notebookView: 'notes' } });
     },
-    currentId: () => active?.id || null,
-    focus: async (id, drawingId) => {
-      await flush();
-      const note = await store.get(id);
-      if (!note) throw Error('所属笔记已被删除。');
-      active = structuredClone(note);
-      activeDrawingId = drawingId || null;
-      dirty = false;
-      editRevision++;
-      needsEditorSync = true;
-      display();
-      drawList();
+    currentId: () => session.current()?.id || null,
+    currentDrawing: (id) => {
+      const active = session.current();
+      return active && drawingsIn(active).find(({ drawing }) => drawing.id === id)?.drawing;
     },
+    focus: session.focus,
     list: async () => {
       await flush();
       return store.list();
     },
-    read: async (id) => {
-      await flush();
-      return store.get(id);
-    },
-    show: async (id) => {
-      await flush();
-      const note = await store.get(id);
-      if (!note) throw Error('笔记已被删除。');
-      await select(note);
-      await navigate('notebook');
-    },
+    read: session.read,
+    show: (id) =>
+      inNotes(() =>
+        action(async () => {
+          await flush();
+          const note = await store.get(id);
+          if (!note) throw Error('笔记已被删除。');
+          // Returning from a canvas already synchronized its note in onPanel.
+          // Replacing that editor again revokes previews while they are loading.
+          const active = session.current();
+          if (!needsEditorSync && active?.id === id && active.revision === note.revision) return;
+          await select(note);
+        }),
+      ),
   };
 }

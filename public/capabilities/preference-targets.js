@@ -2,11 +2,16 @@ import { toolPages } from '../navigation.js';
 import { resolveCapability } from './registry.js';
 import { capabilityRoute } from './routes.js';
 import { selectPanelTask } from './task-selection.js';
+import { ANALYSIS_CAPABILITY } from './analysis-access.js';
 
 // Only public registry identities may enter preferences. Inputs and arbitrary
 // query parameters never survive this projection; legacy page keys still load.
 export function createPreferenceTargets(registry) {
   const legacy = new Map(toolPages.map((page) => [page.route, page]));
+  const discovery = registry.byId.get(ANALYSIS_CAPABILITY);
+  const locked = new Set(
+    discovery?.listed === false ? [discovery.route, capabilityRoute(discovery)] : [],
+  );
   const target = (resolved) => {
     const { entry, op, direction } = resolved;
     if (!entry || entry.listed === false) return null;
@@ -19,8 +24,7 @@ export function createPreferenceTargets(registry) {
   };
   function resolve(value) {
     if (typeof value !== 'string' || value.length > 2048) return null;
-    if (value === 'analysis' && registry.byId.get('native:cipher-detect')?.listed === false)
-      return null;
+    if (locked.has(value)) return null;
     if (legacy.has(value))
       return (
         target(selectPanelTask(registry, value)) || {
@@ -68,5 +72,10 @@ export function createPreferenceTargets(registry) {
     if (item && legacy.has(value)) known.set(value, item);
     return item;
   }
-  return { resolve: resolveKnown, options, limit: registry.entries.length + legacy.size };
+  return {
+    resolve: resolveKnown,
+    isLocked: (value) => typeof value === 'string' && locked.has(value),
+    options,
+    limit: registry.entries.length + legacy.size,
+  };
 }

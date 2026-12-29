@@ -102,6 +102,7 @@ function validateThemeStyles(value, strict) {
   return Object.freeze(result);
 }
 const LAST_KEY = 'arg.ui.last-tool.v1',
+  RECENT_CHANNEL = 'arg.ui.recent.v1',
   validTools = new Set(toolPages.map((p) => p.route));
 export const DEFAULT_PREFERENCES = Object.freeze({
   theme: 'chronicle',
@@ -144,6 +145,11 @@ const choices = {
   favoriteSort: ['manual', 'name'],
 };
 let preferences,
+  storedPreferences,
+  storedLastTool,
+  pendingPreferences = {},
+  pendingStyleEdits,
+  recentChannel,
   installed = false,
   recent = [],
   targets = null;
@@ -155,8 +161,8 @@ export function startupTargets() {
 }
 export function configurePreferenceTargets(value) {
   targets = value;
-  preferences = undefined;
-  sessionFavorites = undefined;
+  refreshPreferences(true);
+  refreshFavorites(true);
   apply();
   emit('arg:collectionschange');
 }
@@ -174,7 +180,9 @@ function read(key) {
   try {
     return localStorage.getItem(key);
   } catch {
-    return null;
+    // null is a successful read of a missing key. A denied read says
+    // nothing about the stored value, even if writes are still allowed.
+    return undefined;
   }
 }
 function write(key, value) {
@@ -216,14 +224,35 @@ export function validatePreferences(value, { strict = false } = {}) {
   }
   return result;
 }
-export function getPreferences() {
-  if (!preferences) {
+function mergeStyles(styles, edits) {
+  const merged = { ...styles };
+  for (const [theme, fields] of Object.entries(edits))
+    merged[theme] = { ...merged[theme], ...fields };
+  return merged;
+}
+function patchedPreferences(base, patch, edits) {
+  const next = { ...base, ...patch };
+  if (edits) next.themeStyles = mergeStyles(next.themeStyles, edits);
+  return next;
+}
+function refreshPreferences(revalidate = false) {
+  const latest = read(PREFERENCES_KEY);
+  if (!preferences || revalidate || (latest !== undefined && latest !== storedPreferences)) {
+    if (latest !== undefined) storedPreferences = latest;
+    let base;
     try {
-      preferences = validatePreferences(JSON.parse(read(PREFERENCES_KEY) || '{}'));
+      base = validatePreferences(JSON.parse(storedPreferences || '{}'));
     } catch {
-      preferences = { ...DEFAULT_PREFERENCES };
+      base = DEFAULT_PREFERENCES;
     }
+    preferences = validatePreferences(
+      patchedPreferences(base, pendingPreferences, pendingStyleEdits),
+    );
   }
+  return latest !== undefined;
+}
+export function getPreferences() {
+  if (!preferences || storedPreferences === undefined) refreshPreferences();
   return { ...preferences };
 }
 let lightScheme;
@@ -260,23 +289,70 @@ function apply() {
   root.style?.setProperty('--ui-editor-size', p.editorSize + 'px');
   emit('arg:preferenceschange');
 }
-export function setPreferences(patch) {
-  preferences = validatePreferences({ ...getPreferences(), ...patch }, { strict: true });
-  const saved = write(PREFERENCES_KEY, JSON.stringify(preferences));
-  if (!preferences.recordRecent) clearRecent();
+function applyPreferences() {
+  if (!preferences.recordRecent) recent = [];
   else recent = recent.slice(0, preferences.recentLimit);
-  if (preferences.startPage === 'last' && recent[0])
-    write(LAST_KEY, normalizedTarget(recent[0].route) || recent[0].toolRoute);
   apply();
   emit('arg:collectionschange');
+}
+function remembersLastTool(stored) {
+  try {
+    const value = JSON.parse(stored || '{}');
+    return value?.startPage === 'last' && value.recordRecent !== false;
+  } catch {
+    return false;
+  }
+}
+function recentChange(next, stored) {
+  if (!next.recordRecent || next.startPage !== 'last') return null;
+  // A failed write may already have changed the current tab's preference.
+  // Only a transition in persisted settings should initialize the last route.
+  if (remembersLastTool(stored)) return;
+  return recent[0] ? normalizedTarget(recent[0].route) || recent[0].toolRoute : null;
+}
+export function setThemeStyle(theme, fields) {
+  // Preserve explicit choices of preset values, including a whole-theme
+  // reset. Normalization strips those values from the persisted overrides.
+  return savePreferences({}, { [theme]: fields ?? presets[theme] });
+}
+export function setPreferences(patch) {
+  return savePreferences(patch);
+}
+function savePreferences(patch, edits) {
+  // A storage event can still be queued when the other tab's value is
+  // already visible. Merge only the changed settings into the latest version.
+  const readable = refreshPreferences();
+  preferences = validatePreferences(patchedPreferences(preferences, patch, edits), {
+    strict: true,
+  });
+  const encoded = JSON.stringify(preferences);
+  const last = recentChange(preferences, storedPreferences);
+  // Merely switching theme must never republish this tab's older last route.
+  const saved =
+    readable &&
+    persistTogether([
+      [PREFERENCES_KEY, encoded],
+      [LAST_KEY, last],
+    ]) === 'saved';
+  if (saved) {
+    storedPreferences = encoded;
+    if (last !== undefined) storedLastTool = last;
+    pendingPreferences = {};
+    pendingStyleEdits = undefined;
+  } else {
+    for (const key of Object.keys(patch)) pendingPreferences[key] = preferences[key];
+    if (Object.hasOwn(patch, 'themeStyles')) pendingStyleEdits = undefined;
+    if (edits) pendingStyleEdits = mergeStyles(pendingStyleEdits, edits);
+  }
+  applyPreferences();
   return saved;
 }
 export function resetPreferences() {
   return setPreferences({ ...DEFAULT_PREFERENCES });
 }
-export function getFavorites(value) {
+function parseFavorites(value) {
   try {
-    const raw = value ?? read(FAVORITES_KEY) ?? '[]';
+    const raw = value ?? '[]';
     if (raw.length > 65536) return new Set();
     const list = JSON.parse(raw);
     return new Set(Array.isArray(list) ? normalizeFavorites(list) : []);
@@ -284,15 +360,73 @@ export function getFavorites(value) {
     return new Set();
   }
 }
-let sessionFavorites;
-export function favorites() {
-  return new Set((sessionFavorites ??= getFavorites()));
+let sessionFavorites,
+  storedFavorites,
+  unsavedFavorites = false;
+const favoriteId = (route) => preferenceTarget(route)?.id || route;
+function mergeFavorites(latest) {
+  // Replay only local changes on the current list. Keep additions, deletions
+  // and updated target directions from other tabs, including a cold start
+  // where we had no initial list to compare against.
+  const byId = (rows) => new Map([...rows].map((route) => [favoriteId(route), route]));
+  const base = byId(parseFavorites(storedFavorites));
+  const draft = byId(sessionFavorites);
+  const merged = byId(latest);
+  for (const id of base.keys()) if (!draft.has(id)) merged.delete(id);
+  for (const [id, route] of draft) {
+    if (!base.has(id) && !merged.has(id)) merged.set(id, route);
+    else if (merged.has(id) && base.has(id) && base.get(id) !== route) merged.set(id, route);
+  }
+  // Only an explicit local reorder should rearrange surviving items. Other
+  // tabs' new entries retain their positions.
+  const originalOrder = [...base.keys()].filter((id) => draft.has(id));
+  const localOrder = [...draft.keys()];
+  if (originalOrder.every((id, index) => id === localOrder[index])) return new Set(merged.values());
+  const reordered = localOrder.filter((id) => merged.has(id));
+  let index = 0;
+  return new Set(
+    [...merged].map(([id, route]) => (draft.has(id) ? merged.get(reordered[index++]) : route)),
+  );
 }
-export function setFavorites(ids) {
+function refreshFavorites(revalidate = false) {
+  const latest = read(FAVORITES_KEY);
+  if (!sessionFavorites || revalidate || (latest !== undefined && latest !== storedFavorites)) {
+    const current = parseFavorites(latest === undefined ? storedFavorites : latest);
+    sessionFavorites = unsavedFavorites ? mergeFavorites(current) : current;
+    if (latest !== undefined) storedFavorites = latest;
+  }
+  return latest !== undefined;
+}
+export function getFavorites(value) {
+  if (value != null) return parseFavorites(value);
+  refreshFavorites();
+  return parseFavorites(storedFavorites);
+}
+export function favorites() {
+  if (!sessionFavorites || storedFavorites === undefined) refreshFavorites();
+  return new Set(sessionFavorites);
+}
+function saveFavorites(ids, readable) {
   sessionFavorites = new Set(normalizeFavorites(ids));
-  const saved = write(FAVORITES_KEY, JSON.stringify([...sessionFavorites]));
+  const encoded = JSON.stringify([...sessionFavorites]);
+  const saved = readable && write(FAVORITES_KEY, encoded);
+  unsavedFavorites = !saved;
+  if (saved) storedFavorites = encoded;
   emit('arg:collectionschange');
   return saved;
+}
+export function setFavorites(ids) {
+  return saveFavorites(ids, refreshFavorites());
+}
+export function setFavorite(value, selected) {
+  const target = preferenceTarget(value);
+  if (!target) return false;
+  const readable = refreshFavorites();
+  const entries = new Set(sessionFavorites);
+  const previous = [...entries].find((route) => favoriteId(route) === (target.id || target.route));
+  if (selected && !previous) entries.add(target.route);
+  if (!selected && previous) entries.delete(previous);
+  return saveFavorites(entries, readable);
 }
 export function favoriteEntries() {
   const entries = [...favorites()].map(preferenceTarget).filter(Boolean);
@@ -301,12 +435,13 @@ export function favoriteEntries() {
     : entries;
 }
 export function moveFavorite(route, offset) {
-  const entries = [...favorites()],
+  const readable = refreshFavorites();
+  const entries = [...sessionFavorites],
     index = entries.indexOf(route),
     next = index + offset;
   if (index < 0 || next < 0 || next >= entries.length) return false;
   [entries[index], entries[next]] = [entries[next], entries[index]];
-  return setFavorites(entries);
+  return saveFavorites(entries, readable);
 }
 export function isFavorite(value) {
   const target = preferenceTarget(value);
@@ -323,15 +458,30 @@ export function getRecentEntries() {
 }
 export function clearRecent() {
   recent = [];
+  let saved = true;
   try {
     localStorage.removeItem(LAST_KEY);
+    storedLastTool = null;
   } catch {
-    /* Session history still clears. */
+    saved = false;
+  }
+  try {
+    if (recentChannel) recentChannel.postMessage('clear');
+    else {
+      // Most sessions have no saved last tool. Signal an explicit clear
+      // separately from changes to the startup preference, without saving a route.
+      localStorage.setItem(RECENT_CHANNEL, 'clear');
+      localStorage.removeItem(RECENT_CHANNEL);
+    }
+  } catch {
+    saved = false;
   }
   emit('arg:collectionschange');
+  return saved;
 }
 export function recordTool(route, selection) {
-  const p = getPreferences();
+  const readable = refreshPreferences();
+  const p = preferences;
   if (!p.recordRecent || !validTools.has(route)) return;
   const entry = selection
     ? { ...selection, toolRoute: route }
@@ -342,14 +492,20 @@ export function recordTool(route, selection) {
         toolRoute: route,
       };
   recent = [entry, ...recent.filter((old) => old.id !== entry.id)].slice(0, p.recentLimit);
-  if (p.startPage === 'last') write(LAST_KEY, normalizedTarget(entry.route) || route);
+  if (readable && p.startPage === 'last' && remembersLastTool(storedPreferences)) {
+    const before = read(LAST_KEY);
+    const next = normalizedTarget(entry.route) || route;
+    if (before !== undefined) storedLastTool = write(LAST_KEY, next) ? next : before;
+  }
   emit('arg:collectionschange');
 }
 export function initialRoute() {
   const p = getPreferences();
-  return p.startPage === 'last'
-    ? (p.recordRecent && normalizedTarget(read(LAST_KEY))) || 'home'
-    : p.startPage;
+  if (p.startPage !== 'last') return p.startPage;
+  if (!p.recordRecent) return 'home';
+  const latest = read(LAST_KEY);
+  if (latest !== undefined) storedLastTool = latest;
+  return normalizedTarget(storedLastTool) || 'home';
 }
 export function exportPreferences() {
   return JSON.stringify(
@@ -373,19 +529,88 @@ export function parsePreferencesBackup(text) {
   }
   if (data?.format !== 'arg-tool-preferences' || ![1, 2].includes(data.version))
     throw Error('不是支持的工具箱设置文件。');
-  const next = validatePreferences(data.preferences, { strict: true });
+  const skipStart = targets?.isLocked?.(data.preferences?.startPage) === true;
+  const next = validatePreferences(
+    skipStart ? { ...data.preferences, startPage: 'home' } : data.preferences,
+    { strict: true },
+  );
   if (
     !Array.isArray(data.favorites) ||
     data.favorites.length > (targets?.limit || validTools.size) ||
-    data.favorites.some((id) => !validTarget(id))
+    data.favorites.some((id) => !validTarget(id) && !targets?.isLocked?.(id))
   )
     throw Error('收藏列表包含无效工具。');
-  return { preferences: next, favorites: normalizeFavorites(data.favorites) };
+  const skipped = data.favorites.filter((id) => targets?.isLocked?.(id)).length;
+  return {
+    preferences: next,
+    favorites: normalizeFavorites(data.favorites),
+    ...(skipStart || skipped ? { locked: { startPage: skipStart, favorites: skipped } } : {}),
+  };
 }
-export function importPreferences(text) {
+function persistTogether(changes) {
+  // Each Storage write is atomic for one key. Restore earlier keys in reverse
+  // order on failure, including removing any keys we just created.
+  const undo = [];
+  try {
+    for (const [key, value] of changes) {
+      if (value === undefined) continue;
+      const before = localStorage.getItem(key);
+      if (before === value) continue;
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+      undo.push([key, before, value]);
+    }
+  } catch {
+    let restored = true;
+    for (const [key, before, value] of undo.reverse()) {
+      try {
+        // A simultaneous edit in a different tab takes precedence over undo.
+        if (localStorage.getItem(key) !== value) {
+          restored = false;
+          continue;
+        }
+        if (before === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, before);
+      } catch {
+        restored = false;
+      }
+    }
+    return restored ? 'unchanged' : 'incomplete';
+  }
+  return 'saved';
+}
+export function importPreferences(text, { skipLocked = false } = {}) {
   const next = parsePreferencesBackup(text);
-  const saved = setPreferences(next.preferences);
-  return setFavorites(next.favorites) && saved;
+  if (next.locked && !skipLocked) throw Error('备份中有尚未解锁的工具，请确认是否跳过它们。');
+  const encoded = JSON.stringify(next.preferences);
+  const stored = read(PREFERENCES_KEY);
+  if (stored === undefined) throw Error('未能读取原设置，已保留原有内容。请检查浏览器储存权限。');
+  const last = recentChange(next.preferences, stored);
+  // Do not publish a partial import to the UI, the recent list or favorites.
+  const outcome = persistTogether([
+    [PREFERENCES_KEY, encoded],
+    [FAVORITES_KEY, JSON.stringify(next.favorites)],
+    [LAST_KEY, last],
+  ]);
+  if (outcome !== 'saved') {
+    if (outcome === 'incomplete') {
+      refreshPreferences(true);
+      refreshFavorites(true);
+      applyPreferences();
+      throw Error('导入失败，浏览器未能完全恢复原设置。请检查储存空间并从备份恢复。');
+    }
+    throw Error('未能导入设置与收藏，已保留原有内容。请检查浏览器储存权限和剩余空间。');
+  }
+  preferences = next.preferences;
+  storedPreferences = encoded;
+  if (last !== undefined) storedLastTool = last;
+  pendingPreferences = {};
+  pendingStyleEdits = undefined;
+  sessionFavorites = new Set(next.favorites);
+  storedFavorites = JSON.stringify(next.favorites);
+  unsavedFavorites = false;
+  applyPreferences();
+  return true;
 }
 export function initPreferences() {
   if (installed) return;
@@ -395,17 +620,30 @@ export function initPreferences() {
     if (getPreferences().colorMode === 'system') apply();
   });
   apply();
+  // Forgetting a startup target is independent of clearing each tab's session history.
+  const clearSession = () => {
+    recent = [];
+    emit('arg:collectionschange');
+  };
+  try {
+    if (window.BroadcastChannel) {
+      recentChannel = new window.BroadcastChannel(RECENT_CHANNEL);
+      recentChannel.onmessage = ({ data }) => {
+        if (data === 'clear') clearSession();
+      };
+    }
+  } catch {
+    // Restricted contexts may still provide storage events.
+  }
   window.addEventListener('storage', (event) => {
+    if (event.key === null || (event.key === RECENT_CHANNEL && event.newValue === 'clear'))
+      clearSession();
     if (event.key === PREFERENCES_KEY || event.key === null) {
-      preferences = undefined;
-      const p = getPreferences();
-      if (!p.recordRecent) clearRecent();
-      else recent = recent.slice(0, p.recentLimit);
-      apply();
-      emit('arg:collectionschange');
+      refreshPreferences();
+      applyPreferences();
     }
     if (event.key === FAVORITES_KEY || event.key === null) {
-      sessionFavorites = getFavorites(event.newValue);
+      refreshFavorites();
       emit('arg:collectionschange');
     }
   });

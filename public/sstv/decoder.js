@@ -1,4 +1,4 @@
-import { demodulate, mean } from './signal.js';
+import { demodulate, mean, hasCarrier } from './signal.js';
 import { lockSignal } from './sync.js';
 
 function channel(signal, start, span, width, base, range) {
@@ -56,7 +56,8 @@ export function decodeSstv(
     for (const [j, key] of [...order].entries()) {
       if (mode.scottie && j === 2) at = t + sync * scale + porch * scale;
       const span = (times[j] - (doubleGap ? gap : 0)) * scale;
-      if (at < -1 || at + span > signal.duration + 1.5) break;
+      if (at < -1 || at + span > signal.duration + 1.5 || !hasCarrier(signal, at + span - 2.5))
+        break;
       line[key] = channel(signal, at, span, width, base, range);
       at += (times[j] + gap) * scale;
     }

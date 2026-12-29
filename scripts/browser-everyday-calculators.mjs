@@ -85,6 +85,19 @@ try {
       assert(await panel.locator('#' + id + '-status').isVisible());
       assert(await panel.locator('#' + id + '-copy').isDisabled());
     }
+    await page.evaluate(() => (location.hash = 'dew-point'));
+    const surface = page.locator('#dew-point-surface');
+    await page.locator('#dew-point-air').fill('20');
+    await surface.fill('');
+    await surface.pressSequentially('1e');
+    assert.ok(await surface.evaluate((input) => input.validity.badInput));
+    await surface.press('Enter');
+    assert.match(await page.locator('#dew-point-status').innerText(), /请补全/);
+    assert.ok(await page.locator('#dew-point-copy').isDisabled());
+    await surface.fill('');
+    await page.locator('#dew-point-run').click();
+    await page.locator('#dew-point-copy:enabled').waitFor();
+    assert.doesNotMatch(await page.locator('#dew-point-result').innerText(), /表面温度高于露点/);
     // Real parameter switching, preserved drafts and representative numeric outputs.
     await page.evaluate(() => (location.hash = 'water-mixing'));
     await page.locator('#water-mixing-mode').selectOption('amount');

@@ -1,7 +1,8 @@
 // Real engine acceptance. Requires the isolated image and generated synthetic fixtures.
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
-import { runContainer } from '../services/forensics/process.mjs';
+import { containerExecutor } from '../services/forensics/process.mjs';
+const runContainer = containerExecutor(process.env);
 const { fixtures, payload } = JSON.parse(
   await fs.readFile('outputs/forensics-build/fixtures.json', 'utf8'),
 );
@@ -30,6 +31,11 @@ const cases = [
   ['color_remapping', 'png'],
 ];
 const selected = new Set(process.argv.slice(2));
+for (const id of selected)
+  assert.ok(
+    cases.some(([engine]) => engine === id),
+    'Unknown engine: ' + id,
+  );
 const previous = selected.size
   ? JSON.parse(
       await fs.readFile('outputs/forensics-build/engine-report.json', 'utf8').catch(() => '[]'),
@@ -40,7 +46,10 @@ for (const [engine, fixture, options = {}] of cases) {
   if (selected.size && !selected.has(engine)) continue;
   const start = Date.now();
   try {
-    const result = await runContainer({ engine, password: '', ...fixtures[fixture], options });
+    const result = await runContainer(
+      { engine, password: '', ...fixtures[fixture], options },
+      { env: process.env },
+    );
     assert.equal(result.complete, true, result.error);
     assert.equal(result.result.status, 'ok', JSON.stringify(result.result));
     const outputs = result.files

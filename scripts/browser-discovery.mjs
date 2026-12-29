@@ -115,6 +115,39 @@ try {
     };
     const sgf =
       '(;GM[1]SZ[5]CA[UTF-8]PB[黑方]PW[白方]AB[ab][ba][cb]AW[bb];B[bc]C[提一子](;W[dd]C[主线])(;W[ee]C[变化]))(;SZ[9];B[];W[tt])';
+    const goSource = page.locator('#go-file ~ [data-ui=file-name]');
+    if (scenario === 'native') {
+      const pendingName = await page.locator('#go-file').evaluate(async (input, sgf) => {
+        function hold(name) {
+          const file = new File([sgf], name);
+          let release;
+          file.arrayBuffer = () =>
+            new Promise((resolve) => {
+              release = () => resolve(new TextEncoder().encode(sgf).buffer);
+            });
+          const files = new DataTransfer();
+          files.items.add(file);
+          input.files = files.files;
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+          return release;
+        }
+        const first = hold('first.sgf');
+        const second = hold('second.sgf');
+        first();
+        await Promise.resolve();
+        const name = input.files[0]?.name;
+        second();
+        return name;
+      }, sgf);
+      assert.equal(pendingName, 'second.sgf', '旧读取结束不得清除在途新文件');
+      await page.waitForFunction(() =>
+        document.querySelector('#go-status').textContent.includes('已载入'),
+      );
+      assert.equal(await goSource.textContent(), 'second.sgf');
+      await page.locator('#go-clear').click();
+      assert.equal(await goSource.textContent(), '尚未选择文件');
+      assert.equal(await page.locator('#go-input').inputValue(), '');
+    }
     await page
       .locator('#go-file')
       .setInputFiles({ name: 'branches.sgf', mimeType: 'text/plain', buffer: Buffer.from(sgf) });
@@ -122,6 +155,8 @@ try {
       () => document.querySelector('#go-status').textContent === '已载入 2 局棋谱',
     );
     assert.equal(await page.locator('#go-board [data-color]').count(), 4);
+    assert.equal(await page.locator('#go-file').inputValue(), '');
+    assert.equal(await goSource.textContent(), 'branches.sgf');
     await page.locator('#go-next').click();
     assert.match(await page.locator('#go-position').textContent(), /黑方提子 1/);
     assert.equal(await page.locator('#go-board [data-point="B4"]').count(), 0);
@@ -159,6 +194,18 @@ try {
     await page.locator('#go-game').selectOption('1');
     await page.locator('#go-last').click();
     assert.match(await page.locator('#go-position').textContent(), /第 2 手/);
+    await page.locator('#go-input').fill('(;FF[4]GM[1]SZ[9]HA[2]AB[cc][gg];W[ee])');
+    assert.equal(await goSource.textContent(), '尚未选择文件');
+    await load();
+    assert.match(await page.locator('#go-position').textContent(), /第 0 手 · 白方行棋/);
+    await page.locator('#go-next').click();
+    assert.match(await page.locator('#go-position').textContent(), /第 1 手 · 黑方行棋/);
+    await page.locator('#go-input').fill('(;GM[1]FF[4]SZ[9]AB[cc][gg](;W[gc])(;W[cg]))');
+    await load();
+    assert.match(await page.locator('#go-position').textContent(), /第 0 手 · 白方行棋/);
+    await page.locator('#go-input').fill('(;SZ[9](;W[gc])(;B[cg]))');
+    await load();
+    assert.match(await page.locator('#go-position').textContent(), /行棋方因分支而异/);
     await page.locator('#go-input').fill('(;SZ[5]AB[aa];W[aa])');
     assert.equal(await page.locator('#go-board [data-color]').count(), 0);
     assert.equal(await page.locator('#go-save').isDisabled(), true);
@@ -202,6 +249,11 @@ try {
     await page.locator('[data-flag="2"]').click();
     await done('marine');
     assert.equal(await page.locator('#marine-query').inputValue(), 'ABA12');
+    await page.locator('#marine-query').fill('ß');
+    await page.locator('[data-flag="A"]').click();
+    await page.waitForSelector('#marine-status.error');
+    assert.equal(await page.locator('#marine-query').inputValue(), 'ßA');
+    assert.equal(await page.locator('#marine-download').isDisabled(), true);
     await page.locator('#marine-query').fill('A!');
     await page.locator('#marine-run').click();
     await page.waitForSelector('#marine-status.error');
@@ -228,6 +280,20 @@ try {
     await run('currencies');
     assert.match(await page.locator('#currencies-results').textContent(), /历史／已退出/);
     assert.equal(await page.locator('#currencies-results [data-country]').count(), 0);
+    await go('countries');
+    await page.locator('#countries-query').fill('FR');
+    await run('countries');
+    await page.locator('#countries-results [data-record="FR"] [data-currency="EUR"]').click();
+    await page.waitForSelector('#panel-currencies:not([hidden])');
+    await done('currencies');
+    assert.equal(await page.locator('#currencies-filter').inputValue(), 'current');
+    assert.ok(await page.locator('#currencies-region').isEnabled());
+    assert.ok(await page.locator('#currencies-region-note').isHidden());
+    assert.equal(await page.locator('#currencies-results article').count(), 1);
+    assert.equal(
+      await page.locator('#currencies-results article').getAttribute('data-record'),
+      'EUR:current',
+    );
     await go('sky');
     await page.waitForSelector('#sky-browser[data-ready="true"]');
     assert.ok((await page.locator('[data-sky-point]').count()) > 0);

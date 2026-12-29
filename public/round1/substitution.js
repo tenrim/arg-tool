@@ -240,8 +240,11 @@ export function initSubstitution() {
     setStatus('sub-status', '已停止，已找到的候选仍可使用。');
   };
   action('sub-copy', 'sub-status', async () => {
-    await copy($('sub-output').value);
-    setStatus('sub-status', '明文已复制。');
+    const version = generation,
+      text = $('sub-output').value;
+    const current = () =>
+      version === generation && text === $('sub-output').value && recording.visible();
+    if ((await copy(text, current)) && current()) setStatus('sub-status', '明文已复制。');
   });
   $('sub-download').onclick = () =>
     download(

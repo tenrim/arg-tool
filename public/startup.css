@@ -56,6 +56,9 @@
 }
 #startup-retry {
   display: inline-flex;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
   align-items: center;
   justify-content: center;
   min-height: 44px;
@@ -111,4 +114,9 @@
 
 #app-startup[hidden] {
   display: none;
+}
+@media (scripting: none) {
+  #app-startup {
+    display: none;
+  }
 }

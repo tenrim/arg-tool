@@ -30,6 +30,7 @@ import {
   sourceURL,
 } from './external-model.js';
 import { onlineReading } from './reading.js';
+import { readingExcerpt } from './reading-text.js';
 import { readingSections } from './reading-view.js';
 
 function download(text, name, type = 'application/json;charset=utf-8') {
@@ -124,9 +125,10 @@ function mountProvider(main, spec) {
           spec: field,
           ...basicField(spec.id + '-' + item.id, field),
         })),
+        position = fields.find((field) => ['start', 'page'].includes(field.spec.name)),
         grid = FormGrid({ hidden: index !== 0, children: fields.map((field) => field.node) }),
         hint = Box({ tag: 'p', text: item.hint, hidden: index !== 0 || !item.hint });
-      modes.set(item.id, { fields, grid, hint });
+      modes.set(item.id, { fields, position, grid, hint });
       return [grid, hint];
     })
     .flat();
@@ -260,12 +262,14 @@ function mountProvider(main, spec) {
     }
     return parameters;
   }
-  function apply(parameters) {
+  function apply(parameters, paging = false) {
     clear('已选择记录查询，参数已显示。');
     if (!modes.has(parameters.mode)) throw Error('该查询方式尚未登记。');
     mode.value = parameters.mode;
-    const fields = modes.get(mode.value).fields;
+    const { fields, position } = modes.get(mode.value);
     for (const field of fields) field.set(parameters[field.spec.name] ?? field.spec.value);
+    if (position)
+      position.fromPage = paging && parameters[position.spec.name] > position.spec.value;
     syncMode();
   }
   function select(record) {
@@ -348,14 +352,42 @@ function mountProvider(main, spec) {
           attrs: { 'data-query-record': record.id, 'aria-pressed': 'false' },
           children: [
             Box({ tag: 'strong', text: reading.title }),
-            ...(preview ? [Box({ tag: 'span', text: String(preview).slice(0, 220) })] : []),
+            ...(preview ? [Box({ tag: 'span', text: readingExcerpt(String(preview), 220) })] : []),
           ],
           on: { click: () => select(record) },
         });
       }),
     );
-    if (!result.records.length) list.append(EmptyState({ text: '没有匹配记录，请修改查询条件。' }));
-    else select(result.records[localStart]);
+    if (!result.records.length) {
+      const current = result,
+        position = modes.get(mode.value).position?.spec,
+        laterPage = position && current.parameters[position.name] > position.value,
+        pastEnd = current.total > 0 && current.parameters.start >= current.total;
+      const message = pastEnd
+        ? '结果起点超出匹配范围，可返回第一页查看。'
+        : laterPage
+          ? '本页没有匹配记录，可返回第一页查看。'
+          : current.parameters.mode === 'structure'
+            ? '未找到该 CID 对应的结构数据。'
+            : '没有匹配记录，请修改查询条件。';
+      list.append(EmptyState({ text: message }));
+      detail.replaceChildren(EmptyState({ text: message }));
+      if (laterPage)
+        list.append(
+          Button({
+            id: spec.id + '-first',
+            text: '返回第一页',
+            on: {
+              click: () => {
+                if (result !== current) return;
+                const first = { ...current.submitted, [position.name]: position.value };
+                apply(first);
+                execute(first);
+              },
+            },
+          }),
+        );
+    } else select(result.records[localStart]);
     buttons();
   }
   async function execute(parameters, options = {}) {
@@ -397,16 +429,18 @@ function mountProvider(main, spec) {
         );
       }
       result = parseExternalResult(text, spec, parameters);
-      controller = null;
       renderList();
       updateStatus(status, '查询完成；结果来自 ' + result.attribution.name + '。', 'success');
+      controller = null;
       buttons();
     } catch (error) {
       if (token !== revision || controller !== request || disposed) return;
       const message =
-        error instanceof TypeError
-          ? '无法连接本站在线查询服务，请检查联网状态或前往原站。'
-          : error.message;
+        result && error instanceof TypeError
+          ? '原站返回的记录格式异常，无法显示。请重试或前往原站。'
+          : error instanceof TypeError
+            ? '无法连接本站在线查询服务，请检查联网状态或前往原站。'
+            : error.message;
       clear(message);
       updateStatus(status, message, 'error');
     } finally {
@@ -427,7 +461,16 @@ function mountProvider(main, spec) {
       notes.setEnabled(false);
     },
   });
-  const changed = () => clear(''),
+  const changed = (event) => {
+      // A manually entered page belongs to the form. Only a position supplied
+      // by page navigation expires when the rest of that query changes.
+      const { position } = modes.get(mode.value);
+      if (position?.fromPage && event.target !== mode) {
+        if (!position.node.contains(event.target)) position.set(position.spec.value);
+        position.fromPage = false;
+      }
+      clear('');
+    },
     modeChanged = () => {
       clear('');
       syncMode();
@@ -453,7 +496,7 @@ function mountProvider(main, spec) {
     } else if (result.next) {
       const back = [...history, result.submitted].slice(-30),
         parameters = result.next;
-      apply(parameters);
+      apply(parameters, true);
       history.push(...back);
       execute(parameters, { keepHistory: true });
     }
@@ -465,7 +508,7 @@ function mountProvider(main, spec) {
     } else if (history.length) {
       const parameters = history.pop(),
         rest = [...history];
-      apply(parameters);
+      apply(parameters, true);
       history.push(...rest);
       execute(parameters, { keepHistory: true });
     }

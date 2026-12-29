@@ -234,6 +234,35 @@ export async function initReference(nextSlice) {
         $('currencies-region-note').hidden = !historic;
       }
     }
+    const lineButtons = id === 'iching' ? [...$('iching-lines').children].reverse() : [];
+    function syncLines(bits) {
+      if (id !== 'iching') return;
+      const count = $('iching-mode').value === 'trigram' ? 3 : 6;
+      lineButtons.forEach((button, i) => {
+        const on = bits ? Number(bits[i]) === 1 : button.getAttribute('aria-pressed') === 'true';
+        button.hidden = i >= count;
+        button.setAttribute('aria-pressed', String(on));
+        const label = i === count - 1 ? '上' : ['初', '二', '三', '四', '五', '上'][i];
+        button.textContent = label + '爻：' + (on ? '阳 1' : '阴 0');
+      });
+    }
+    function applySelection(selection) {
+      adoptWorldSelection(id, selection);
+      query.value = selection.query ?? '';
+      for (const key of ['mode', 'region', 'filter'])
+        if (Object.hasOwn(selection, key) && $(id + '-' + key))
+          $(id + '-' + key).value = selection[key];
+      syncCurrencyScope();
+      if (id === 'iching') {
+        $('iching-by-lines').checked = Boolean(selection.bits);
+        syncLines(selection.lines ?? selection.bits);
+      }
+      if (Object.hasOwn(selection, 'maxMagnitude') && $(id + '-max-magnitude'))
+        $(id + '-max-magnitude').value = selection.maxMagnitude;
+      recordId = selection.recordId ?? null;
+      page = 0;
+      browser?.refreshPlot();
+    }
     const params = () => ({
       query: query.value,
       recordId,
@@ -247,12 +276,10 @@ export async function initReference(nextSlice) {
       maxMagnitude: $(id + '-max-magnitude')?.value,
       bits:
         id === 'iching' && $('iching-by-lines').checked
-          ? Array.from({ length: $('iching-mode').value === 'trigram' ? 3 : 6 }, (_, i) =>
-              $('iching-lines').querySelector(`[data-line="${i}"]`).getAttribute('aria-pressed') ===
-              'true'
-                ? '1'
-                : '0',
-            ).join('')
+          ? lineButtons
+              .filter((button) => !button.hidden)
+              .map((button) => (button.getAttribute('aria-pressed') === 'true' ? '1' : '0'))
+              .join('')
           : undefined,
       page,
     });
@@ -263,6 +290,7 @@ export async function initReference(nextSlice) {
       total = result.total;
       page = result.page;
       const items = result.items;
+      if (id === 'iching' && items.length === 1) syncLines(items[0].lines);
       text = items
         .map((r) => [r.title, ...r.fields.map((f) => f.join('\t'))].join('\n'))
         .join('\n\n');
@@ -417,9 +445,7 @@ export async function initReference(nextSlice) {
     form.addEventListener('change', () => {
       syncCurrencyScope();
       invalidate();
-      if (id === 'iching')
-        for (const b of $('iching-lines').children)
-          b.hidden = $('iching-mode').value === 'trigram' && Number(b.dataset.line) > 2;
+      syncLines();
     });
     $(id + '-stop').onclick = () => invalidate('已停止，输入保留。');
     $(id + '-clear').onclick = () => invalidate('结果已清空。');
@@ -432,24 +458,25 @@ export async function initReference(nextSlice) {
       run();
     };
     $(id + '-copy').onclick = async () => {
+      const version = revision,
+        active = lifecycle.action();
+      const current = () => active() && version === revision;
       try {
-        await copy(text);
-        setStatus('已复制当前页。');
+        if ((await copy(text, current)) && current()) setStatus('已复制当前页。');
       } catch (e) {
-        setStatus(e.message, true);
+        if (current()) setStatus(e.message, true);
       }
     };
     $(id + '-download').onclick = () => download(text, title + '-第' + (page + 1) + '页.txt');
-    if (id === 'iching')
-      for (const b of $('iching-lines').children)
-        b.onclick = () => {
-          invalidate();
-          const on = b.getAttribute('aria-pressed') !== 'true';
-          b.setAttribute('aria-pressed', String(on));
-          b.textContent =
-            ['初', '二', '三', '四', '五', '上'][b.dataset.line] + '爻：' + (on ? '阳 1' : '阴 0');
-          $('iching-by-lines').checked = true;
-        };
+    syncLines();
+    for (const b of lineButtons)
+      b.onclick = () => {
+        invalidate();
+        const on = b.getAttribute('aria-pressed') !== 'true';
+        b.setAttribute('aria-pressed', String(on));
+        syncLines();
+        $('iching-by-lines').checked = true;
+      };
     browser = mountReferenceBrowser(panel, tool, {
       invalidate,
       cancelIfBusy() {
@@ -471,30 +498,14 @@ export async function initReference(nextSlice) {
         invalidate('色值尚未完整，请输入 #RGB 或 #RRGGBB。');
       },
       select(selection) {
-        adoptWorldSelection(id, selection);
-        query.value = selection.query ?? '';
-        for (const key of ['mode', 'region', 'filter'])
-          if (Object.hasOwn(selection, key) && $(id + '-' + key))
-            $(id + '-' + key).value = selection[key];
-        if (id === 'iching') $('iching-by-lines').checked = false;
-        recordId = selection.recordId ?? null;
-        page = 0;
-        browser.refreshPlot();
+        applySelection(selection);
         run();
       },
     });
     const request = (e) => {
       if (e.detail?.kind !== id) return;
       const s = e.detail.selection || {};
-      adoptWorldSelection(id, s);
-      query.value = s.query || '';
-      for (const key of ['mode', 'region', 'filter'])
-        if (Object.hasOwn(s, key) && $(id + '-' + key)) $(id + '-' + key).value = s[key];
-      if (Object.hasOwn(s, 'maxMagnitude') && $(id + '-max-magnitude'))
-        $(id + '-max-magnitude').value = s.maxMagnitude;
-      recordId = s.recordId ?? null;
-      page = 0;
-      browser?.refreshPlot();
+      applySelection(s);
       lifecycle.whenActive(() => {
         recordId = s.recordId ?? null;
         run();

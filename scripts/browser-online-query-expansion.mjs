@@ -246,21 +246,13 @@ async function modeForm(page, spec, id, values = examples[spec.id + ':' + id]) {
   await page.locator('#' + spec.id + '-mode').selectOption(id);
   const mode = spec.modes.find((mode) => mode.id === id);
   for (const field of mode.fields) {
-    const prefix = spec.id + '-' + id + '-',
-      value = values[field.name];
-    const node = page.locator('#' + prefix + field.name);
-    if (field.type === 'choice') {
-      if (value !== undefined) await node.selectOption(String(value));
-    } else
-      await node.fill(
-        value === undefined
-          ? field.value === undefined
-            ? ''
-            : String(field.value)
-          : Array.isArray(value)
-            ? value.join(' ')
-            : String(value),
-      );
+    // Each example owns the entire form, including optional choices retained
+    // by the real controller when a previous example switched modes.
+    const node = page.locator('#' + spec.id + '-' + id + '-' + field.name),
+      value =
+        values[field.name] ?? field.value ?? (field.type === 'choice' ? field.options[0][0] : '');
+    if (field.type === 'choice') await node.selectOption(String(value));
+    else await node.fill(Array.isArray(value) ? value.join(' ') : String(value));
   }
 }
 async function footer(page, spec) {
@@ -373,6 +365,53 @@ async function allModes(scope) {
   );
   return count;
 }
+async function pagePositions(scope) {
+  const { page, requests } = scope;
+  for (const [id, key, first, next, extra] of [
+    ['cnkgraph', 'query', 0, 1, { exact: false }],
+    ['placenames', 'stName', 1, 2, { size: 10, searchType: '模糊' }],
+    ['pokewiki', 'query', 0, 3, {}],
+  ]) {
+    const spec = QUERY_PAGES.find((item) => item.id === id),
+      search = { mode: 'search', [key]: '原词', page: first, ...extra },
+      position = page.locator('#' + id + '-search-page'),
+      input = page.locator('#' + id + '-search-' + key);
+    await chooseNativeTask(page, 'native:' + id);
+    await modeForm(page, spec, 'search', search);
+    const initial = envelope(spec, search, search);
+    initial.next = { ...search, page: next };
+    scope.fail({ status: 200, contentType: 'application/json', body: JSON.stringify(initial) });
+    await query(page, spec);
+    assert.deepEqual(requests.at(-1).submitted, search, id + ' starts with only its own criteria');
+    await page.locator('#' + id + '-next').click();
+    await ready(page, id);
+    assert.equal(requests.at(-1).submitted.page, next);
+    const count = requests.length;
+    await input.fill('新词');
+    assert.equal(await position.inputValue(), String(first), id + ' resets its own page base');
+    assert.equal(await page.locator('#' + id + '-download').isDisabled(), true);
+    await position.fill(String(next));
+    await input.fill('另一个词');
+    assert.equal(await position.inputValue(), String(next), id + ' retains a manual page');
+    assert.equal(requests.length, count, 'editing never submits a new query');
+    const manual = { ...search, [key]: '另一个词', page: next };
+    const empty = {
+      ...envelope(spec, manual, manual),
+      records: [],
+      total: id === 'pokewiki' ? null : 1,
+    };
+    scope.fail({ status: 200, contentType: 'application/json', body: JSON.stringify(empty) });
+    await query(page, spec);
+    assert.deepEqual(requests.at(-1).submitted, manual);
+    await page.locator('#' + id + '-first').click();
+    await ready(page, id);
+    assert.deepEqual(requests.at(-1).submitted, { ...manual, page: first });
+  }
+  scope.check();
+  console.log(
+    'PASS: zero-based pages, one-based pages and search offsets reset only after automatic paging.',
+  );
+}
 async function behavior(scope, width, motion) {
   const { page, requests } = scope,
     spec = QUERY_PAGES.find((spec) => spec.id === 'pubchem');
@@ -447,6 +486,34 @@ async function behavior(scope, width, motion) {
   await page.locator('#pubchem-previous').click();
   await ready(page, 'pubchem');
   assert.equal(requests.at(-1).submitted.start, 0);
+  await page.locator('#pubchem-next').click();
+  await ready(page, 'pubchem');
+  await page.locator('#pubchem-search-query').fill('water');
+  assert.equal(await page.locator('#pubchem-search-start').inputValue(), '0');
+  await page.locator('#pubchem-search-start').fill('25');
+  await page.locator('#pubchem-search-query').fill('aspirin');
+  assert.equal(await page.locator('#pubchem-search-start').inputValue(), '25');
+  const manual = { ...examples['pubchem:search'], mode: 'search', start: 25 };
+  const pastEnd = envelope(spec, manual, manual);
+  scope.fail({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ...pastEnd, total: 1, records: [] }),
+  });
+  await query(page, spec);
+  assert.match(await page.locator('#pubchem-records').textContent(), /超出匹配范围/);
+  await page.locator('#pubchem-first').click();
+  await ready(page, 'pubchem');
+  assert.equal(requests.at(-1).submitted.start, 0);
+  const broken = envelope(spec, requests.at(-1).submitted, requests.at(-1).parameters);
+  broken.records[0].fields.PC_Compounds = [];
+  scope.fail({ status: 200, contentType: 'application/json', body: JSON.stringify(broken) });
+  await page.locator('#pubchem-run').click();
+  await page.locator('#pubchem-status').filter({ hasText: '对应的结构' }).waitFor();
+  assert.equal(await page.locator('#panel-pubchem').getAttribute('aria-busy'), 'false');
+  assert.equal(await page.locator('#pubchem-run').isEnabled(), true);
+  assert.equal(await page.locator('#pubchem-download-page').isDisabled(), true);
+  await query(page, spec);
   await page.locator('#pubchem-detail [data-query-action]').click();
   await ready(page, 'pubchem');
   assert.equal(await page.locator('#pubchem-mode').inputValue(), 'detail');
@@ -588,8 +655,9 @@ async function behavior(scope, width, motion) {
 try {
   const summary = [];
   const phase = process.env.QUERY_EXPANSION_PHASE,
-    behaviorOnly = phase === 'behavior';
-  if (phase && !behaviorOnly) throw Error('Unknown query expansion phase: ' + phase);
+    pagingOnly = phase === 'paging';
+  if (phase && !pagingOnly && phase !== 'behavior')
+    throw Error('Unknown query expansion phase: ' + phase);
   if (phase)
     console.log('FOCUSED: ' + phase + '; prior unchanged scenarios are retained separately.');
   for (const [width, motion] of [
@@ -597,10 +665,12 @@ try {
     [390, 'reduce'],
     [320, 'no-preference'],
   ]) {
+    if (pagingOnly && width !== 1440) continue;
     const scope = await production(width, motion);
     try {
-      const modes = width === 1440 && !behaviorOnly ? await allModes(scope) : 0;
-      await behavior(scope, width, motion);
+      const modes = width === 1440 && !phase ? await allModes(scope) : 0;
+      if (width === 1440 && phase !== 'behavior') await pagePositions(scope);
+      if (!pagingOnly) await behavior(scope, width, motion);
       summary.push({ width, motion, modes, requests: scope.requests.length, passed: true });
     } catch (error) {
       await scope.page
@@ -615,9 +685,10 @@ try {
     resolve(directory, phase ? `report-${phase}.json` : 'report.json'),
     JSON.stringify(summary, null, 2),
   );
-  console.log(
-    'PASS: complete exports and inert source text, source footers after dynamic content, note/graphics leases, explicit actions/paging, stale-response rejection, keyboard/help, PC/mobile/subdirectory and normal/reduced-motion layout.',
-  );
+  if (!pagingOnly)
+    console.log(
+      'PASS: complete exports and inert source text, source footers after dynamic content, note/graphics leases, explicit actions/paging, stale-response rejection, keyboard/help, PC/mobile/subdirectory and normal/reduced-motion layout.',
+    );
 } finally {
   await browser.close();
 }

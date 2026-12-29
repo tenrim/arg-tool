@@ -3,22 +3,56 @@ import {
   geologicalName,
   geologicalSearchNames,
   colorValues,
+  normalizeColorHex,
 } from './visual-core.js';
 import { tarotCardArt, tarotDeck } from './tarot-art.js';
 import { UNICODE_BLOCK_LABELS } from './unicode-labels.js';
+import { derivedNumeric } from './unicode-numeric.js';
 import {
   unicodeAnnotation,
   unicodeAnnotatedSequences,
   unicodeScriptLabels,
 } from '../reference-locale/unicode.js';
 import { normalizeChineseSearch as fold } from './chinese-search.js';
-const matches = (q, values) => q.split(/\s+/).every((t) => fold(values.join(' ')).includes(t));
+// Keep exact codes ahead of names, then keep source order within each set.
+// Rank before pagination so the details pane and page export use the same hit.
+function preferExact(items, byName, byCode) {
+  const preferred = byCode && items.some(byCode) ? byCode : byName;
+  const exact = [],
+    partial = [];
+  for (const item of items) (preferred(item) ? exact : partial).push(item);
+  return exact.concat(partial);
+}
 const field = (...v) =>
   v
     .filter(([k, x]) => x !== '' && x !== undefined && x !== null)
     .map(([k, x]) => [k, Array.isArray(x) ? x.join('、') : String(x)]);
 const row = (id, title, fields, extra = {}) => ({ id, title, fields, ...extra });
 const countryLabel = (code, countries) => countries.find((c) => c.id === code)?.name || code;
+const romanRanks = [
+  '',
+  'i',
+  'ii',
+  'iii',
+  'iv',
+  'v',
+  'vi',
+  'vii',
+  'viii',
+  'ix',
+  'x',
+  'xi',
+  'xii',
+  'xiii',
+  'xiv',
+  'xv',
+  'xvi',
+  'xvii',
+  'xviii',
+  'xix',
+  'xx',
+  'xxi',
+];
 const types = {
   large_airport: '大型机场',
   medium_airport: '中型机场',
@@ -211,7 +245,7 @@ export function unicodePoint(cp, data) {
             ).join(' '),
       ],
       ['分解映射', r[4]],
-      ['数值', r[5]],
+      ['数值', r[5] || derivedNumeric(cp, data.version)],
       ['大写映射', r[6] && 'U+' + r[6]],
       ['小写映射', r[7] && 'U+' + r[7]],
     ),
@@ -267,6 +301,13 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
   if (!REFERENCE_DATASETS.includes(kind)) throw Error('未知资料库。');
   const q = fold(String(p.query || '').trim());
   if (q.length > 10000) throw Error('查询内容过长。');
+  const terms = q.split(/\s+/);
+  const matches = (values) => {
+    if (!q) return true;
+    const text = fold(values.join(' '));
+    return terms.every((term) => text.includes(term));
+  };
+  const named = (...names) => names.some((name) => name && fold(name) === q);
   let records = [];
   if (p.recordId && Array.isArray(data) && !['unicode', 'colors', 'geology'].includes(kind))
     data = data.filter(
@@ -276,18 +317,21 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
     );
   const page = Math.max(0, Math.floor(Number(p.page) || 0)),
     size = 24;
-  const paginate = (items, convert = (x) => x) => ({
-    total: items.length,
-    page,
-    items: items.slice(page * size, (page + 1) * size).map(convert),
-    note: items.length ? '' : '本地收录范围内没有匹配项，请调整条件。',
-  });
+  const paginate = (items, convert = (x) => x, byName, byCode) => {
+    if (q && byName) items = preferExact(items, byName, byCode);
+    return {
+      total: items.length,
+      page,
+      items: items.slice(page * size, (page + 1) * size).map(convert),
+      note: items.length ? '' : '本地收录范围内没有匹配项，请调整条件。',
+    };
+  };
   if (kind === 'countries')
     return paginate(
       data.filter(
         (r) =>
           (!p.region || r.continent === p.region) &&
-          matches(q, [
+          matches([
             r.id,
             r.name,
             r.english,
@@ -317,29 +361,34 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
           ),
           { flag: r.flag ? r.id.toLowerCase() : null, currencyCodes: r.currency },
         ),
+      (r) =>
+        named(
+          r.name,
+          r.english,
+          r.native,
+          r.capital,
+          ...(localized('capitals', r.id)?.names || []),
+        ),
+      (r) =>
+        r.id.toLowerCase() === q ||
+        r.phone.some((phone) => String(phone) === q || '+' + phone === q),
     );
   else if (kind === 'airports')
     return paginate(
-      data
-        .filter(
-          (r) =>
-            (!p.region || r[4] === p.region.toUpperCase()) &&
-            (!p.filter || r[5] === p.filter) &&
-            matches(q, [
-              r[0],
-              r[1],
-              r[2],
-              r[3],
-              r[4],
-              countryLabel(r[4], countries),
-              ...(localized('airports', r[0])?.names || []),
-            ]),
-        )
-        .sort(
-          (a, b) =>
-            (fold(b[0]) === q || fold(b[1]) === q ? 1 : 0) -
-            (fold(a[0]) === q || fold(a[1]) === q ? 1 : 0),
-        ),
+      data.filter(
+        (r) =>
+          (!p.region || r[4] === p.region.toUpperCase()) &&
+          (!p.filter || r[5] === p.filter) &&
+          matches([
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            r[4],
+            countryLabel(r[4], countries),
+            ...(localized('airports', r[0])?.names || []),
+          ]),
+      ),
       (r) =>
         row(
           r[0],
@@ -364,22 +413,28 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
             point: r[6] !== '' && r[7] !== '' ? [Number(r[7]), Number(r[6])] : null,
           },
         ),
+      (r) => named(r[2], r[3], ...(localized('airports', r[0])?.names || [])),
+      (r) => fold(r[0]) === q || fold(r[1]) === q,
     );
-  else if (kind === 'ports')
+  else if (kind === 'ports') {
+    const code = q.toUpperCase();
+    const exact = (r) => r[0] + r[1] === code;
+    const ports = data.filter(
+      (r) =>
+        (!p.region || r[0] === p.region.toUpperCase()) &&
+        (!p.filter || r[5].includes(p.filter)) &&
+        matches([
+          r[0] + r[1],
+          r[2],
+          r[3],
+          r[0],
+          countryLabel(r[0], countries),
+          ...(localized('ports', r[0] + r[1])?.names || []),
+        ]),
+    );
+    const byName = (r) => named(r[2], r[3], ...(localized('ports', r[0] + r[1])?.names || []));
     return paginate(
-      data.filter(
-        (r) =>
-          (!p.region || r[0] === p.region.toUpperCase()) &&
-          (!p.filter || r[5].includes(p.filter)) &&
-          matches(q, [
-            r[0] + r[1],
-            r[2],
-            r[3],
-            r[0],
-            countryLabel(r[0], countries),
-            ...(localized('ports', r[0] + r[1])?.names || []),
-          ]),
-      ),
+      ports,
       (r) =>
         row(
           r[0] + r[1],
@@ -419,8 +474,10 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
           ),
           { country: r[0], point: parsePortCoordinate(r[7]) },
         ),
+      byName,
+      exact,
     );
-  else if (kind === 'unicode') {
+  } else if (kind === 'unicode') {
     if (p.mode === 'name') {
       if (!q) throw Error('请输入中文注释、原文名称、文字系统、区块或类别代码。');
       const cps = unicodeRows(data)
@@ -428,7 +485,7 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
           const annotation = unicodeAnnotation(String.fromCodePoint(r[0])),
             block = unicodeRange(data.blocks, r[0])?.[2],
             script = unicodeRange(data.scripts, r[0])?.[2];
-          return matches(q, [
+          return matches([
             r[1],
             r[2],
             category[r[2]],
@@ -441,29 +498,45 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
             ...(annotation?.keywords || []),
           ]);
         })
-        .map((r) => ({ cp: r[0] }));
+        .map((r) => ({ cp: r[0], name: r[1] }));
       const sequences = unicodeAnnotatedSequences()
         .filter(([character, annotation]) =>
-          matches(q, [character, ...annotation.names, ...annotation.keywords]),
+          matches([character, ...annotation.names, ...annotation.keywords]),
         )
         .map(([character, annotation]) => ({ character, annotation }));
-      return paginate([...cps, ...sequences], (entry) =>
-        entry.cp === undefined
-          ? unicodeSequence(entry.character, entry.annotation)
-          : unicodePoint(entry.cp, data),
+      return paginate(
+        [...cps, ...sequences],
+        (entry) =>
+          entry.cp === undefined
+            ? unicodeSequence(entry.character, entry.annotation)
+            : unicodePoint(entry.cp, data),
+        (entry) =>
+          entry.cp === undefined
+            ? named(entry.character, ...entry.annotation.names)
+            : named(
+                entry.name,
+                ...(data.aliases[entry.cp] || []),
+                ...(unicodeAnnotation(String.fromCodePoint(entry.cp))?.names || []),
+              ),
       );
     } else {
       const input = String(p.query || '');
       if (!input) throw Error('请输入字符或 U+XXXX 码位。');
       const codeInput = input.trim();
       let cps;
-      if (/^(?:(?:U\+|0x)[0-9a-f]+[\s,，]*)+$/i.test(codeInput))
+      if (/^(?:U\+|0x)/i.test(codeInput)) {
+        // Split at the next prefix before consuming hexadecimal digits. With
+        // separate validation and extraction, 0x410x42 lost its second token.
         cps = codeInput
-          .match(/(?:U\+|0x)([0-9a-f]+)/gi)
-          .map((t) => parseInt(t.replace(/^(U\+|0x)/i, ''), 16));
-      else {
-        if (/^(?:U\+|0x)/i.test(input.trim()))
-          throw Error('码位格式无效，请使用 U+0041 等十六进制写法。');
+          .replace(/U\+|0x/gi, ' $&')
+          .trim()
+          .split(/[\s,，]+/)
+          .map((token) => {
+            if (!/^(?:U\+|0x)[0-9a-f]+$/i.test(token))
+              throw Error('码位格式无效，请使用 U+0041 等十六进制写法。');
+            return parseInt(token.slice(2), 16);
+          });
+      } else {
         cps = Array.from(input, (c) => c.codePointAt(0));
       }
       if (cps.length > 100) throw Error('一次最多查询 100 个码位。');
@@ -479,8 +552,9 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
         const binary = r.lines.join('');
         return p.bits
           ? binary === p.bits
-          : matches(q, [r.number, r.chineseName, r.character, r.pinyinName, ...r.names, binary]);
+          : matches([r.number, r.chineseName, r.character, r.pinyinName, ...r.names, binary]);
       })
+      .sort((a, b) => Number(String(b.number) === q) - Number(String(a.number) === q))
       .map((r) =>
         row(
           String(r.number),
@@ -507,13 +581,15 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
   } else if (kind === 'tarot') {
     const deck = tarotDeck(p.deck),
       number = (r) => tarotCardArt(r, deck.id).number;
+    const roman = romanRanks.indexOf(q);
+    const rank = roman > 0 ? roman : /^\d+$/.test(q) ? Number(q) : null;
     const cards = data
       .filter(
         (r) =>
           (!p.filter || r.suit === p.filter) &&
-          (/^\d+$/.test(q)
-            ? String(number(r)) === String(Number(q))
-            : matches(q, [r.name, r.english, number(r), r.suit, r.gloss, r.element])),
+          (rank !== null
+            ? String(number(r)) === String(rank)
+            : matches([r.name, r.english, number(r), r.suit, r.gloss, r.element])),
       )
       .sort((a, b) => (a.suit === '大阿尔卡那' && b.suit === a.suit ? number(a) - number(b) : 0));
     return paginate(cards, (r) => {
@@ -525,6 +601,7 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
           ['英文牌名', r.english],
           ['牌组／花色', r.suit],
           ['牌面编号', art.number],
+          ['罗马序号', romanRanks[art.number]?.toUpperCase()],
           ['牌面版本', deck.label],
           ['元素对应', r.element],
           ['关键词（本站简述）', r.gloss],
@@ -533,8 +610,9 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
       );
     });
   } else if (kind === 'colors') {
-    let hex = String(p.query || '').trim();
+    const input = String(p.query || '').trim();
     const basicColors = {
+      __proto__: null,
       红: '#ff0000',
       蓝: '#0000ff',
       绿: '#008000',
@@ -544,20 +622,21 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
       紫: '#800080',
       橙: '#ffa500',
     };
-    hex = basicColors[fold(hex).replace(/色$/u, '')] || hex;
+    // Unprefixed names can themselves be valid short codes (e.g. Bee).
+    const ambiguous = /^[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(input)
+      ? data.find(([name]) => name.toLowerCase() === q)
+      : null;
+    const hex = ambiguous?.[1] ?? basicColors[q.replace(/色$/u, '')] ?? input;
     if (/^#?[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(hex)) {
-      hex = hex.replace('#', '');
-      if (hex.length === 3)
-        hex = hex
-          .split('')
-          .map((c) => c + c)
-          .join('');
-      const lab = colorLab(hex);
-      records = data
+      const colorHex = normalizeColorHex(hex);
+      const lab = colorLab(colorHex);
+      const nearest = data
         .map((r) => ({ r, d: Math.hypot(...colorLab(r[1]).map((n, i) => n - lab[i])) }))
-        .sort((a, b) => a.d - b.d)
-        .slice(0, 48)
-        .map(({ r, d }) =>
+        .sort((a, b) => a.d - b.d || Number(b.r === ambiguous) - Number(a.r === ambiguous))
+        .slice(0, 48);
+      return {
+        colorHex,
+        ...paginate(nearest, ({ r, d }) =>
           row(
             r[0],
             r[0],
@@ -576,11 +655,14 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
             ),
             { swatch: r[1] },
           ),
-        );
+        ),
+      };
     } else {
       if (hex.startsWith('#')) throw Error('色值须为 #RGB 或 #RRGGBB。');
-      return paginate(
-        data.filter((r) => matches(q, r)),
+      const hits = data.filter(matches);
+      const exact = hits.find(([name]) => name.toLowerCase() === input.toLowerCase());
+      const result = paginate(
+        hits,
         (r) =>
           row(
             r[0],
@@ -599,7 +681,10 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
             ),
             { swatch: r[1] },
           ),
+        exact && ((r) => r === exact),
       );
+      if (exact) result.colorHex = normalizeColorHex(exact[1]);
+      return result;
     }
   } else if (kind === 'geology') {
     let age = null;
@@ -615,7 +700,7 @@ export function queryRecords(kind, p, data, countries = [], chineseNames = {}) {
           (!p.recordId || r.id === p.recordId) &&
           (!p.filter || r.rank === p.filter) &&
           (age === null
-            ? matches(q, [r.id, r.name, era(r), ...geologicalSearchNames(r), r.english, r.rank])
+            ? matches([r.id, r.name, era(r), ...geologicalSearchNames(r), r.english, r.rank])
             : age >= r.end && age <= r.start),
       ),
       (r) =>

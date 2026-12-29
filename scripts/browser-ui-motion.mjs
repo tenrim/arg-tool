@@ -539,6 +539,28 @@ try {
         '连续输入停止后恢复共享入场动效',
       );
       await done(filtered);
+      const radio = ui.Input({ type: 'radio' });
+      host.append(radio);
+      for (const [target, event, action] of [
+        [busy, new Event('click', { bubbles: true }), '按钮点击'],
+        [check, new Event('input', { bubbles: true }), '复选'],
+        [radio, new Event('input', { bubbles: true }), '单选'],
+        [
+          trigger,
+          new CustomEvent('input', { bubbles: true, detail: { uiSource: 'navigation' } }),
+          '导航',
+        ],
+      ]) {
+        trigger.dispatchEvent(new Event('input', { bubbles: true }));
+        target.dispatchEvent(event);
+        ui.animatePresence(filtered);
+        ok(
+          filtered.getAnimations().some((a) => a.id === 'ui-enter'),
+          action + '紧跟连续输入时立即恢复动效',
+        );
+        ui.cancelMotion(filtered);
+      }
+      radio.remove();
       ui.setTextareaValue(editor, '单次操作结果');
       ok(
         editor.getAnimations().some((a) => a.id === 'ui-feedback'),
@@ -609,6 +631,36 @@ try {
     0,
     'typing does not replay entry',
   );
+  const slowSearch = await page
+    .locator('.tool-directory .directory-search input')
+    .evaluate(async (input) => {
+      const directory = input.closest('dialog'),
+        count = directory.querySelector('.directory-count'),
+        before = count.textContent;
+      // Keep the actual search and its observer in a single long input task.
+      // An async delay here would instead test an unrelated later update.
+      input.addEventListener(
+        'input',
+        () => {
+          const until = performance.now() + 200;
+          while (performance.now() < until) {}
+        },
+        { capture: true, once: true },
+      );
+      input.value = 'a';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await Promise.resolve();
+      return {
+        changed: count.textContent !== before && !!directory.querySelector('.directory-capability'),
+        animations: directory
+          .getAnimations({ subtree: true })
+          .map((a) => a.id)
+          .filter((id) => id.startsWith('ui-')),
+      };
+    });
+  assert(slowSearch.changed, 'slow input still replaces the real directory results');
+  assert.deepEqual(slowSearch.animations, [], 'slow input and its DOM batch stay quiet');
+  checks.push('slow directory filtering and immediate motion after discrete actions');
   await page.keyboard.press('Escape');
   assert(
     await page.locator('.tool-directory').evaluate((n) => !n.open && n.inert),

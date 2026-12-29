@@ -27,7 +27,7 @@ export function validateJob(value) {
   )
     throw Error('文件、引擎或密码参数不正确；单文件最多 20 MB');
   if (
-    value.options &&
+    value.options != null &&
     (typeof value.options !== 'object' ||
       Array.isArray(value.options) ||
       JSON.stringify(value.options).length > (value.engine === 'stegoveritas' ? 16000 : 2048))
@@ -36,6 +36,7 @@ export function validateJob(value) {
   if (Buffer.from(value.data, 'base64').toString('base64') !== value.data)
     throw Error('文件编码无效');
   const specs = FORENSICS_OPTIONS[value.engine] || [];
+  const options = {};
   for (const [key, item] of Object.entries(value.options || {})) {
     const spec = specs.find((s) => s.key === key);
     if (
@@ -45,11 +46,17 @@ export function validateJob(value) {
       (spec.pattern && !new RegExp(spec.pattern).test(item)) ||
       (spec.choices && !spec.choices.some(([v]) => v === item)) ||
       (spec.type === 'number' &&
-        (!Number.isInteger(Number(item)) || Number(item) < spec.min || Number(item) > spec.max)) ||
+        ((typeof item === 'string' && !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(item)) ||
+          !Number.isInteger(Number(item)) ||
+          Number(item) < spec.min ||
+          Number(item) > spec.max)) ||
       (key === 'extract' &&
         (typeof item !== 'string' || item.length > 100 || !/^[a-zA-Z0-9_,.]*$/.test(item)))
     )
       throw Error('工具参数无效：' + key);
+    // HTML numeric fields can send "4.0" or "1e1". Python int() expects
+    // integer strings, so forward the same integer that passed validation.
+    options[key] = spec.type === 'number' ? Number(item) : item;
   }
   let attachment;
   if (value.attachment != null) {
@@ -75,7 +82,7 @@ export function validateJob(value) {
     data: value.data,
     filename: value.filename,
     password: value.password,
-    options: value.options || {},
+    options,
     ...(attachment ? { attachment } : {}),
   };
 }

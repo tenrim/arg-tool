@@ -101,9 +101,10 @@ export async function convert(kind, text, options = {}) {
   if (options.direction !== undefined && !['encode', 'decode'].includes(options.direction))
     throw Error('转换方向无效。');
   if (kind === 'roman') {
-    const engine = romanice(),
-      tokens = text.trim() ? text.trim().split(/\s+/) : [];
+    const tokens = text.match(/\S+/g) || [];
+    if (!tokens.length) throw Error(decode ? '请输入罗马数字。' : '请输入 1–3999 的整数。');
     if (tokens.length > 4096) throw Error('最多转换 4096 个数字。');
+    const engine = romanice();
     const rows = tokens.map((token) => {
       let result;
       if (!decode) {

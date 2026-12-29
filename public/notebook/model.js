@@ -1,4 +1,6 @@
-import { mapAttachmentURLs } from './references.js';
+import { mapAttachmentURLs, mapPortableAttachments, standaloneAttachment } from './references.js';
+import { textPrefix } from '../handoff/model.js';
+import { decodeDrawing, drawingsIn, encodeDrawing, isDrawing } from '../graphics/model.js';
 // Notebook documents are private data. No routes, preference storage or UI here.
 export const MAX_TEXT = 2 * 1024 * 1024,
   MAX_ASSET = 32 * 1024 * 1024,
@@ -8,6 +10,9 @@ export const MAX_TEXT = 2 * 1024 * 1024,
 const idPattern = /^[a-z0-9-]{1,80}$/i;
 const validId = (value) => typeof value === 'string' && idPattern.test(value);
 export const newId = () => crypto.randomUUID();
+export function noteTitle(title, suffix = '') {
+  return textPrefix(title, 120 - suffix.length) + suffix;
+}
 // The index never contains document text or attachment bytes.
 export function noteSummary(note) {
   const historySize = (note.history || []).reduce((sum, n) => sum + noteSummary(n).backupSize, 0);
@@ -55,7 +60,7 @@ export function newNote(title = '未命名笔记') {
   const now = new Date().toISOString();
   return {
     id: newId(),
-    title: title.trim().slice(0, 120) || '未命名笔记',
+    title: noteTitle(title.trim()) || '未命名笔记',
     markdown: '',
     assets: [],
     created: now,
@@ -187,7 +192,7 @@ export function appendResult(
   next.updated = new Date().toISOString();
   return validateNote(next);
 }
-export function exportBackup(notes) {
+export function exportBackup(notes, bundle) {
   const encode = (n) => ({
     ...n,
     assets: n.assets.map((a) => ({ ...a, bytes: undefined, base64: toBase64(a.bytes) })),
@@ -196,6 +201,7 @@ export function exportBackup(notes) {
   const data = JSON.stringify({
     format: 'mist-notebook',
     version: 1,
+    ...(bundle && { bundle }),
     notes: notes.map((n) => encode(validateNote(n))),
   });
   if (new TextEncoder().encode(data).length > MAX_BACKUP)
@@ -225,7 +231,7 @@ function decodeBase64(text) {
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes;
 }
-export function parseBackup(text) {
+export function parseBackupPart(text) {
   if (typeof text !== 'string' || new TextEncoder().encode(text).length > MAX_BACKUP)
     throw Error('备份最多 128 MB。');
   const data = JSON.parse(text);
@@ -269,31 +275,261 @@ export function parseBackup(text) {
       ...(n.history !== undefined ? { history: n.history.map((h) => decode(h, true)) } : {}),
     });
   };
-  return data.notes.map((n) => {
+  const notes = data.notes.map((n) => {
+    if (!validId(n?.id)) throw Error('备份包含无效笔记。');
     if (ids.has(n.id)) throw Error('备份包含重复笔记。');
     ids.add(n.id);
     return decode(n);
   });
+  const bundle = data.bundle;
+  if (bundle !== undefined) {
+    if (
+      !validId(bundle?.id) ||
+      !Array.isArray(bundle.parts) ||
+      bundle.parts.length < 2 ||
+      bundle.parts.length > MAX_NOTES ||
+      !Number.isInteger(bundle.index) ||
+      !bundle.parts[bundle.index] ||
+      !bundle.parts.every(
+        (part) =>
+          Array.isArray(part) && part.length && part.length <= MAX_NOTES && part.every(validId),
+      )
+    )
+      throw Error('分批备份索引无效。');
+    const all = bundle.parts.flat(),
+      members = bundle.parts[bundle.index];
+    if (
+      all.length > MAX_NOTES ||
+      new Set(all).size !== all.length ||
+      members.length !== ids.size ||
+      !members.every((id) => ids.has(id))
+    )
+      throw Error('分批备份索引与笔记不符。');
+  }
+  return { notes, bundle };
+}
+export function parseBackup(text) {
+  return parseBackupPart(text).notes;
+}
+// Asset IDs belong to a single note. Note IDs are global across the local
+// database, so copies must rebind actual links in every version and diagram.
+export function rebindNoteLinks(note, mapping) {
+  const urls = new Map(
+    Array.from(mapping, ([from, to]) => ['notebook-note:' + from, 'notebook-note:' + to]),
+  );
+  const rewrite = (entry) => {
+    entry.markdown = mapAttachmentURLs(entry.markdown, urls);
+    for (const asset of entry.assets.filter(isDrawing)) {
+      let drawing;
+      try {
+        drawing = decodeDrawing(asset);
+      } catch {
+        continue; // Preserve an unrecognized attachment, including its original bytes.
+      }
+      let changed = false;
+      const replace = (obj, key, map) => {
+        if (!map.has(obj[key])) return;
+        obj[key] = map.get(obj[key]);
+        changed = true;
+      };
+      // Only linked cards and their outlines can be written back as Markdown.
+      // Keep the original downloaded source bytes and unrelated clues intact.
+      const linked = new Set();
+      for (const source of drawing.sources) {
+        if (source.noteId) linked.add(source.id);
+        replace(source, 'noteId', mapping);
+      }
+      const replaceMarkdown = (obj, key) => {
+        if (typeof obj[key] !== 'string') return;
+        const next = mapAttachmentURLs(obj[key], urls);
+        if (next !== obj[key]) {
+          obj[key] = next;
+          changed = true;
+        }
+      };
+      if (drawing.kind === 'whiteboard') {
+        for (const element of drawing.scene.elements) {
+          replace(element, 'link', urls);
+          if (element.type === 'text' && linked.has(element.id)) {
+            replaceMarkdown(element, 'originalText');
+            replaceMarkdown(element, 'text');
+          }
+        }
+      } else {
+        const visit = (node, inOutline = false) => {
+          replace(node, 'hyperLink', urls);
+          const related = inOutline || linked.has(node.id);
+          if (related) {
+            replaceMarkdown(node, 'topic');
+            replaceMarkdown(node, 'note');
+          }
+          for (const child of node.children || []) visit(child, related);
+        };
+        visit(drawing.scene.nodeData);
+      }
+      if (changed) asset.bytes = encodeDrawing(drawing);
+    }
+    (entry.history || []).forEach(rewrite);
+  };
+  rewrite(note);
+  return note;
+}
+function additionalLinks(assets, drawings, used, resolve) {
+  const missing = [];
+  for (const { drawing } of drawings) {
+    const image = 'notebook-asset:' + drawing.previewId,
+      file = 'notebook-asset:' + drawing.id;
+    if (!used.has(image) && resolve(image))
+      missing.push('![' + escapeMarkdown(drawing.title) + '](' + resolve(image) + ')');
+    if (!used.has(file)) missing.push('[可编辑图稿](' + resolve(file) + ')');
+    used.add(image);
+    used.add(file);
+  }
+  for (const asset of assets) {
+    const key = 'notebook-asset:' + asset.id;
+    if (!used.has(key))
+      missing.push('[附件：' + escapeMarkdown(asset.name) + '](' + resolve(key) + ')');
+  }
+  return missing;
 }
 export function portableMarkdown(note) {
-  // A single Markdown download remains self-contained; originals also live in backup.
-  const value = mapAttachmentURLs(
-    note.markdown,
-    new Map(
-      note.assets.map((asset) => [
-        'notebook-asset:' + asset.id,
-        `data:${asset.mime};base64,${toBase64(asset.bytes)}`,
-      ]),
-    ),
+  // Excerpts, replacements and drawing writebacks need not have any remaining
+  // body links. Always account for every current attachment, including names.
+  const drawings = drawingsIn(note),
+    previews = new Set(drawings.map(({ drawing }) => drawing.previewId)),
+    urls = new Map(),
+    used = new Set();
+  for (const asset of note.assets) {
+    const marker = isDrawing(asset)
+      ? '#mist-drawing-' + asset.id
+      : previews.has(asset.id) && asset.mime === 'image/png'
+        ? '#mist-preview-' + asset.id
+        : '#mist-asset-' +
+          asset.id +
+          '.' +
+          encodeURIComponent(asset.name.toWellFormed()).replace(
+            /[!'()*]/g,
+            (c) => '%' + c.charCodeAt(0).toString(16),
+          );
+    urls.set(
+      'notebook-asset:' + asset.id,
+      `data:${asset.mime};base64,${toBase64(asset.bytes)}` + marker,
+    );
+  }
+  const value = mapAttachmentURLs(note.markdown, {
+    get(url) {
+      used.add(url);
+      return urls.get(url);
+    },
+  });
+  const missing = additionalLinks(note.assets, drawings, used, (key) => urls.get(key)).map(
+    (link) => '<!-- mist-notebook-file -->\n' + link,
   );
-  return '# ' + escapeMarkdown(note.title) + '\n\n' + value;
+  const linked = note.assets.some(isDrawing) || value.includes('notebook-note:' + note.id);
+  const heading = '# ' + escapeMarkdown(note.title);
+  // An unmarked external document (or an older export) may already own its heading.
+  if (
+    !linked &&
+    !note.assets.length &&
+    (value === heading || value.startsWith(heading + '\n') || value.startsWith(heading + '\r\n'))
+  )
+    return value;
+  const marker = '<!-- mist-notebook' + (linked ? ':' + note.id : '') + ' -->';
+  return [heading, marker, ...missing, value].join('\n\n');
 }
 export function importMarkdown(text, title) {
+  const header = text.match(
+    /^# ([^\r\n]*)\r?\n\r?\n<!-- mist-notebook(?::([a-z0-9-]{1,80}))? -->\r?\n\r?\n/i,
+  );
+  const owner = header?.[2];
+  if (header) {
+    const restored = header[1].replace(/\\(.)/g, '$1');
+    if (restored.trim() && restored.length <= 120 && escapeMarkdown(restored) === header[1]) {
+      title = restored;
+      text = text.slice(header[0].length);
+    } else {
+      text = '# ' + header[1] + '\n\n' + text.slice(header[0].length);
+    }
+  }
   const note = newNote(title);
-  let fence = null;
+  const ids = new Set(),
+    drawings = new Map(),
+    previews = new Map(),
+    remapped = new Map();
+  function attach(mime, data, { drawingId, previewId, assetId, name, previous } = {}) {
+    if (!validBase64(data) || note.assets.length >= 100)
+      throw Error('Markdown 附件编码或数量无效（单附件最多 32 MB）。');
+    const asset = {
+      id: assetId || newId(),
+      name: name ?? 'Markdown 附件 ' + (note.assets.length + 1),
+      mime,
+      bytes: decodeBase64(data),
+    };
+    if (assetId && (ids.has(assetId) || isDrawing(asset)))
+      throw Error('Markdown 中的附件标识重复或类型不符。');
+    if ((drawingId && !isDrawing(asset)) || (previewId && mime !== 'image/png'))
+      throw Error('Markdown 图稿或预览的文件类型无效。');
+    if (isDrawing(asset)) {
+      const drawing = decodeDrawing(asset);
+      if (
+        (drawingId && drawing.id !== drawingId) ||
+        ![drawing.id, drawing.previewId].every((id) => validId(id) && !ids.has(id)) ||
+        drawing.id === drawing.previewId
+      )
+        throw Error('Markdown 中的图稿或预览标识重复或无效。');
+      asset.id = drawing.id;
+      asset.name = drawing.title + '.mist-drawing.json';
+      ids.add(drawing.previewId);
+      drawings.set(drawing.previewId, drawing);
+      // Old exports without an ID must also match the original caption.
+      if (!owner && previous?.prefix === '![' + escapeMarkdown(drawing.title) + '](')
+        previews.set(drawing.previewId, previous.asset);
+    } else if (previewId) {
+      if (previews.has(previewId)) throw Error('Markdown 中的图稿预览标识重复。');
+      previews.set(previewId, asset);
+    }
+    ids.add(asset.id);
+    note.assets.push(asset);
+    return asset;
+  }
+  // Use the exporter's Markdown scanner for inline links, references and
+  // repeated links. Only byte-identical marked destinations share an asset.
+  if (header) {
+    const links = new Map();
+    text = mapPortableAttachments(text, {
+      get(url) {
+        if (!links.has(url)) {
+          const [, mime, data, kind, id, encodedName] =
+            /^data:([^,]+);base64,([^#]*)(?:#mist-(drawing|preview|asset)-([a-z0-9-]+)(?:\.(.*))?)?$/i.exec(
+              url,
+            );
+          const options = {};
+          if (kind === 'drawing') options.drawingId = id;
+          if (kind === 'preview') options.previewId = id;
+          if (kind === 'asset') {
+            options.assetId = id;
+            if (encodedName !== undefined) {
+              try {
+                options.name = decodeURIComponent(encodedName);
+              } catch {
+                throw Error('Markdown 中的附件名称编码无效。');
+              }
+            }
+          }
+          const asset = attach(mime, data, options);
+          links.set(url, 'notebook-asset:' + asset.id);
+        }
+        return links.get(url);
+      },
+    });
+  }
+  let fence = null,
+    preview;
   note.markdown = text
     .split('\n')
     .map((line) => {
+      const previous = preview;
+      if (line.trim()) preview = null;
       const marker = line.match(/^\s{0,3}(`{3,}|~{3,})/);
       if (marker) {
         if (!fence) fence = marker[1];
@@ -301,24 +537,36 @@ export function importMarkdown(text, title) {
         return line;
       }
       if (fence) return line;
-      // Only standalone attachment links emitted by our exporter are promoted.
+      // Unmarked legacy files are promoted only from standalone links.
       // Data URLs in clues, inline code and fenced results remain literal text.
-      return line.replace(
-        /^(!?\[.*\]\()data:([a-z0-9.+/-]+(?:;charset=[a-z0-9-]+)?);base64,([A-Za-z0-9+/]+=*)\)$/i,
-        (_url, prefix, mime, data) => {
-          if (!validBase64(data) || note.assets.length >= 100)
-            throw Error('Markdown 附件编码或数量无效（单附件最多 32 MB）。');
-          const asset = {
-            id: newId(),
-            name: 'Markdown 附件 ' + (note.assets.length + 1),
-            mime,
-            bytes: decodeBase64(data),
-          };
-          note.assets.push(asset);
-          return prefix + 'notebook-asset:' + asset.id + ')';
-        },
-      );
+      return line.replace(standaloneAttachment, (_url, prefix, mime, data, cr) => {
+        const asset = attach(mime, data, { previous });
+        if (mime === 'image/png' && prefix.startsWith('!')) preview = { asset, prefix };
+        return prefix + 'notebook-asset:' + asset.id + ')' + cr;
+      });
     })
     .join('\n');
+  for (const [id, drawing] of drawings) {
+    const image = previews.get(id);
+    if (!image) continue;
+    remapped.set('notebook-asset:' + image.id, 'notebook-asset:' + id);
+    image.id = id;
+    image.name = drawing.title + '.png';
+  }
+  if (remapped.size) note.markdown = mapAttachmentURLs(note.markdown, remapped);
+  // Export-only links keep unreferenced files portable. Never charge them to
+  // the original body or discard an edited label or a user-authored link.
+  if (header && note.markdown.startsWith('<!-- mist-notebook-file -->')) {
+    const urls = new Set(note.assets.map((a) => 'notebook-asset:' + a.id)),
+      generated = new Set(
+        additionalLinks(note.assets, drawingsIn(note), new Set(), (key) => urls.has(key) && key),
+      );
+    while (generated.size) {
+      const link = /^<!-- mist-notebook-file -->\r?\n([^\r\n]+)\r?\n\r?\n/.exec(note.markdown);
+      if (!link || !generated.delete(link[1])) break;
+      note.markdown = note.markdown.slice(link[0].length);
+    }
+  }
+  if (owner) rebindNoteLinks(note, new Map([[owner, note.id]]));
   return validateNote(note);
 }

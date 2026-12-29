@@ -1,5 +1,6 @@
 import { FORENSICS_OPTIONS } from '../../public/forensics/catalog.js';
 import { rasterFormat } from '../../public/forensics/image-format.js';
+import { xmpTrailerWarning } from '../../public/forensics/exiftool-output.js';
 
 // Reuse the single-tool sandbox modes. Only inspect the originally submitted
 // bytes. Never schedule a second inspection of any extracted file.
@@ -61,16 +62,27 @@ export async function supplementImageReport(base, run, budget, signal, original)
     try {
       if (remaining <= 0) throw Error('汇总容量不足，可在单项工具中提取。');
       const extra = await run(options);
-      if (!extra?.complete || !Array.isArray(extra.files) || extra.result?.status !== 'ok')
+      if (!extra?.complete || !Array.isArray(extra.files))
+        throw Error(extra?.error || '引擎未返回完整结果。');
+      const note =
+        options.mode === 'xmp' &&
+        extra.result?.status === 'error' &&
+        xmpTrailerWarning(
+          extra.result,
+          extra.files.map(({ name, data }) => ({ name, bytes: Buffer.from(data, 'base64') })),
+          original,
+        );
+      if (extra.result?.status !== 'ok' && !note)
         throw Error(extra?.error || extra?.result?.error || '引擎未返回完整结果。');
       const extraData = convert(extra);
       const files = [
         ...extraFiles(extra, options.mode || options.encoding, extraData.items),
         ...extraData.items,
       ];
-      const size = sizeOf(files) + sizeOf(extraData.text);
+      const size = sizeOf(files) + sizeOf(extraData.text) + (note ? sizeOf(note) : 0);
       if (size > remaining) throw Error('完整输出超出剩余汇总容量，可在单项工具中提取。');
       remaining -= size;
+      if (note) result.note = [result.note, note].filter(Boolean).join('\n');
       value.files.push(...files);
       return extraData.text;
     } catch (error) {

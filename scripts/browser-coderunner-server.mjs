@@ -23,18 +23,48 @@ try {
       await new Promise((resolve) => {
         finishSlow = resolve;
       });
+    if (responseMode === 'unavailable')
+      return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' });
+    if (responseMode === 'incomplete') return route.fulfill({ json: { status: 'ok' } });
+    if (['partial', 'output_limit', 'timeout'].includes(responseMode))
+      return route.fulfill({
+        json: {
+          status: 'runtime_error',
+          compile: null,
+          run: {
+            stdout: responseMode === 'timeout' ? '' : '已输出一行\n',
+            stderr: 'problem',
+            exitCode: { partial: 7, output_limit: 0, timeout: -9 }[responseMode],
+            elapsed: 1,
+            reason: responseMode === 'partial' ? null : responseMode,
+          },
+          version: 'fixture',
+        },
+      });
     const result =
-      responseMode === 'error'
+      responseMode === 'error' || responseMode === 'compile_timeout'
         ? {
             status: 'compile_error',
-            compile: { stdout: '', stderr: 'syntax error at Main.java:1', exitCode: 1 },
+            compile: {
+              stdout: '',
+              stderr: responseMode === 'error' ? 'syntax error at Main.java:1' : 'javac',
+              exitCode: responseMode === 'error' ? 1 : -9,
+              elapsed: 1,
+              reason: responseMode === 'error' ? null : 'timeout',
+            },
             run: null,
             version: 'fixture',
           }
         : {
             status: 'ok',
             compile: null,
-            run: { stdout: '你好，迷雾\n', stderr: 'diagnostic', exitCode: 0, elapsed: 10 },
+            run: {
+              stdout: '你好，迷雾\n',
+              stderr: 'diagnostic',
+              exitCode: 0,
+              elapsed: 10,
+              reason: null,
+            },
             version: 'fixture',
           };
     await route.fulfill({ json: result }).catch(() => {});
@@ -72,6 +102,8 @@ try {
   assert.equal(requests[0].input, '迷雾\n');
   assert.equal(await page.locator('#code-result-notebook').isEnabled(), true);
   assert.match(await page.locator('#code-error').textContent(), /diagnostic/);
+  assert.equal(await page.textContent('#code-error-wrap h3'), '运行信息与诊断');
+  assert.equal(await page.locator('#code-error.code-error').count(), 0);
   await page.locator('#code-input').fill('changed');
   assert.equal(await page.locator('#code-output').inputValue(), '');
   assert.equal(await page.locator('#code-result-notebook').isEnabled(), false);
@@ -81,7 +113,38 @@ try {
     document.getElementById('code-status').textContent.includes('执行失败'),
   );
   assert.match(await page.locator('#code-error').textContent(), /编译失败.*syntax error/s);
+  assert.equal(await page.textContent('#code-error-wrap h3'), '错误与诊断');
+  assert.equal(await page.locator('#code-error.code-error').count(), 1);
   assert.equal(await page.locator('#code-result-notebook').isEnabled(), false);
+  assert.equal(await page.locator('#code-output').inputValue(), '');
+  assert.match(await page.textContent('#code-result-meta'), /没有标准输出/);
+  for (const [mode, diagnostic] of [
+    ['partial', /退出码 7.*problem/s],
+    ['output_limit', /运行输出超过 256 KB.*problem/s],
+    ['timeout', /运行达到时间上限.*problem/s],
+    ['compile_timeout', /编译达到时间上限.*javac/s],
+    ['unavailable', /运行服务暂不可用/],
+    ['incomplete', /运行结果.*无效/],
+  ]) {
+    responseMode = mode;
+    await page.locator('#code-source').fill('diagnostic ' + mode);
+    await page.locator('#code-run').click();
+    await page.waitForFunction(() =>
+      /执行失败|运行完成/.test(document.getElementById('code-status').textContent),
+    );
+    assert.match(await page.textContent('#code-status'), /执行失败/);
+    assert.match(await page.textContent('#code-error'), diagnostic);
+    if (mode === 'output_limit' || mode === 'timeout')
+      assert.doesNotMatch(await page.textContent('#code-error'), /退出码/);
+    const partial = mode === 'partial' || mode === 'output_limit';
+    assert.equal(await page.locator('#code-output').inputValue(), partial ? '已输出一行\n' : '');
+    assert.match(
+      await page.textContent('#code-result-meta'),
+      partial ? /部分输出/ : /没有标准输出/,
+    );
+    assert.equal(await page.locator('#code-save-output').isEnabled(), partial);
+    assert.equal(await page.locator('#code-result-notebook').isEnabled(), false);
+  }
   responseMode = 'slow';
   await page.locator('#code-run').click();
   await page.waitForFunction(() => !document.getElementById('code-stop').disabled);

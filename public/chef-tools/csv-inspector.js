@@ -1,4 +1,5 @@
 import { section, action, field, select, input, node, download } from '../material-tools/panel.js';
+import { csvRows, csvStatistics, sortCsvRows } from './csv-table.js';
 export function csvInspector(getText) {
   const delimiter = select([
     ['', '自动'],
@@ -12,15 +13,9 @@ export function csvInspector(getText) {
     const source = await getText();
     ctx.check();
     if (!source.trim()) throw Error('请先输入 CSV。');
-    const parsed = Papa.parse(source.replace(/^\uFEFF/, ''), {
-      delimiter: delimiter.value,
-      skipEmptyLines: false,
-      dynamicTyping: false,
-    });
-    const error = parsed.errors.find((e) => e.code !== 'UndetectableDelimiter');
-    if (error) throw Error('CSV 第 ' + ((error.row ?? 0) + 1) + ' 行：' + error.message);
-    const data = parsed.data;
-    if (/[\r\n]$/.test(source) && data.at(-1)?.join('') === '') data.pop();
+    const separator =
+      delimiter.value || Papa.parse(source, { preview: 10, skipEmptyLines: true }).meta.delimiter;
+    const data = csvRows(source, separator);
     const header = data.shift() || [];
     let width = header.length;
     for (const row of data) width = Math.max(width, row.length);
@@ -67,23 +62,9 @@ export function csvInspector(getText) {
         }
         return true;
       });
-      if (order.value)
-        rows.sort(
-          (a, b) =>
-            (a[idx] || '').localeCompare(b[idx] || '', 'zh', { numeric: true }) *
-            (order.value === 'asc' ? 1 : -1),
-        );
+      const sort = order.value ? sortCsvRows(rows, idx, order.value) : '';
       const values = rows.map((row) => row[idx] || ''),
         empty = values.filter((v) => !v.trim()).length;
-      const nums = values.filter((v) => v.trim() && Number.isFinite(Number(v))).map(Number);
-      let min = Infinity,
-        max = -Infinity,
-        sum = 0;
-      for (const n of nums) {
-        min = Math.min(min, n);
-        max = Math.max(max, n);
-        sum += n;
-      }
       info.textContent =
         '共 ' +
         data.length +
@@ -95,16 +76,8 @@ export function csvInspector(getText) {
         empty +
         '，不同值 ' +
         new Set(values).size +
-        (nums.length
-          ? '，数值 ' +
-            nums.length +
-            '，最小 ' +
-            min +
-            '，最大 ' +
-            max +
-            '，均值 ' +
-            sum / nums.length
-          : '') +
+        csvStatistics(values) +
+        (sort ? ' · ' + sort : '') +
         ' · 第 ' +
         (page + 1) +
         ' / ' +
@@ -144,7 +117,13 @@ export function csvInspector(getText) {
       action('导出当前 CSV', () =>
         download(
           new Blob(
-            ['\uFEFF', Papa.unparse([header, ...rows], { delimiter: parsed.meta.delimiter })],
+            [
+              '\uFEFF',
+              Papa.unparse([header, ...rows], {
+                delimiter: separator,
+                quotes: (value) => value === '' || value.startsWith('\uFEFF'),
+              }),
+            ],
             { type: 'text/csv' },
           ),
           '筛选结果.csv',

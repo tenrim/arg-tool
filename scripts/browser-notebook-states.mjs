@@ -20,8 +20,20 @@ const browser = await chromium.launch({
 });
 const amber = 'rgb(240, 165, 0)',
   tint = 'rgba(240, 165, 0, 0.08)';
+// Chromium can return an equivalent computed color(srgb ...) for a mixed color.
+// Compare the same 8-bit channels and exact opacity regardless of serialization.
+function normalizedColor(value) {
+  const match = /^color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)$/.exec(value);
+  if (!match) return value;
+  const rgb = match
+    .slice(1, 4)
+    .map((part) => Math.round(Number(part) * 255))
+    .join(', ');
+  const alpha = Number(match[4] ?? 1);
+  return alpha === 1 ? 'rgb(' + rgb + ')' : 'rgba(' + rgb + ', ' + alpha + ')';
+}
 async function state(node) {
-  return node.evaluate((n) => {
+  const result = await node.evaluate((n) => {
     const s = getComputedStyle(n);
     let background = s.backgroundColor;
     for (let parent = n.parentElement; parent; parent = parent.parentElement) {
@@ -39,6 +51,11 @@ async function state(node) {
     }
     return { color: s.color, background, outline: s.outlineStyle };
   });
+  return {
+    ...result,
+    color: normalizedColor(result.color),
+    background: normalizedColor(result.background),
+  };
 }
 async function expectPaint(node, color, background) {
   const deadline = Date.now() + 4000;

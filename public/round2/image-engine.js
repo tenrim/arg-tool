@@ -49,5 +49,5 @@ export function colorValues(rgba) {
     throw Error('颜色通道需为 0–255。');
   const color = chroma(rgba.slice(0, 3)),
     fmt = (values) => values.map((n) => (Number.isFinite(n) ? n.toFixed(2) : '无定义')).join(', ');
-  return `HEX ${color.hex()}\nRGB ${rgba.slice(0, 3).join(', ')} · Alpha ${(rgba[3] / 255).toFixed(3)}\nHSL ${fmt(color.hsl())}\nHSV ${fmt(color.hsv())}\nLab ${fmt(color.lab())}\nCMYK ${fmt(color.cmyk())}`;
+  return `HEX ${color.hex()}\nRGB ${rgba.slice(0, 3).join(', ')} · Alpha ${(rgba[3] / 255).toFixed(3)}\nHSL ${fmt(color.hsl().slice(0, 3))}\nHSV ${fmt(color.hsv())}\nLab ${fmt(color.lab())}\nCMYK ${fmt(color.cmyk())}`;
 }

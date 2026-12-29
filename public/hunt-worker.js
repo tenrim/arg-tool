@@ -1,8 +1,14 @@
 // Full pinned dictionaries are data, never evaluated as host code.
-import { loadEnglishRecords, dictionaryByPattern } from './expansion/hunt-data.js';
+import {
+  loadEnglishRecords,
+  dictionaryByPattern,
+  validateWordLimits,
+  wildcardTokens,
+  wordGrid,
+} from './expansion/hunt-data.js';
+import { checkWordResultSize, GridSearch, matchWordPairs } from './expansion/hunt-matches.js';
 const finalizeRows = (rows) => {
-  if (new TextEncoder().encode(JSON.stringify(rows)).length > 32 * 1024 * 1024)
-    throw Error('完整结果超过32MB，请缩小条件；没有返回截断结果。');
+  checkWordResultSize(new TextEncoder().encode(JSON.stringify(rows)).length);
   postMessage({ rows, total: rows.length });
 };
 let cachedDataset, cachedRecords, patternFilter;
@@ -32,6 +38,7 @@ self.onmessage = async ({ data }) => {
       filter = 31,
       moreWord = false,
     } = data;
+    validateWordLimits(data);
     if (task === 'chinese') {
       if (query.length > 180 || !query.trim()) throw Error('请输入1–180个字符的汉字查询条件。');
       const { searchChinese } = await import('./vendor/expansion/hunt/chinese-search.js');
@@ -52,8 +59,9 @@ self.onmessage = async ({ data }) => {
     }
     if (custom.length > 8 * 1024 * 1024) throw Error('自定义词表最多8MB。');
     const records = custom.trim()
-      ? (mode === 'regex' ? custom : custom.toLowerCase())
-          .split(/[\s,，;；]+/u)
+      ? (mode === 'regex' || mode === 'anagram' ? custom : custom.toLowerCase())
+          .split(mode === 'anagram' ? /[\r\n]+/u : /[\s,，;；]+/u)
+          .map((word) => word.trim())
           .filter(Boolean)
           .map((word) => ({ word, flags: 31 }))
       : cachedDataset === dataset
@@ -75,20 +83,13 @@ self.onmessage = async ({ data }) => {
         for (const list of Object.values(self.words))
           for (const word of list) self.Trie.insert(word);
       }
-      const matrix = grid
-        .trim()
-        .toLowerCase()
-        .split(/\n/)
-        .map((x) => [...x.replace(/\s/g, '')]);
+      const matrix = wordGrid(grid).map((row) => row.map((c) => c.toLowerCase()));
       if (!matrix.length || !matrix[0].length || matrix.some((x) => x.length !== matrix[0].length))
         throw Error('每行格子数量必须相同。');
       if (matrix.length * matrix[0].length > (mode === 'boggle' ? 100 : 3600))
         throw Error('直线搜索最多3600格，转弯搜索最多100格。');
-      const { WordSearch } = await import('./vendor/hunt/cipher-machine/word-search/wordSearch.js');
-      const ws = new WordSearch();
-      const rows = (mode === 'boggle' ? ws.wordSearch2(matrix) : ws.wordSearch(matrix)).filter(
-        (x) => x.word.length >= min,
-      );
+      const ws = new GridSearch(min);
+      const rows = mode === 'boggle' ? ws.wordSearch2(matrix) : ws.wordSearch(matrix);
       finalizeRows(rows);
       return;
     }
@@ -102,13 +103,17 @@ self.onmessage = async ({ data }) => {
       return;
     }
     if (!query.trim() || query.length > 180) throw Error('请输入1–180个字符。');
+    if (mode === 'wildcard' && moreWord) {
+      finalizeRows(matchWordPairs(query, self.words));
+      return;
+    }
     const { OneWord } = await import('./vendor/expansion/hunt/one-word.js');
     const engine = new OneWord(),
       q = query.toLowerCase();
     let rows;
     switch (mode) {
       case 'anagram':
-        rows = engine.permutation(q.replace(/\s/g, ''));
+        rows = engine.permutation(query);
         break;
       case 'regex':
         rows = await engine.findByRegularExpression(query);
@@ -123,12 +128,7 @@ self.onmessage = async ({ data }) => {
         rows = await engine.contains(q);
         break;
       default:
-        rows = await engine.findByWildcard(
-          query.replace(/\?/g, '#'),
-          () => {},
-          undefined,
-          moreWord,
-        );
+        rows = await engine.findByWildcard(wildcardTokens(query).join(''), () => {});
     }
     finalizeRows([...new Set(rows)]);
   } catch (e) {

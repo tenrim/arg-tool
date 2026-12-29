@@ -19,7 +19,12 @@ export function blankBoard(type = 'sudoku', rows = TYPES[type]?.rows, cols = TYP
   });
 }
 export function validateBoard(input) {
-  if (!input || input.version !== 1 || !Object.hasOwn(TYPES, input.type))
+  if (
+    !input ||
+    input.version !== 1 ||
+    typeof input.type !== 'string' ||
+    !Object.hasOwn(TYPES, input.type)
+  )
     throw Error('题面格式不正确或题型暂不支持。');
   const { type, rows, cols } = input;
   if (

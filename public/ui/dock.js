@@ -158,6 +158,9 @@ export function resizableDock({
     }
     if (!opened) return;
     if (!desktop.matches) {
+      // Reparenting an already open sheet blurs the editor and drops its
+      // selection on every visual viewport / virtual keyboard resize.
+      if (sheet?.open && pane.parentElement === sheet) return;
       endDrag();
       if (narrow) {
         layout.classList.remove('ui-dock-open');

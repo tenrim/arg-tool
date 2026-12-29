@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gif, png, chunk } from './fixtures/animation.mjs';
-import { palettePng, jpeg, thumbnail, xmp, wideStrings } from './fixtures/image-survey.mjs';
+import {
+  palettePng,
+  jpeg,
+  thumbnail,
+  xmp,
+  wideStrings,
+  withPngXmp,
+} from './fixtures/image-survey.mjs';
 import { surveyPlan } from '../public/forensics/image-plan.js';
 import { imageMode } from '../public/forensics/image-profile.js';
 import { inspectPalette, inspectTransparentPixels } from '../public/forensics/png-evidence.js';
@@ -256,6 +263,62 @@ test('二进制标签与原始 XMP 使用原引擎模式，附件和原始报告
   assert.equal(partial.result.output, first.result.output);
 });
 
+test('PNG 尾随数据警告与原始 XMP 同时出现时，单项和深入检查都保留可验证的数据包', async () => {
+  const image = withPngXmp(png({}));
+  const original = Buffer.concat([image, Buffer.from('tail')]);
+  const first = base('exiftool', '---- XMP-xmp ----');
+  const error = 'Warning: [minor] Trailer data after PNG IEND chunk - ../input.png\n';
+  const files = [
+    { name: 'logs/01-stderr.bin', bytes: Buffer.from(error) },
+    { name: 'logs/01-stdout.bin', bytes: xmp },
+    { name: 'metadata.xmp', bytes: xmp },
+  ];
+  const step = { engine: 'exiftool', options: { mode: 'xmp' } };
+  const raw = { status: 'error', error };
+  const direct = imageOutcome(step, raw, files, original);
+  assert.equal(direct.kind, 'notice');
+  assert.match(direct.message, /XMP.*4 字节/);
+  const check = (data, items, result = raw, budget = 65536) =>
+    supplementImageReport(
+      first,
+      async () => ({
+        ...base(
+          'exiftool',
+          '',
+          items.map(({ name, bytes }) => ({ name, data: bytes.toString('base64') })),
+        ),
+        result,
+      }),
+      budget,
+      signal,
+      data,
+    );
+  const combined = await check(original, files);
+  assert.equal(combined.result.status, 'ok');
+  assert.equal(combined.result.output, first.result.output);
+  assert.equal(combined.result.note, direct.message);
+  assert.equal(imageOutcome({ engine: 'exiftool' }, combined.result).kind, 'notice');
+  assert.deepEqual(combined.result['元数据附件'], ['metadata.xmp']);
+  assert.equal(combined.files.find((f) => f.name === 'metadata.xmp').data, xmp.toString('base64'));
+  assert.ok(combined.files.some((f) => f.name === 'logs/xmp/logs/01-stderr.bin'));
+  assert.deepEqual(raw, { status: 'error', error });
+  for (const [data, items, report = raw] of [
+    [image, files],
+    [jpeg, files],
+    [original, files.slice(0, 2)],
+    [original, files.slice(1)],
+    [original, [{ ...files[0], bytes: Buffer.from('other') }, ...files.slice(1)]],
+    [original, [files[0], { ...files[1], bytes: Buffer.from('wrong') }, files[2]]],
+    [original, files, { status: 'error', error: error + 'Error: corrupt metadata' }],
+  ]) {
+    assert.equal(imageOutcome(step, report, items, data).kind, 'error');
+    const rejected = await check(data, items, report);
+    assert.equal(rejected.result.status, 'partial');
+    assert.equal(rejected.result.note, undefined);
+  }
+  assert.equal((await check(original, files, raw, 100)).result.status, 'partial');
+});
+
 test('多编码扫描按任意偏移的字节特征分派，合并重复候选并保留全部日志', async () => {
   const first = base('strings', ['  0 TEST']);
   const modes = [];
@@ -329,6 +392,26 @@ test('畸形 PNG 透明表、重复调色板和缺失色表不能得到可信空
     () => inspectPalette(png({ width: 1, color: 3, depth: 8, rows: [0, 0] })),
     /缺少调色板/,
   );
+});
+
+test('JPSeek 有输出文件但未完整恢复时不能标成成功，原始报告与候选仍保留', () => {
+  const step = { engine: 'jpseek' };
+  const report = Object.freeze({ status: 'ok', output: 'File not completely recovered' });
+  const candidate = { name: 'jpseek/jpseek.out', bytes: Buffer.alloc(44131) };
+  const outcome = imageOutcome(step, report, [candidate]);
+  assert.equal(outcome.kind, 'uncertain');
+  assert.match(outcome.message, /未能完整还原.*44131 字节/);
+  assert.equal(candidate.bytes.length, 44131);
+  assert.equal(imageOutcome(step, report).kind, 'uncertain');
+  assert.equal(imageOutcome(step, { status: 'ok', output: 'Nothing done' }).kind, 'empty');
+  assert.equal(
+    imageOutcome(step, { status: 'ok', output: 'File completely recovered.' }, [
+      { ...candidate, bytes: Buffer.alloc(24) },
+    ]).kind,
+    'ok',
+  );
+  assert.equal(imageOutcome(step, { ...report, status: 'error' }).kind, 'error');
+  assert.equal(imageOutcome({ engine: 'strings' }, report).kind, 'ok');
 });
 
 test('Steghide 仅标准输出明确报告口令未命中时排除空报错，真实错误不吞', () => {

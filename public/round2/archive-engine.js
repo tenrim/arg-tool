@@ -21,7 +21,7 @@ export const ZIP_NAME_ENCODINGS = Object.freeze([
 ]);
 function archiveName(raw, extra, flags, encoding) {
   const utf8 = (value) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(value);
-  if (flags & 2048) return utf8(raw);
+  if (flags & 2048) return { name: utf8(raw) };
   const view = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
   for (let p = 0; p < extra.length;) {
     if (p + 4 > extra.length) throw Error('ZIP 扩展字段头不完整。');
@@ -30,12 +30,14 @@ function archiveName(raw, extra, flags, encoding) {
     p += 4;
     if (p + size > extra.length) throw Error('ZIP 扩展字段越界。');
     if (tag === 0x7075 && size >= 5 && extra[p] === 1 && view.getUint32(p + 1, true) === crc32(raw))
-      return utf8(extra.subarray(p + 5, p + size));
+      return { name: utf8(extra.subarray(p + 5, p + size)) };
     p += size;
   }
-  return encoding === 'cp437'
-    ? Array.from(raw, (b) => (b < 128 ? String.fromCharCode(b) : CP437_HIGH[b - 128])).join('')
-    : new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(raw);
+  const name =
+    encoding === 'cp437'
+      ? Array.from(raw, (b) => (b < 128 ? String.fromCharCode(b) : CP437_HIGH[b - 128])).join('')
+      : new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(raw);
+  return { name, legacy: raw.some((b) => b >= 128) };
 }
 export function listArchive(bytes, encoding = 'cp437') {
   if (!ZIP_NAME_ENCODINGS.some(([id]) => id === encoding))
@@ -86,7 +88,7 @@ export function listArchive(bytes, encoding = 'cp437') {
       throw Error('ZIP 文件名或扩展字段损坏。');
     if (compressed === 0xffffffff || length === 0xffffffff || local === 0xffffffff)
       throw Error('暂不支持 ZIP64 条目。');
-    const name = archiveName(
+    const { name, legacy } = archiveName(
       bytes.subarray(pos + 46, pos + 46 + nameLength),
       bytes.subarray(pos + 46 + nameLength, pos + 46 + nameLength + extra),
       flags,
@@ -95,6 +97,7 @@ export function listArchive(bytes, encoding = 'cp437') {
     entries.push({
       index: i,
       name,
+      legacy: Boolean(legacy),
       size: length,
       compressed,
       method,
@@ -161,7 +164,39 @@ export function extractArchive(bytes, index, encoding = 'cp437') {
     data = entry.method === 0 ? packed.slice() : inflateBounded(packed);
   if (data.length !== entry.size || crc32(data) !== entry.crc)
     throw Error('解压后的长度或 CRC32 校验不匹配，文件可能损坏。');
-  return { name: entry.name.split(/[\\/]/).pop() || '解压内容.bin', bytes: data };
+  return { name: downloadName(entry, archive.entries), bytes: data };
+}
+// ZIP entries are identified by the central-directory index, not their path.
+// Browsers flatten folders on download, so duplicate basenames also need IDs.
+function downloadName(entry, entries) {
+  const basename = ({ name }) => name.split(/[\\/]/).pop() || '解压内容.bin';
+  const name = basename(entry);
+  const others = new Set(
+    entries.filter((e) => !e.directory && e !== entry).map((e) => basename(e).toLowerCase()),
+  );
+  if (!others.has(name.toLowerCase())) return name;
+  let candidate = name;
+  do {
+    candidate = '条目' + (entry.index + 1) + '-' + candidate;
+  } while (others.has(candidate.toLowerCase()));
+  return candidate;
+}
+// Validate only newly written archives. Imported entries keep their original
+// names and remain independently readable by central-directory index.
+export function validateArchivePaths(names) {
+  const files = new Map();
+  for (const name of names) {
+    const key = name.replaceAll('\\', '/').normalize('NFC').toLowerCase();
+    if (files.has(key)) throw Error('同名文件冲突：' + files.get(key) + ' 与 ' + name);
+    files.set(key, name);
+  }
+  for (const [key, name] of files) {
+    for (let i = key.indexOf('/'); i >= 0; i = key.indexOf('/', i + 1)) {
+      const parent = key.slice(0, i);
+      if (files.has(parent))
+        throw Error('文件与目录路径冲突：' + files.get(parent) + ' 与 ' + name);
+    }
+  }
 }
 export function createArchive(files) {
   if (!files.length || files.length > 200) throw Error('请选择 1–200 个文件。');
@@ -176,8 +211,8 @@ export function createArchive(files) {
       ['.', '..', '__proto__'].includes(f.name)
     )
       throw Error('文件名不适合打包。');
-    if (Object.hasOwn(entries, f.name)) throw Error('有同名文件，请重命名后再打包。');
     entries[f.name] = f.bytes;
   }
+  validateArchivePaths(files.map((file) => file.name));
   return zipSync(entries, { level: 6 });
 }

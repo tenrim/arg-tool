@@ -1,4 +1,24 @@
 import { readFile } from 'node:fs/promises';
+import { startupRetryMarkup } from '../public/ui/startup-retry.js';
+
+export function generateStartupEntry(entry) {
+  const start = '<!-- ui:startup-retry -->';
+  const end = '<!-- /ui:startup-retry -->';
+  const [prefix, rest, duplicate] = entry.split(start);
+  const [slot, suffix] = (rest ?? '').split(end);
+  if (
+    duplicate !== undefined ||
+    suffix === undefined ||
+    entry.split(end).length !== 2 ||
+    !/<p id="startup-message">[^<]*<\/p>\s*$/.test(prefix) ||
+    !/^\s*<\/div>\s*<\/div>\s*<noscript>/.test(suffix) ||
+    !/^\s*(?:<form\b[^>]*><button\b[^>]*>[^<]*<\/button><\/form>)?\s*$/.test(slot)
+  )
+    throw new Error('启动重试组件位置或内容异常，请核对 public/index.html 中的唯一插槽。');
+  const indent = prefix.match(/[ \t]*$/)[0];
+  const line = (prefix.includes('\r\n') ? '\r\n' : '\n') + indent;
+  return prefix + start + line + startupRetryMarkup + line + end + suffix;
+}
 export const UI_STYLE_PARTS = [
   'controls',
   'forms',

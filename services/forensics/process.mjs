@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { stopContainer } from '../sandbox/job-cleanup.mjs';
 
 // A development service admits a single job at a time. Pace SSH connections
 // across steps and requests, leaving room for a separate cancellation command.
@@ -13,7 +14,7 @@ export function containerExecutor(
 ) {
   if (env.FORENSICS_TRANSPORT !== 'ssh') return execute;
   let next = 0;
-  return async (input, context) => {
+  return async (input, context = { env }) => {
     const { signal } = context;
     const wait = next - now();
     if (wait > 0) await sleep(wait, undefined, { signal });
@@ -85,7 +86,8 @@ export function runContainer(input, { env = process.env, signal, spawnImpl = spa
     const chunks = [];
     let size = 0,
       error = '',
-      settled = false;
+      settled = false,
+      cancelling = false;
     const finish = (failure, value) => {
       if (settled) return;
       settled = true;
@@ -93,29 +95,35 @@ export function runContainer(input, { env = process.env, signal, spawnImpl = spa
       signal?.removeEventListener('abort', cancel);
       failure ? reject(failure) : resolve(value);
     };
-    const cancel = () => {
-      const [cmd, argv] = containerCommand(env, ['rm', '-f', name]);
-      const cleanup = spawnImpl(cmd, argv, { windowsHide: true, stdio: 'ignore' });
-      cleanup.on('error', () => {});
-      const killTimer = setTimeout(() => cleanup.kill(), 10000);
-      cleanup.once('close', () => clearTimeout(killTimer));
-      child.kill();
+    const cancel = async () => {
+      if (settled || cancelling) return;
+      cancelling = true;
+      await stopContainer(child, name, (args, options) => {
+        const [cmd, argv] = containerCommand(env, args);
+        return spawnImpl(cmd, argv, options);
+      });
       finish(Error(signal?.aborted ? '已取消' : '任务超时或输出超过限制；没有返回截断结果'));
     };
     const timer = setTimeout(cancel, 255000);
     signal?.addEventListener('abort', cancel, { once: true });
     child.stdout.on('data', (chunk) => {
+      if (cancelling || settled) return;
       size += chunk.length;
-      if (size > 92 * 1024 * 1024) cancel();
+      if (size > 92 * 1024 * 1024) void cancel();
       else chunks.push(chunk);
     });
     child.stderr.on('data', (chunk) => {
       if (error.length < 8192) error += chunk.toString();
     });
-    child.on('error', () => finish(Error('分析引擎未启动，请检查独立容器运行环境')));
+    child.on('error', () => {
+      if (!cancelling)
+        finish(
+          Object.assign(Error('分析引擎未启动，请稍后重试。'), { code: 'ENGINE_UNAVAILABLE' }),
+        );
+    });
     child.stdin.on('error', () => {});
     child.once('close', (code) => {
-      if (settled) return;
+      if (settled || cancelling) return;
       if (code === 255 && env.FORENSICS_TRANSPORT === 'ssh')
         return finish(
           Object.assign(Error('无法连接隔离分析环境，请稍后重试。'), {
@@ -128,15 +136,32 @@ export function runContainer(input, { env = process.env, signal, spawnImpl = spa
             code: 'ENGINE_UNAVAILABLE',
           }),
         );
+      if (code === 125)
+        return finish(
+          Object.assign(Error('无法启动隔离分析环境，请稍后重试。'), {
+            code: 'ENGINE_UNAVAILABLE',
+          }),
+        );
       if (code !== 0)
-        return finish(Error(code === 124 ? '处理超时' : '分析引擎执行失败：' + error));
+        return finish(Error(code === 124 ? '处理超时' : '分析引擎执行失败，请稍后重试。'));
       try {
         const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (value?.complete === false && typeof value.error === 'string' && value.error)
+          return finish(null, value);
+        if (
+          value?.complete !== true ||
+          value.engine !== input.engine ||
+          !Array.isArray(value.files) ||
+          !['ok', 'error'].includes(value.result?.status) ||
+          !value.files.every((f) => typeof f?.name === 'string' && typeof f.data === 'string')
+        )
+          throw Error('分析结果无效');
         finish(null, value);
       } catch {
         finish(Error('引擎未返回完整、可读取的结果'));
       }
     });
     child.stdin.end(JSON.stringify(input));
+    if (signal?.aborted) void cancel();
   });
 }

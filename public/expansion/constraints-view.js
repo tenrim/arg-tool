@@ -105,6 +105,7 @@ function makeConstraintPanel(host) {
     dataset = datasetSelect(id + '-dataset');
   const view = ConversionWorkbench({
     id,
+    inputLimit: { codeUnits: 128 * 1024 },
     inputLabel: '中文规则',
     resultLabel: '求解摘要',
     settings: [
@@ -118,7 +119,6 @@ function makeConstraintPanel(host) {
   });
   view.run.textContent = '求解';
   view.use.hidden = true;
-  view.input.maxLength = 128 * 1024;
   setTextareaValue(view.input, initial.rules, { feedback: false });
   const panel = ToolPanel({
     id: 'panel-' + id,
@@ -297,6 +297,7 @@ function makeSubstitutionPanel(host) {
     timeout = numberInput(id + '-timeout', 30, 1, 30);
   const view = ConversionWorkbench({
     id,
+    inputLimit: { codeUnits: 10000 },
     inputLabel: '带空格的英文替换密文',
     resultLabel: '候选结果',
     settings: [
@@ -307,7 +308,6 @@ function makeSubstitutionPanel(host) {
     ],
   });
   view.run.textContent = '搜索候选';
-  view.input.maxLength = 10000;
   view.use.hidden = true;
   const panel = ToolPanel({
     id: 'panel-' + id,

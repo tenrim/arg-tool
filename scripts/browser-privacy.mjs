@@ -117,7 +117,17 @@ try {
   const exif = Buffer.from([
       255, 225, 0, 22, 69, 120, 105, 102, 0, 0, 73, 73, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     ]),
-    tagged = Buffer.concat([Buffer.from(jpeg.slice(0, 2)), exif, Buffer.from(jpeg.slice(2))]);
+    // Keep JFIF, a foreign APP2 (ICC) and XMP, strip every EXIF APP1,
+    // including metadata placed after unrelated segments.
+    jfif = jpeg[2] === 255 && jpeg[3] === 224 ? 4 + jpeg[4] * 256 + jpeg[5] : 2,
+    prefix = Buffer.from(jpeg.slice(0, jfif)),
+    rest = Buffer.from(jpeg.slice(jfif)),
+    app = (marker, name) =>
+      Buffer.concat([Buffer.from([255, marker, 0, name.length + 2]), Buffer.from(name)]),
+    icc = app(226, 'ICC_PROFILE\0\x01\x01profile'),
+    xmp = app(225, 'http://ns.adobe.com/xap/1.0/\0xmp'),
+    clean = Buffer.concat([prefix, icc, xmp, rest]),
+    tagged = Buffer.concat([prefix, icc, exif, xmp, exif, rest]);
   const exifResults = await page.evaluate(
     async ({ jpeg, tagged }) => {
       const { CyberChefClient } = await import('./cyberchef-client.js');
@@ -157,7 +167,7 @@ try {
   );
   assert.deepEqual(exifResults[0], []);
   assert.deepEqual(exifResults[1], jpeg);
-  assert.deepEqual(exifResults[2], jpeg);
+  assert.deepEqual(exifResults[2], [...clean]);
   assert.equal(exifResults[3], jpeg.map((v) => v.toString(16).padStart(2, '0')).join(' '));
   assert.equal(exifResults[4], 'invalid JPEG rejected');
   await page.evaluate(() => (location.hash = 'image'));
@@ -175,7 +185,141 @@ try {
   );
   const downloaded = page.waitForEvent('download');
   await page.locator('#ct-image .ct-download').click();
-  assert.deepEqual(await readFile(await (await downloaded).path()), Buffer.from(jpeg));
+  assert.deepEqual(await readFile(await (await downloaded).path()), clean);
+  const mediaChecks = await page.evaluate(async (jpeg) => {
+    const { CyberChefClient } = await import('./cyberchef-client.js');
+    const client = new CyberChefClient();
+    async function run(bytes, op, args = []) {
+      return (await client.bake(bytes, [{ op, args }])).bytes;
+    }
+    try {
+      const alpha = [];
+      for (const opacity of [0, 50]) {
+        const bytes = await run(Uint8Array.from(jpeg).buffer, 'Image Opacity', [opacity]);
+        const bitmap = await createImageBitmap(new Blob([bytes]));
+        const ctx = new OffscreenCanvas(4, 2).getContext('2d');
+        ctx.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        alpha.push([bytes[0], ctx.getImageData(0, 0, 1, 1).data[3]]);
+      }
+      const failures = [];
+      for (const [data, op, args] of [
+        [Uint8Array.from(jpeg).buffer, 'Crop Image', [3, 0, 2, 1, false]],
+        [
+          new Uint8Array([255, 216, 255, 225, 0, 30, 69, 120, 105, 102, 0, 0]).buffer,
+          'Remove EXIF',
+          [],
+        ],
+        ['2023-02-29T00:00:00Z', 'To UNIX Timestamp', ['Seconds (s)', true, true]],
+        ['2023-02-29T00:00:00Z', 'To UNIX Timestamp', ['Seconds (s)', true, false]],
+      ]) {
+        try {
+          await run(data, op, args);
+          failures.push('');
+        } catch (error) {
+          failures.push(error.message);
+        }
+      }
+      const titles = [];
+      for (const [version, title, codec] of [
+        [3, '纸页-42', 1],
+        [3, 'ABC'.repeat(109) + 'X', 0],
+        [4, 'ABC'.repeat(109) + 'X', 3],
+        [3, 'café', 0],
+      ]) {
+        const body =
+          codec === 1
+            ? [
+                1,
+                255,
+                254,
+                ...[...title].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]),
+              ]
+            : [codec, ...[...title].map((c) => c.charCodeAt(0))];
+        const size = (n, bits = 7) =>
+          [3, 2, 1, 0].map((i) => (n >>> (bits * i)) & ((1 << bits) - 1));
+        const audio = new Uint8Array([
+          73,
+          68,
+          51,
+          version,
+          0,
+          0,
+          ...size(body.length + 10),
+          84,
+          73,
+          84,
+          50,
+          ...size(body.length, version === 4 ? 7 : 8),
+          0,
+          0,
+          ...body,
+        ]);
+        const json = await run(audio.buffer, 'Extract ID3');
+        titles.push(
+          JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json)).Tags.TIT2.Data,
+        );
+      }
+      const fields = await (async () => {
+        const utf16 = (value) => [
+          255,
+          254,
+          ...value.split('').flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]),
+        ];
+        const latin = (value) => [...new TextEncoder().encode(value)];
+        const tag = (id, bytes) => [...latin(id), 0, 0, 0, bytes.length, 0, 0, ...bytes];
+        const frames = [
+          ...tag('TXXX', [1, ...utf16('comment\0'), ...utf16('中文注释\0')]),
+          ...tag('COMM', [1, ...latin('zho'), ...utf16('备注\0'), ...utf16('含空格 的注释')]),
+          ...tag('USLT', [3, ...latin('engClue\0line 1\nline 2')]),
+          ...tag('WXXX', [1, ...utf16('来源\0'), ...latin('https://example.org')]),
+          ...tag('TPE1', [1, ...utf16('甲\0'), ...utf16('乙')]),
+          ...tag('COMM', [1]),
+        ];
+        const audio = new Uint8Array([
+          73,
+          68,
+          51,
+          4,
+          0,
+          0,
+          0,
+          0,
+          frames.length >> 7,
+          frames.length & 127,
+          ...frames,
+        ]);
+        const json = await run(audio.buffer, 'Extract ID3');
+        return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(json)).Tags;
+      })();
+      return { alpha, failures, titles, fields };
+    } finally {
+      client.close();
+    }
+  }, jpeg);
+  assert.equal(mediaChecks.alpha[0][1], 0);
+  assert.ok([127, 128].includes(mediaChecks.alpha[1][1]));
+  assert.deepEqual(
+    mediaChecks.alpha.map(([magic]) => magic),
+    [137, 137],
+  );
+  assert.match(mediaChecks.failures[0], /裁剪区域/);
+  assert.match(mediaChecks.failures[1], /JPEG/);
+  for (const error of mediaChecks.failures.slice(2)) assert.match(error, /日期或时间戳无效/);
+  assert.deepEqual(mediaChecks.titles, [
+    '纸页-42',
+    'ABC'.repeat(109) + 'X',
+    'ABC'.repeat(109) + 'X',
+    'café',
+  ]);
+  const { TXXX, COMM, USLT, WXXX, TPE1 } = mediaChecks.fields;
+  assert.deepEqual([TXXX.Descriptor, TXXX.Data], ['comment', '中文注释']);
+  assert.deepEqual([COMM.Language, COMM.Descriptor, COMM.Data], ['zho', '备注', '含空格 的注释']);
+  assert.deepEqual([USLT.Language, USLT.Descriptor, USLT.Data], ['eng', 'Clue', 'line 1\nline 2']);
+  assert.deepEqual([WXXX.Descriptor, WXXX.Data], ['来源', 'https://example.org']);
+  assert.equal(TPE1.Data, '甲\0乙');
+  assert.match(COMM.Additional[0].Warning, /语言代码/);
+  assert.equal(COMM.Additional[0].Data, 'AQ==');
   // Legitimate control flow and disabled steps still finish successfully.
   const flow = await page.evaluate(async () => {
     const { CyberChefClient } = await import('./cyberchef-client.js');

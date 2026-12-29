@@ -26,6 +26,8 @@ const mime = {
 const artifacts = resolve(tmpdir(), 'mist-family-workspaces');
 await mkdir(artifacts, { recursive: true });
 const matrix = JSON.parse(await readFile('tests/fixtures/round-one-qr.json', 'utf8'));
+const pngDecoders = ['https://github.com/photopea/UPNG.js', 'https://github.com/nodeca/pako'];
+const sharedImageDecoders = [...pngDecoders, 'https://github.com/gchq/CyberChef'];
 let active;
 
 async function production(width, motion) {
@@ -375,7 +377,7 @@ async function qrFamily(scope, full) {
   await footer(page, [
     'https://github.com/Sec-ant/zxing-wasm',
     'https://github.com/zxing-cpp/zxing-cpp',
-    'https://github.com/Ge0rg3/StegOnline',
+    ...sharedImageDecoders,
   ]);
   await page.evaluate(() => {
     window.__qrFile = document.getElementById('image-input').files[0];
@@ -393,7 +395,7 @@ async function qrFamily(scope, full) {
   await footer(page, [
     'https://github.com/Merricx/qrazybox',
     'https://github.com/cozmo/jsQR',
-    'https://github.com/Ge0rg3/StegOnline',
+    ...sharedImageDecoders,
   ]);
   if (full) {
     await page.locator('#qr-brush').selectOption('-1');
@@ -432,6 +434,7 @@ async function qrFamily(scope, full) {
   assert.equal(await task.locator('.ct-output').count(), 0);
   assert.equal(await task.locator('.ct-source').inputValue(), 'shared');
   assert.equal(await run(task), 'ARG ROUND ONE', 'Chef parses the same original PNG as ZXing/jsQR');
+  await footer(page, ['https://github.com/gchq/CyberChef', ...pngDecoders]);
   if (full) {
     await chooser.selectOption('op:Generate%20QR%20Code');
     assert.equal(await task.locator('.ct-source').inputValue(), 'text');
@@ -533,7 +536,7 @@ async function qrFamily(scope, full) {
   await footer(page, [
     'https://github.com/Sec-ant/zxing-wasm',
     'https://github.com/zxing-cpp/zxing-cpp',
-    'https://github.com/Ge0rg3/StegOnline',
+    ...sharedImageDecoders,
   ]);
   await go('native:image');
   assert.deepEqual(
@@ -547,7 +550,7 @@ async function qrFamily(scope, full) {
   );
   assert.equal(await page.locator('#panel-image>.tool-provenance').count(), 1);
   await go('native:image-steg');
-  await footer(page, ['https://github.com/Ge0rg3/StegOnline']);
+  await footer(page, ['https://github.com/Ge0rg3/StegOnline', ...sharedImageDecoders]);
   await go('topic:qr', { variant: 'native:image-qr' });
   await page.locator('#qr-matrix').fill(matrix.map((row) => row.join('')).join('\n'));
   await page.locator('#qr-import').click();

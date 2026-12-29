@@ -227,6 +227,15 @@ try {
           );
         }
         await search('ASCII', 'topic:character-codes');
+        const list = page.locator('#workspace-search-results');
+        await search('base', 'topic:base-family');
+        await list.evaluate((node) => {
+          node.scrollTop = node.scrollHeight;
+        });
+        assert(await list.evaluate((node) => node.scrollTop > 0));
+        await search('base64', 'topic:base-family');
+        assert.equal(await list.evaluate((node) => node.scrollTop), 0);
+        await search('ASCII', 'topic:character-codes');
         const baseAnimations = await page.evaluate(() => window.__inlineAnimations.length);
         for (const [term, id] of [
           ['Bsae64', 'topic:base-family'],
@@ -431,10 +440,15 @@ try {
             { width: 320, height: 844 },
             { width: 390, height: 844 },
             { width: 390, height: 400 },
+            { width: 568, height: 320 },
           ]) {
             await page.setViewportSize(viewport);
             await input.click();
+            await search('b');
+            await input.press('ArrowUp');
             await search('Base64', 'topic:base-family');
+            assert.equal(await popover.evaluate((node) => node.scrollTop), 0);
+            assert.equal(await list.evaluate((node) => node.scrollTop), 0);
             await bounds(scope, viewport.width + '×' + viewport.height + ' ' + motion);
           }
         }

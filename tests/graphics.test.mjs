@@ -7,8 +7,87 @@ import {
   drawingsIn,
   DRAWING_MIME,
   encodeDrawing,
+  decodeDrawing,
 } from '../public/graphics/model.js';
 import { newNote, exportBackup, parseBackup } from '../public/notebook/model.js';
+import { sourceBytes, sourceFromResult } from '../public/graphics/sources.js';
+import { importDrawingFile } from '../public/graphics/interchange.js';
+
+test('drawing preview treats dollar sequences in the title as literal material', () => {
+  const title = "A$&B$$C$'D";
+  for (const kind of ['mindmap', 'whiteboard']) {
+    const first = putDrawing(newNote('来源'), newDrawing(kind, title)),
+      { id, previewId } = first.drawing;
+    first.note.markdown += '后续材料不应重复。';
+    const { note } = putDrawing(first.note, first.drawing, { preview: Uint8Array.of(137, 80) });
+    assert.equal(
+      note.markdown,
+      '\n\n## ' +
+        title +
+        '\n\n![' +
+        title +
+        '](notebook-asset:' +
+        previewId +
+        ')\n\n[可编辑图稿](notebook-asset:' +
+        id +
+        ')\n后续材料不应重复。',
+    );
+  }
+});
+test('long imported drawing names fit the title without splitting a glyph or changing the file', () => {
+  const prefix = '名'.repeat(119),
+    file = prefix + '🕵️‍♀️线索.md',
+    bytes = new TextEncoder().encode('# 主题\n正文'),
+    doc = importDrawingFile(bytes, file, 'mindmap');
+  assert.equal(doc.title, prefix);
+  assert.equal(doc.scene.nodeData.children[0].topic, '主题');
+  assert.equal(new TextDecoder().decode(bytes), '# 主题\n正文');
+});
+test('drawing source previews keep whole graphemes at the cap and always retain the bytes', async () => {
+  for (const glyph of ['🎯', '🕵️‍♀️', 'e\u0301']) {
+    const prefix = 'a'.repeat(2999),
+      text = prefix + glyph + '原文',
+      source = await sourceFromResult({ text }, { tool: '文本工具' });
+    assert.equal(source.text.length, prefix.length);
+    assert.equal(source.text, prefix);
+    assert.deepEqual(sourceBytes(source), new TextEncoder().encode(text));
+  }
+});
+
+test('legacy regenerated whiteboard IDs are repaired only with an unambiguous owner and header', () => {
+  const drawing = newDrawing('whiteboard');
+  drawing.sources = [
+    {
+      id: 'expected',
+      noteId: 'owner',
+      tool: '笔记本',
+      route: 'notebook',
+      name: '原件.md',
+      mime: 'text/plain',
+      base64: 'WA==',
+    },
+  ];
+  const card = {
+    id: 'old',
+    type: 'text',
+    x: 1,
+    y: 1,
+    width: 20,
+    height: 25,
+    angle: 0,
+    link: 'notebook-note:owner',
+    text: '原件.md\n来源：笔记本\nX',
+  };
+  const read = () =>
+    decodeDrawing({ mime: DRAWING_MIME, bytes: encodeDrawing(drawing) }).sources[0];
+  drawing.scene.elements = [card];
+  assert.equal(read().id, 'old');
+  assert.equal(read().legacyHeader, true);
+  drawing.scene.elements.push({ ...card, id: 'second' });
+  assert.equal(read().id, 'expected');
+  drawing.scene.elements = [{ ...card, link: 'notebook-note:other' }];
+  assert.equal(read().id, 'expected');
+});
 
 test('editable drawings, preview and full source bytes survive notebook backup', () => {
   const doc = newDrawing('whiteboard', '灯塔线索');
@@ -111,6 +190,20 @@ test('large original attachments validate without a recursive regex stack', () =
   for (const value of ['A===', 'AA=A', 'AA==AAAA', '%AAA']) {
     doc.sources[0].base64 = value;
     assert.throws(() => validateDrawing(doc), /来源记录/);
+  }
+});
+test('mindmap labels reject overflows before they can be silently truncated', () => {
+  for (const key of ['tags', 'icons']) {
+    const d = newDrawing('mindmap'),
+      node = d.scene.nodeData;
+    node[key] = Array(20).fill('站'.repeat(78) + '🎯');
+    assert.deepEqual(validateDrawing(d).scene.nodeData[key], node[key]);
+    node[key].push('第 21 条');
+    assert.throws(() => encodeDrawing(d), /最多 20/);
+    node[key] = ['站'.repeat(79) + '🎯'];
+    assert.throws(() => encodeDrawing(d), /最多 80/);
+    node[key] = ['\ud83c'];
+    assert.throws(() => encodeDrawing(d), /最多 80/);
   }
 });
 test('native mindmap styles, tags, notes and compact layout survive notebook backup', () => {

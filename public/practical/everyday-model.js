@@ -1,21 +1,31 @@
 // Original implementations of the cited physical relations. Fixed SI inputs;
 // no expression evaluation, network requests or assumptions about local weather.
-function number(value, label, min, max, { positive = false } = {}) {
+import { decimalInRange, decimalText, scaledDecimals } from './decimal.js';
+function number(value, label, min, max, { positive = false, integer = false } = {}) {
   if ((typeof value === 'string' && !value.trim()) || value === null || value === undefined)
     throw Error('请填写' + label + '。');
-  const n = Number(value);
-  if (!Number.isFinite(n) || n < min || n > max || (positive && n === 0))
+  if (!decimalInRange(value, min, max, { positive, integer }))
     throw Error(
       label +
         '须' +
         (positive && min === 0 ? '大于 0，且不超过 ' + max : '在 ' + min + ' 至 ' + max + ' 之间') +
-        '。',
+        (integer ? '，且为整数。' : '。'),
     );
-  return n;
+  return Number(value);
 }
 const pos = (v, label, max = 1e9) => number(v, label, 0, max, { positive: true });
 const pct = (v, label) => pos(v, label, 100) / 100;
 const temperature = (v, label) => number(v, label, 0, 100);
+// Subtract validated inputs before rounding either endpoint to a double.
+function difference(left, right) {
+  const {
+    integers: [a, b],
+    denominator,
+  } = scaledDecimals([left, right]);
+  const magnitude = Number(decimalText(a < b ? b - a : a - b, denominator));
+  if (!magnitude && a !== b) throw Error('输入量级超出计算范围，请检查数值。');
+  return a < b ? -magnitude : magnitude;
+}
 const mode = (v, options) => {
   if (!options.includes(v)) throw Error('请选择有效的计算方式。');
   return v;
@@ -85,24 +95,36 @@ function calculate(id, v) {
     case 'dew-point': {
       const air = number(v.air, '空气温度（°C）', -30, 50),
         rh = number(v.rh, '相对湿度（%）', 1, 100);
-      const gamma = Math.log(rh / 100) + (17.67 * air) / (air + 243.5),
+      const logHumidity = rh === 100 ? Math.log1p(difference(v.rh, 100) / 100) : Math.log(rh / 100),
+        gamma = logHumidity + (17.67 * air) / (air + 243.5),
         dew = rh === 100 ? air : (243.5 * gamma) / (17.67 - gamma);
       const surface =
         v.surface === undefined || String(v.surface).trim() === ''
           ? null
           : number(v.surface, '表面温度（°C）', -30, 50);
+      let condenses = null;
+      if (surface !== null) {
+        // Normally use the reported dew point directly so it can be re-entered.
+        // If the computed dew point coincides with the air temperature, compare
+        // the two cooling amounts in the same Magnus relation before rounding.
+        if (dew === air) {
+          const cooling = (-logHumidity * (air + 243.5)) / (17.67 - gamma);
+          condenses = difference(v.air, v.surface) >= cooling;
+        } else condenses = decimalInRange(v.surface, -30, dew);
+      }
       return {
         dew,
         vapor: (rh / 100) * 6.112 * Math.exp((17.67 * air) / (air + 243.5)),
         surface,
-        condenses: surface === null ? null : surface <= dew,
+        condenses,
       };
     }
     case 'water-mixing': {
       const m = mode(v.mode, ['temperature', 'amount']),
         cold = temperature(v.cold, '冷水温度（°C）'),
-        hot = temperature(v.hot, '热水温度（°C）');
-      if (hot <= cold) throw Error('热水温度须高于冷水温度。');
+        hot = temperature(v.hot, '热水温度（°C）'),
+        span = difference(v.hot, v.cold);
+      if (span <= 0) throw Error('热水温度须高于冷水温度。');
       if (m === 'temperature') {
         const coldMass = number(v.coldMass, '冷水质量（kg）', 0, 1e9),
           hotMass = number(v.hotMass, '热水质量（kg）', 0, 1e9);
@@ -115,30 +137,46 @@ function calculate(id, v) {
         };
       }
       const total = pos(v.total, '混合总质量（kg）'),
-        target = number(v.target, '目标温度（°C）', cold, hot),
-        hotMass = (total * (target - cold)) / (hot - cold);
-      return { coldMass: total - hotMass, hotMass, total, temperature: target };
+        target = number(v.target, '目标温度（°C）', v.cold, v.hot),
+        hotMass = total * (difference(v.target, v.cold) / span),
+        coldMass = total * (difference(v.hot, v.target) / span);
+      return { coldMass, hotMass, total, temperature: target };
     }
     case 'heating-time': {
-      const mass = pos(v.mass, '水的质量（kg）'),
-        initial = temperature(v.initial, '初温（°C）'),
-        target = temperature(v.target, '目标温度（°C）'),
-        power = pos(v.power, '输入功率（W）'),
+      const mass = pos(v.mass, '水的质量（kg）');
+      temperature(v.initial, '初温（°C）');
+      temperature(v.target, '目标温度（°C）');
+      const power = pos(v.power, '输入功率（W）'),
         efficiency = pct(v.efficiency, '加热效率（%）');
-      if (target < initial) throw Error('目标温度须不低于初温；本工具计算加热，不计算冷却。');
-      const heat = mass * 4186 * (target - initial),
+      const rise = difference(v.target, v.initial);
+      if (rise < 0) throw Error('目标温度须不低于初温；本工具计算加热，不计算冷却。');
+      const heat = mass * 4186 * rise,
         input = heat / efficiency;
       return { heat, input, seconds: input / power, kwh: input / 3600000 };
     }
     case 'electricity-cost': {
-      const power = number(v.power, '平均功率（W）', 0, 1e9),
-        hours = number(v.hours, '每日使用时间（h）', 0, 24),
-        days = number(v.days, '使用天数', 0, 366000),
-        rate = number(v.rate, '电价（元/kWh）', 0, 1e6);
-      if (!Number.isInteger(days)) throw Error('使用天数须为整数。');
-      const daily = (power * hours) / 1000,
-        total = daily * days;
-      return { daily, total, cost: total * rate };
+      number(v.power, '平均功率（W）', 0, 1e9);
+      number(v.hours, '每日使用时间（h）', 0, 24);
+      const days = number(v.days, '使用天数', 0, 366000, { integer: true });
+      number(v.rate, '电价（元/kWh）', 0, 1e6);
+      const {
+        integers: [power, hours, rate],
+        denominator: scale,
+      } = scaledDecimals([v.power, v.hours, v.rate]);
+      const energyScale = 1000n * scale * scale,
+        daily = power * hours,
+        total = daily * BigInt(days),
+        exact = {
+          daily: decimalText(daily, energyScale),
+          total: decimalText(total, energyScale),
+          cost: decimalText(total * rate, energyScale * scale),
+        };
+      return {
+        daily: Number(exact.daily),
+        total: Number(exact.total),
+        cost: Number(exact.cost),
+        exact,
+      };
     }
     case 'battery-runtime': {
       const unit = mode(v.unit, ['Wh', 'Ah', 'mAh']),
@@ -157,31 +195,34 @@ function calculate(id, v) {
       const m = mode(v.mode, ['stock', 'final', 'concentration']),
         stock = pos(v.stock, '原液浓度（mol/L）', 1e6);
       if (m === 'stock') {
-        const concentration = pos(v.concentration, '目标浓度（mol/L）', stock),
-          final = pos(v.final, '最终溶液体积（mL）');
+        const concentration = pos(v.concentration, '目标浓度（mol/L）', v.stock),
+          final = pos(v.final, '最终溶液体积（mL）'),
+          factor = stock / concentration;
         return {
-          stockVolume: (concentration * final) / stock,
+          stockVolume: final / factor,
           final,
           concentration,
-          factor: stock / concentration,
+          factor,
         };
       }
       const stockVolume = pos(v.stockVolume, '取用原液体积（mL）');
       if (m === 'final') {
-        const concentration = pos(v.concentration, '目标浓度（mol/L）', stock);
+        const concentration = pos(v.concentration, '目标浓度（mol/L）', v.stock),
+          factor = stock / concentration;
         return {
           stockVolume,
-          final: (stock * stockVolume) / concentration,
+          final: stockVolume * factor,
           concentration,
-          factor: stock / concentration,
+          factor,
         };
       }
-      const final = number(v.final, '最终溶液体积（mL）', stockVolume, 1e9);
+      const final = number(v.final, '最终溶液体积（mL）', v.stockVolume, 1e9),
+        factor = final / stockVolume;
       return {
         stockVolume,
         final,
-        concentration: (stock * stockVolume) / final,
-        factor: final / stockVolume,
+        concentration: stock / factor,
+        factor,
       };
     }
     default:

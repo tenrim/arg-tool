@@ -139,6 +139,13 @@ export function workspace(
     busy = true;
     state();
     try {
+      // Number inputs expose an empty value for both an unfinished exponent
+      // and a deliberately blank field. Inspect the active controls first.
+      for (const input of form.querySelectorAll('input[type="number"]:enabled')) {
+        if (!input.validity.badInput || input.closest('[hidden]')) continue;
+        const name = input.labels[0]?.querySelector('[data-ui=field-label]')?.textContent;
+        throw Error(name ? '请补全“' + name + '”中的数值。' : '请补全未输入完整的数值。');
+      }
       const answer = await execute({
         isCurrent: () => !disposed && gen === revision && !panel.hidden,
         message,

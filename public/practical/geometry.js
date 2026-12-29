@@ -1,3 +1,16 @@
+import { decimalInRange, scaledDecimals } from './decimal.js';
+
+// Keep the validated decimal literal for the engine. Number would turn a
+// nearly complete sector into a circle or collapse two distinct radii.
+function operand(input, max, message) {
+  if (!decimalInRange(input, 0, max, { positive: true })) throw Error(message);
+  return String(input).trim().replace(/^\+/, '');
+}
+function compare(a, b) {
+  const [left, right] = scaledDecimals([a, b]).integers;
+  return left - right;
+}
+
 const field = (id, label, value) => ({ id, label, value: String(value) });
 export const SHAPES = Object.freeze([
   {
@@ -32,7 +45,8 @@ export const SHAPES = Object.freeze([
       '周长 = a + b + c',
     ],
     calc: ({ a, b, c }) => {
-      if (a + b <= c || a + c <= b || b + c <= a) throw Error('任意两边之和须大于第三边。');
+      const [x, y, z] = scaledDecimals([a, b, c]).integers;
+      if (x + y <= z || x + z <= y || y + z <= x) throw Error('任意两边之和须大于第三边。');
       const s = `((${a}+${b}+${c})/2)`;
       return [
         ['面积', `sqrt(${s}*(${s}-${a})*(${s}-${b})*(${s}-${c}))`, 2],
@@ -64,7 +78,7 @@ export const SHAPES = Object.freeze([
     fields: [field('a', '底边', 4), field('b', '另一边', 3), field('h', '对应底边的高', 2)],
     formulas: ['面积 = 底边 × 对应高', '周长 = 2 × (底边 + 另一边)'],
     calc: ({ a, b, h }) => {
-      if (h > b) throw Error('对应底边的高不能大于另一边。');
+      if (compare(h, b) > 0n) throw Error('对应底边的高不能大于另一边。');
       return [
         ['面积', `parallelogram(${a},${h})`, 2],
         ['周长', `parallelogram_perimeter(${a},${b})`, 1],
@@ -105,7 +119,7 @@ export const SHAPES = Object.freeze([
     fields: [field('r', '外半径', 5), field('i', '内半径', 3)],
     formulas: ['面积 = π(外半径² − 内半径²)', '边界总长 = 2π(外半径 + 内半径)'],
     calc: ({ r, i }) => {
-      if (i >= r) throw Error('内半径须小于外半径。');
+      if (compare(i, r) >= 0n) throw Error('内半径须小于外半径。');
       return [
         ['面积', `pi*(${r}^2-${i}^2)`, 2],
         ['边界总长', `2*pi*(${r}+${i})`, 1],
@@ -122,12 +136,13 @@ export const SHAPES = Object.freeze([
       '周长 = 弧长 + 2r（整圆除外）',
     ],
     calc: ({ r, angle }) => {
-      if (angle > 360) throw Error('圆心角须大于 0 且不超过 360°。');
+      const difference = compare(angle, 360);
+      if (difference > 0n) throw Error('圆心角须大于 0 且不超过 360°。');
       const arc = `2*pi*${r}*${angle}/360`;
       return [
         ['面积', `pi*${r}^2*${angle}/360`, 2],
         ['弧长', arc, 1],
-        ['周长', angle === 360 ? arc : `${arc}+2*${r}`, 1],
+        ['周长', difference === 0n ? arc : `${arc}+2*${r}`, 1],
       ];
     },
   },
@@ -137,7 +152,8 @@ export const SHAPES = Object.freeze([
     fields: [field('n', '边数', 6), field('a', '边长', 2)],
     formulas: ['周长 = 边数 × 边长', '面积 = 边数 × 边长² ÷ [4tan(π ÷ 边数)]'],
     calc: ({ n, a }) => {
-      if (!Number.isInteger(n) || n < 3 || n > 10000) throw Error('边数须为 3 至 10000 的整数。');
+      if (!decimalInRange(n, 3, 10000, { integer: true }))
+        throw Error('边数须为 3 至 10000 的整数。');
       return [
         ['面积', `${n}*${a}^2/(4*tan(pi/${n}))`, 2],
         ['周长', `${n}*${a}`, 1],
@@ -224,19 +240,15 @@ export function geometryExpressions(id, input) {
   if (!shape) throw Error('请选择图形。');
   const values = {};
   for (const f of shape.fields) {
-    const n = Number(input[f.id]);
-    if (String(input[f.id]).trim() === '' || !Number.isFinite(n) || n <= 0 || n > 1e12)
-      throw Error(f.label + '须大于 0 且不超过 10¹²。');
-    values[f.id] = n;
+    values[f.id] = operand(input[f.id], 1e12, f.label + '须大于 0 且不超过 10¹²。');
   }
   return shape.calc(values);
 }
 export function bmiExpression(weight, height, weightUnit = 'kg', heightUnit = 'cm') {
   if (!['kg', 'lb'].includes(weightUnit) || !['cm', 'm', 'in', 'ft'].includes(heightUnit))
     throw Error('请选择有效单位。');
-  const w = Number(weight),
-    h = Number(height);
-  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 100000 || h > 100000)
-    throw Error('身高和体重须为大于 0 的有效数值。');
+  const message = '身高和体重须为大于 0 的有效数值。',
+    w = operand(weight, 100000, message),
+    h = operand(height, 100000, message);
   return `bmi((${w}) ${weightUnit},(${h}) ${heightUnit})`;
 }

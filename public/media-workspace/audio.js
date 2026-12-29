@@ -2,7 +2,44 @@ import { takeWorker } from '../prepared-worker.js';
 import { wavEncode, reverseChannels, morseAudio } from '../media.js';
 import { resultRecording, canvasRecord } from '../result-recording.js';
 import { $, MAX_FILE, setStatus, createActions, download, canvasDownload, bindDrop } from './io.js';
-import { audioClip } from './audio-model.js';
+import { audioClip, audioClipBounds, waveRate } from './audio-model.js';
+
+// Keep enough precision for the last few samples while preserving the usual
+// two-decimal display on exact hundredths of a second.
+const durationLabel = (seconds) =>
+  seconds.toLocaleString('zh-CN', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 6,
+    useGrouping: false,
+  });
+
+async function decodeSource(data) {
+  const bytes = new Uint8Array(data);
+  let rate = waveRate(bytes);
+  if (!rate) {
+    const { containerRate, sniffAudio } = await import('../vendor/fun-tools/spectrum-audio.js');
+    const format = sniffAudio(bytes);
+    if (format === 'AAC/ADTS' || format === 'M4A/MP4') {
+      const { adtsRate, mp4Rate } = await import('./audio-rate.js');
+      rate = format === 'AAC/ADTS' ? await adtsRate(bytes) : mp4Rate(bytes);
+    } else rate = await containerRate(format, bytes);
+  }
+  // The playback device must not choose the analysis sample rate. Keep
+  // independent channels and report any format whose source rate is unknown.
+  let context;
+  try {
+    context = new OfflineAudioContext(1, 1, rate ?? 48000);
+  } catch {
+    throw Error('当前浏览器无法按此采样率解码，请先转换音频采样率。');
+  }
+  let buffer;
+  try {
+    buffer = await context.decodeAudioData(data);
+  } catch {
+    throw Error('无法解码此音频，请选择有效的 WAV、MP3 或浏览器支持的音频文件。');
+  }
+  return { buffer, sourceRateKnown: rate === buffer.sampleRate };
+}
 
 // Owns decoded PCM, preview, worker lifetime and result leases. Other tools
 // receive snapshots through this interface; routing never edits this state.
@@ -43,33 +80,29 @@ export function mountAudioWorkspace() {
   });
   audioClipRecording.buttons[0].textContent = '将当前片段加入笔记本';
   audioClipRecording.buttons[1].textContent = '将当前片段加入白板 / 脑图';
-  function audioClipValue() {
+  function clipBytes() {
     if (!state.audio) throw Error('请先选择音频。');
-    const start = +$('audio-start').value,
-      end = +$('audio-end').value,
+    const start = $('audio-start').valueAsNumber,
+      end = $('audio-end').valueAsNumber,
       rate = state.audio.sampleRate;
-    if (
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      start < 0 ||
-      end <= start ||
-      end > state.audio.duration + 0.01
-    )
-      throw Error('片段范围必须在音频时长内，且终点晚于起点。');
     const channels = audioClip(state.audio.channels, rate, start, end, state.reversed);
+    return wavEncode(channels, rate);
+  }
+  function audioClipValue() {
     return {
-      files: [new File([wavEncode(channels, rate)], '当前音频片段.wav', { type: 'audio/wav' })],
+      files: [new File([clipBytes()], '当前音频片段.wav', { type: 'audio/wav' })],
     };
   }
   function publishAudioClip() {
     audioClipRecording.clear();
-    if (
-      state.audio &&
-      +$('audio-start').value >= 0 &&
-      +$('audio-end').value > +$('audio-start').value &&
-      +$('audio-end').value <= state.audio.duration + 0.01
-    )
-      audioClipRecording.publish(audioClipValue);
+    if (!state.audio) return;
+    const range = audioClipBounds(
+      state.audio.channels[0].length,
+      state.audio.sampleRate,
+      $('audio-start').valueAsNumber,
+      $('audio-end').valueAsNumber,
+    );
+    if (!range.error) audioClipRecording.publish(audioClipValue);
   }
   for (const id of ['audio-start', 'audio-end']) $(id).addEventListener('input', publishAudioClip);
   document.addEventListener('arg:audiochange', () => {
@@ -77,7 +110,6 @@ export function mountAudioWorkspace() {
     spectrumRecording.clear();
     audioClipRecording.clear();
   });
-  let audioContext;
   const audioButtons = ['audio-reverse', 'audio-dtmf', 'audio-spectrum', 'audio-export'];
   function enableAudio(ready) {
     audioButtons.forEach((id) => ($(id).disabled = !ready));
@@ -153,8 +185,8 @@ export function mountAudioWorkspace() {
     $('spectrum-axis').hidden = true;
   }
   function invalidateAudioAnalysis(message = '') {
-    document.dispatchEvent(new Event('arg:audiochange'));
     state.audioGeneration++;
+    document.dispatchEvent(new Event('arg:audiochange'));
     cancelAudioWork();
     clearSpectrum();
     publishAudioClip();
@@ -165,19 +197,25 @@ export function mountAudioWorkspace() {
     if (!state.audio) return null;
     const samples = withSamples ? currentChannel(true) : null;
     if (state.reversed && samples) samples.reverse();
-    return { samples, sampleRate: state.audio.sampleRate, generation: state.audioGeneration };
+    return {
+      name: state.audio.file.name,
+      samples,
+      sampleRate: state.audio.sampleRate,
+      generation: state.audioGeneration,
+    };
   }
   bindDrop($('audio-input'), (file) => {
     void loadAudioFile(file, { withSamples: false });
   });
   async function loadAudioFile(file, { isCurrent = () => true, withSamples = true } = {}) {
     if (!isCurrent()) return null;
-    document.dispatchEvent(new Event('arg:audiochange'));
     const generation = ++state.audioGeneration;
     cancelAudioWork();
     enableAudio(false);
     state.audio = null;
     state.reversed = false;
+    // Listeners read the current snapshot synchronously, including its source name.
+    document.dispatchEvent(new Event('arg:audiochange'));
     clearSpectrum();
     const player = $('audio-player');
     player.pause();
@@ -197,13 +235,9 @@ export function mountAudioWorkspace() {
     try {
       const { mb, minutes } = limits;
       if (file.size > mb * 1024 * 1024) throw new Error(`音频超过 ${mb} MB。`);
-      audioContext ||= new AudioContext();
-      let buffer;
-      try {
-        buffer = await audioContext.decodeAudioData(await file.arrayBuffer());
-      } catch {
-        throw new Error('无法解码此音频，请选择有效的 WAV、MP3 或浏览器支持的音频文件。');
-      }
+      const data = await file.arrayBuffer();
+      if (generation !== state.audioGeneration) return null;
+      const { buffer, sourceRateKnown } = await decodeSource(data);
       if (buffer.duration > minutes * 60)
         throw new Error(`音频超过 ${minutes} 分钟，请先裁剪较短片段。`);
       if (generation !== state.audioGeneration) return null;
@@ -218,7 +252,7 @@ export function mountAudioWorkspace() {
           Float32Array.from(buffer.getChannelData(i)),
         ),
         sampleRate: buffer.sampleRate,
-        duration: buffer.duration,
+        duration: buffer.length / buffer.sampleRate,
       };
       document.dispatchEvent(new Event('arg:audioready'));
       state.reversed = false;
@@ -226,8 +260,8 @@ export function mountAudioWorkspace() {
       changeAudioURL(file);
       renderWaveform();
       $('audio-info').textContent =
-        `${file.name} / ${buffer.duration.toFixed(2)} 秒 / ${buffer.sampleRate} Hz / ${buffer.numberOfChannels} 声道`;
-      $('audio-end').value = buffer.duration.toFixed(2);
+        `${file.name} / ${durationLabel(state.audio.duration)} 秒 / ${buffer.sampleRate} Hz / ${buffer.numberOfChannels} 声道${sourceRateKnown ? '' : ' / 未确认源采样率，按浏览器解码结果分析和导出'}`;
+      $('audio-end').valueAsNumber = state.audio.duration;
       $('audio-start').value = '0';
       $('min-hz').value = '0';
       $('max-hz').value = Math.min(12000, buffer.sampleRate / 2);
@@ -325,8 +359,8 @@ export function mountAudioWorkspace() {
     setStatus('audio-status', '正在生成频谱图…');
     clearSpectrum();
     try {
-      const minHz = +$('min-hz').value,
-        maxHz = +$('max-hz').value,
+      const minHz = $('min-hz').valueAsNumber,
+        maxHz = $('max-hz').valueAsNumber,
         result = await audioWork('spectrum', { fftSize: +$('fft-size').value, minHz, maxHz });
       if (generation !== state.audioGeneration) return;
       const canvas = $('spectrogram-canvas');
@@ -337,7 +371,7 @@ export function mountAudioWorkspace() {
         .putImageData(new ImageData(result.pixels, result.width, result.height), 0, 0);
       $('spectrum-axis').hidden = false;
       $('spectrum-axis').textContent =
-        `时间：0–${state.audio.duration.toFixed(2)} 秒 / 频率：上方 ${maxHz} Hz，下方 ${minHz} Hz / ${state.reversed ? '倒放' : '正向'} / 当前选定声道`;
+        `时间：0–${durationLabel(state.audio.duration)} 秒 / 频率：上方 ${maxHz} Hz，下方 ${minHz} Hz / ${state.reversed ? '倒放' : '正向'} / 当前选定声道`;
       spectrumRecording.publish(() => canvasRecord(canvas, '音频频谱.png'));
       $('spectrum-download').disabled = false;
       setStatus('audio-status', '频谱图已生成');
@@ -365,25 +399,17 @@ export function mountAudioWorkspace() {
       if (generation === state.audioGeneration) enableAudio(!!state.audio);
     }
   });
-  action('spectrum-download', 'audio-status', () =>
-    canvasDownload($('spectrogram-canvas'), 'arg-spectrogram.png'),
-  );
+  action('spectrum-download', 'audio-status', () => {
+    const generation = state.audioGeneration;
+    return canvasDownload(
+      $('spectrogram-canvas'),
+      'arg-spectrogram.png',
+      () => generation === state.audioGeneration && !$('spectrum-download').disabled,
+    );
+  });
   action('audio-export', 'audio-status', () => {
-    if (!state.audio) throw new Error('请先选择音频。');
-    const start = +$('audio-start').value,
-      end = +$('audio-end').value,
-      rate = state.audio.sampleRate;
-    if (
-      !Number.isFinite(start) ||
-      !Number.isFinite(end) ||
-      start < 0 ||
-      end <= start ||
-      end > state.audio.duration + 0.01
-    )
-      throw new Error('导出范围必须在音频时长内，且终点晚于起点。');
-    const channels = audioClip(state.audio.channels, rate, start, end, state.reversed);
-    download(wavEncode(channels, rate), 'arg-audio.wav', 'audio/wav');
-    setStatus('audio-status', 'WAV 已导出');
+    download(clipBytes(), 'arg-audio.wav', 'audio/wav');
+    setStatus('audio-status', `WAV 已导出，16 位 PCM，${state.audio.sampleRate} Hz。`);
   });
   action('morse-audio-save', 'audio-status', () => {
     download(
@@ -398,6 +424,7 @@ export function mountAudioWorkspace() {
   document.addEventListener('arg:nativetaskchange', ({ detail }) => {
     if (detail.panel !== 'audio') return;
     if (detail.reason === 'leave') {
+      $('audio-player').pause();
       state.audioGeneration++;
       if (state.worker || !state.audio) {
         cancelAudioWork();

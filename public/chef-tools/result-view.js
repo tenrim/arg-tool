@@ -1,33 +1,41 @@
 import {
   element as uiElement,
   EmptyState,
+  Button,
   Textarea,
   setTextareaValue,
   setState,
 } from '../ui/index.js';
 import { download } from '../round1/common.js';
+import { detectFileKind, isPrintableText, readableUtf8 } from '../handoff/model.js';
 import { parseInert } from '../ui/index.js';
 import { magicResult, structuredResult } from './structured-result.js';
+import { htmlPreview } from './html-preview.js';
 const node = uiElement;
+
+// Scale only the generated SVG preview, before the browser decodes it. The
+// original vector is kept for download and must not become a large bitmap.
+function qrPreview(bytes) {
+  const svg = new TextDecoder().decode(bytes);
+  const size = /^<svg\b[^>]*?\bwidth="(\d+)" height="(\d+)"/.exec(svg);
+  if (!size || Number(size[1]) * Number(size[2]) <= 8_000_000) return;
+  return {
+    side: Number(size[1]),
+    svg: svg.replace(/width="\d+" height="\d+"/, 'width="1024" height="1024"'),
+  };
+}
 export function fileKind(bytes, op = '', args = []) {
-  const head = new TextDecoder().decode(bytes.slice(0, 150)).trim();
-  if (bytes[0] === 137 && bytes[1] === 80) return { mime: 'image/png', ext: 'png', image: true };
-  if (bytes[0] === 255 && bytes[1] === 216) return { mime: 'image/jpeg', ext: 'jpg', image: true };
-  if (head.startsWith('GIF8')) return { mime: 'image/gif', ext: 'gif', image: true };
-  if (head.startsWith('BM')) return { mime: 'image/bmp', ext: 'bmp', image: true };
-  if (head.startsWith('RIFF') && head.includes('WEBP'))
-    return { mime: 'image/webp', ext: 'webp', image: true };
-  if (head.startsWith('II*') || head.startsWith('MM\u0000'))
-    return { mime: 'image/tiff', ext: 'tiff' };
+  const detected = detectFileKind(bytes);
+  if (detected) return detected;
+  const head = new TextDecoder().decode(bytes.subarray(0, 150)).trim();
+  // A truncated PNG prefix still identifies a download, but cannot be rendered.
+  if (bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71)
+    return { mime: 'image/png', ext: 'png' };
   if (
     (op === 'Generate QR Code' && args[0] === 'SVG') ||
     (/^<svg\b|^<\?xml/.test(head) && head.includes('<svg'))
   )
     return { mime: 'image/svg+xml', ext: 'svg', image: true };
-  if (head.startsWith('%PDF-')) return { mime: 'application/pdf', ext: 'pdf' };
-  if (bytes[0] === 31 && bytes[1] === 139) return { mime: 'application/gzip', ext: 'gz' };
-  if (bytes[0] === 80 && bytes[1] === 75) return { mime: 'application/zip', ext: 'zip' };
-  if (head.startsWith('BZh')) return { mime: 'application/x-bzip2', ext: 'bz2' };
   if (op === 'Generate QR Code' && args[0] === 'EPS')
     return { mime: 'application/postscript', ext: 'eps' };
   if (op === 'Play Media')
@@ -42,12 +50,8 @@ export function fileKind(bytes, op = '', args = []) {
     };
   return { mime: 'application/octet-stream', ext: 'bin' };
 }
-export function htmlText(html) {
-  const t = parseInert(html);
-  t.content.querySelectorAll('script,style,iframe,object,embed').forEach((e) => e.remove());
-  for (const br of t.content.querySelectorAll('br')) br.replaceWith('\n');
-  for (const row of t.content.querySelectorAll('tr,p,div,li')) row.append('\n');
-  return t.content.textContent.trim();
+export function htmlText(html, op, args) {
+  return htmlPreview(html, op, args).text;
 }
 function chart(values, label) {
   const ns = 'http://www.w3.org/2000/svg',
@@ -235,7 +239,8 @@ export function resultView(root) {
       const img = node('img');
       img.alt = '处理结果预览';
       img.className = 'ct-result-image';
-      img.src = url(new Blob([response.bytes], { type: kind.mime }));
+      const preview = op === 'Generate QR Code' && args[0] === 'SVG' && qrPreview(response.bytes);
+      img.src = url(new Blob([preview ? preview.svg : response.bytes], { type: kind.mime }));
       root.append(img);
       const note = node('p', '正在读取图片尺寸…');
       note.className = 'help';
@@ -244,16 +249,31 @@ export function resultView(root) {
         await img.decode();
         if (gen !== revision) return;
         if (img.naturalWidth * img.naturalHeight > 8_000_000) throw Error('结果超过 8 百万像素。');
+        if (preview) {
+          note.textContent = `${preview.side} × ${preview.side} · SVG · 预览已缩小，下载保留原尺寸。原尺寸超过图片分析的 8 百万像素上限。`;
+          return;
+        }
         note.textContent = `${img.naturalWidth} × ${img.naturalHeight} · ${kind.ext.toUpperCase()} · ${response.bytes.length.toLocaleString()} 字节`;
         current.image = true;
       } catch (e) {
         if (gen !== revision) return;
         img.remove();
-        note.textContent = e.message.includes('像素')
-          ? e.message
-          : '此格式无法在浏览器预览，可下载原始结果。';
+        if (e.message.includes('像素')) {
+          note.textContent = e.message;
+          return;
+        }
+        note.remove();
+        delete kind.image;
+        const readable = readableUtf8(response.bytes);
+        Object.assign(
+          kind,
+          readable === null
+            ? { mime: 'application/octet-stream', ext: 'bin' }
+            : { mime: 'text/plain;charset=utf-8', ext: 'txt' },
+        );
+        current.binary = readable === null;
       }
-      return;
+      if (current.image) return;
     }
     if (op === 'Play Media') {
       const media = node('video');
@@ -295,26 +315,27 @@ export function resultView(root) {
     }
     let text;
     if (response.dish?.type === 6) text = JSON.stringify(raw, null, 2);
-    else if (response.dish?.type === 1 || response.dish?.type === 2) text = String(raw);
-    else if (response.dish?.type === 3) text = htmlText(response.result);
-    else {
-      try {
-        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response.bytes);
-        if (/[\x00-\x08\x0e-\x1f]/.test(text)) current.binary = true;
-      } catch {
-        current.binary = true;
-      }
+    else if (response.dish?.type === 1 || response.dish?.type === 2) {
+      text = String(raw);
+      current.binary = !isPrintableText(text);
+    } else if (response.dish?.type === 3) {
+      const preview = htmlPreview(raw, op, args);
+      current.html = preview;
+      text = preview.text;
+      if (preview.note) root.append(node('p', preview.note));
+      if (!text && !preview.note) root.append(node('p', '没有可显示的文本。'));
+    } else {
+      text = readableUtf8(response.bytes);
+      current.binary = text === null;
+      if (!current.binary && kind.ext === 'bin')
+        Object.assign(kind, { mime: 'text/plain;charset=utf-8', ext: 'txt' });
     }
     if (kind.mime === 'application/pdf') text = 'PDF 文件';
     // Raw cipher output is a byte string in CyberChef, not decoded Unicode.
     // Show valid UTF-8 without changing the bytes used by download/continue.
     if (/(?:Decrypt|Encrypt)$/.test(op) && args.includes('Raw') && response.dish?.type === 1) {
-      try {
-        text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(response.bytes);
-        if (/[\x00-\x08\x0e-\x1f]/.test(text)) current.binary = true;
-      } catch {
-        current.binary = true;
-      }
+      text = readableUtf8(response.bytes);
+      current.binary = text === null;
     }
     if (current.binary) {
       if (kind.ext === 'txt') {
@@ -331,14 +352,59 @@ export function resultView(root) {
         ),
       );
     }
-    if (!text && response.bytes.length)
+    if (text == null && response.bytes.length)
       text = `二进制结果 · ${response.bytes.length.toLocaleString()} 字节\n${[...response.bytes.slice(0, 256)].map((b) => b.toString(16).padStart(2, '0')).join(' ')}`;
+    const full = String(text ?? '');
+    const limit = 200000;
+    // Keep the full value in the result model, including if the UI limit
+    // happens to split a surrogate pair.
+    const end = full.length > limit && /[\uD800-\uDBFF]/.test(full[limit - 1]) ? limit - 1 : limit;
+    if (full.length > limit) {
+      const info = node(
+        'p',
+        '仅预览前 ' +
+          end.toLocaleString() +
+          ' 个字符，共 ' +
+          full.length.toLocaleString() +
+          ' 个（按 UTF-16 计数）。复制文本与下载均保留完整结果。',
+      );
+      info.className = 'ct-preview-info';
+      root.append(info);
+    }
+    if (
+      !current.binary &&
+      response.dish?.type === 1 &&
+      kind.ext === 'txt' &&
+      new TextDecoder('utf-8', { ignoreBOM: true }).decode(response.bytes) !== full
+    ) {
+      root.append(
+        node(
+          'p',
+          '引擎原始字节与下方文字的 UTF-8 编码不同。下载原始结果或作为输入时会保留原字节。',
+        ),
+        Button({
+          text: '下载 UTF-8 文本',
+          className: 'ct-download-utf8',
+          variant: 'quiet',
+          on: {
+            click: () => {
+              if (gen === revision)
+                download(
+                  new TextEncoder().encode(full),
+                  'result-utf8.txt',
+                  'text/plain;charset=utf-8',
+                );
+            },
+          },
+        }),
+      );
+    }
     const output = Textarea({
       autoSize: true,
       minRows: 4,
       maxRows: 12,
       className: 'ct-output',
-      value: String(text || '').slice(0, 200000),
+      value: full.slice(0, end),
       attrs: { readonly: true, 'aria-label': '处理结果文本' },
     });
     root.append(output);

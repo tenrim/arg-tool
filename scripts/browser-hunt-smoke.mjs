@@ -110,6 +110,30 @@ try {
       );
       console.log(name + ': Allowed-letter matching passed');
 
+      await openTask(page, 'native:words-wildcard');
+      await page.locator('#word-custom').fill('salt mine stone sun');
+      await page.locator('#word-query').fill('*ne');
+      await page.locator('#word-two').check();
+      const pairs = (await runWords(page)).split('\n');
+      assert.equal(pairs.length, 8);
+      assert.ok(pairs.includes('salt mine'));
+      await page.locator('#word-two').uncheck();
+
+      await openTask(page, 'native:words-fuzzy');
+      await page.locator('#word-custom').fill('lamp damp camp');
+      await page.locator('#word-query').fill('lamp');
+      await page.locator('#word-distance').fill('1');
+      assert.match(await runWords(page), /camp/);
+      await page.locator('#word-distance').fill('0');
+      await page.locator('#word-run').click();
+      await page
+        .locator('#word-status')
+        .filter({ hasText: /编辑距离/ })
+        .waitFor();
+      assert.equal(await page.locator('#word-output').inputValue(), '');
+      assert.ok(await page.locator('#word-download').isDisabled());
+      await page.locator('#word-distance').fill('1');
+
       await openTask(page, 'native:words-chinese');
       assert.equal(await page.locator('#word-english').isVisible(), false);
       await page.locator('#chinese-query').fill('{h4}{h5}{h10}{h14}');
@@ -121,6 +145,16 @@ try {
       await page.locator('#word-grid-input').fill('CAT\nARE\nTEN');
       await page.locator('#word-custom').fill('cat\nare\nten');
       assert.match(await runWords(page), /cat/);
+      await page.locator('#word-grid-input').fill('𠮷野家\n南山川');
+      await page.locator('#word-custom').fill('𠮷野 𠮷野家');
+      assert.equal(await runWords(page), '𠮷野家\t1,1 → 1,3');
+      await openTask(page, 'native:word-boggle');
+      assert.equal(await runWords(page), '𠮷野家\t1,1 → 1,2 → 1,3');
+      await page.locator('#word-grid-input').fill('AB\nCD');
+      await page.locator('#word-custom').fill('ab0');
+      assert.equal(await runWords(page), '');
+      await page.locator('#word-grid-input').fill('AB\n0D');
+      assert.equal(await runWords(page), 'ab0\t1,1 → 1,2 → 2,1');
       console.log(name + ': Word Search passed');
 
       await openTask(page, 'native:extract-first');

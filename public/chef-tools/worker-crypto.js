@@ -1,4 +1,4 @@
-// Loaded inside the local CyberChef worker, alongside Crypto/PGP only.
+// Loaded inside the local CyberChef worker, alongside Crypto/PGP/Ciphers only.
 (() => {
   'use strict';
   const utf8 = new TextEncoder();
@@ -232,9 +232,56 @@
       return fetch.call(signer && flags === 4 ? signer : this, ids, flags, callback);
     };
   }
+  // Recipe.mjs:207,233-234 requests each operation's input type before run().
+  // Utils.mjs:379-394 passes Raw strings through unchanged. These operations
+  // require one code unit per byte, including on intermediate and forked steps.
+  const byteStringAdapters = new WeakSet();
+  function adaptByteStrings(ciphers, utf8OrBytes) {
+    if (!ciphers || !utf8OrBytes) return;
+    const names = ['AES', 'DES', 'Triple DES', 'Blowfish', 'RC2'].flatMap((family) => [
+      family + ' Encrypt',
+      family + ' Decrypt',
+    ]);
+    for (const name of [...names, 'Rabbit']) {
+      const Operation = ciphers[name];
+      if (!Operation || byteStringAdapters.has(Operation)) continue;
+      class ByteStringOperation extends Operation {
+        constructor() {
+          super();
+          const fields = this.args;
+          const input = fields.findIndex((a) => a.name === 'Input');
+          this.outputIndex = fields.findIndex((a) => a.name === 'Output');
+          const original = this.inputType;
+          Object.defineProperty(this, 'inputType', {
+            get: () => (this.ingValues[input] === 'Raw' ? utf8OrBytes : original),
+          });
+        }
+        run(input, args) {
+          if (input instanceof ArrayBuffer) {
+            const bytes = new Uint8Array(input);
+            input = '';
+            for (let i = 0; i < bytes.length; i += 8192)
+              input += String.fromCharCode(...bytes.subarray(i, i + 8192));
+          }
+          const output = super.run(input, args);
+          // Keep byte strings binary so a second Raw step cannot re-encode them.
+          const raw = args[this.outputIndex] === 'Raw';
+          this.outputType = this.presentType = raw ? 'ArrayBuffer' : 'string';
+          if (!raw) return output;
+          const bytes = new Uint8Array(output.length);
+          for (let i = 0; i < bytes.length; i++) bytes[i] = output.charCodeAt(i);
+          return bytes.buffer;
+        }
+      }
+      ciphers[name] = ByteStringOperation;
+      byteStringAdapters.add(ByteStringOperation);
+    }
+  }
+
   self.ChefWorkerCrypto = Object.freeze({
     importPGP,
-    apply(modules, adapt) {
+    apply(modules, adapt, utf8OrBytes) {
+      adaptByteStrings(modules?.Ciphers, utf8OrBytes);
       adapt(modules?.Crypto, 'JWT Sign', sign);
       adapt(modules?.Crypto, 'JWT Verify', verify);
       adapt(modules?.Crypto, 'Pseudo-Random Prime Generator', prime);

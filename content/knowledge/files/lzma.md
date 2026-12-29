@@ -23,13 +23,27 @@ sources:
     language: en
     kind: author-spec
     locator: XZ 容器标识与独立块结构
+  - id: alone
+    title: The .lzma File Format
+    publisher: XZ Utils
+    url: https://github.com/tukaani-project/xz/blob/master/doc/lzma-file-format.txt
+    language: en
+    kind: author-spec
+    locator: Uncompressed Size、End of Payload Marker 与旧版解码器兼容性
   - id: engine
     title: CyberChef 11.5.0 压缩模块
     publisher: GCHQ
     url: /vendor/cyberchef/modules/Compression.js
     language: en
     kind: implementation
-    locator: LZMA Compress / Decompress：模式、压缩输出和字节回读
+    locator: LZMA Compress 的模式、字典和压缩数据流
+  - id: bytes
+    title: LZMA-Alone 字节读写
+    publisher: 迷雾工具箱
+    url: /chef-tools/lzma-bytes.js
+    language: zh-CN
+    kind: implementation
+    locator: withEndMarker、lzmaBytes
 ---
 
 ## 介绍
@@ -37,49 +51,49 @@ sources:
 LZMA 利用先前出现的数据作为字典，以距离和长度表示重复序列，再用范围编码压缩这些符号。LZMA 数据可以被多种文件容器包裹，单一 .lzma 与 .xz 的文件结构并不一样。
 
 ## 头部与字典配置
-<!-- sources: sdk, engine -->
-固定实现产生 LZMA-Alone 形态。在 13 字节头中，第一个字节是模型属性，随后四字节记录字典大小，接着八字节记录原始长度，均按该格式规定解释整数。数据体才是实际的 LZMA 流。
+<!-- sources: sdk, alone, bytes -->
+LZMA-Alone 的头部占 13 字节。第一个字节是模型属性，随后四字节记录字典大小，接着八字节记录未压缩长度。两个整数采用小端顺序。长度字段的八个字节全为 FF 时表示长度未知，解码器读到结束标记时停止。头部之后是实际的 LZMA 数据流。
 
 ## 模式与兼容性
-<!-- sources: sdk, xz, engine -->
-压缩模式影响诸如字典大小等编码策略，不改变正确回读的内容。Alone 外层可声明已知长度或未知长度，解码器对已知长度及终止标记一起出现的处理可能不同。不要只靠扩展名将它当成 XZ。
+<!-- sources: sdk, xz, alone, engine, bytes -->
+压缩模式影响字典大小等编码策略。LZMA-Alone 可同时给出已知长度和结束标记，部分解码器会拒绝这种组合。本站保留压缩数据和结束标记，把长度字段置为未知。解压时兼容带明确长度的旧文件和长度未知的文件。
 
 ## 小字节样本
-<!-- sources: sdk, engine -->
-以下是固定引擎实际写出的头部，以及同引擎的回读。外部兼容性需独立检查。
+<!-- sources: sdk, engine, bytes -->
+以下样本按模型属性、字典大小和未压缩长度分组列出头部。
 
 :::example 五字节正文
 [输入]
 HELLO，模式 1
 [结果]
-头部 5D 00000100 0500000000000000；总长 28 字节
+头部 5D 00000100 FFFFFFFFFFFFFFFF，总长 28 字节
 [说明]
-以小端读出字典 65536 字节和原长 5，回读为 HELLO。
+字典大小为 65536 字节，解压得到 5 字节的 HELLO。
 :::
 
 :::example 调高模式
 [输入]
 HELLO 重复五次，模式 9
 [结果]
-头部 5D 00000002 1900000000000000；总长 30 字节
+头部 5D 00000002 FFFFFFFFFFFFFFFF，总长 30 字节
 [说明]
-小端字典字段为 0x02000000，原始长度为 25 字节。
+小端字典字段为 0x02000000，解压得到 25 字节。
 :::
 
 :::example 保留不可打印样本
 [输入]
 00 01 FF 00，模式 1
 [结果]
-27 字节的输出；固定解码器还原 00 01 FF 00
+压缩后为 27 字节，解压得到 00 01 FF 00
 [说明]
-头的原长字段为 04 00 00 00 00 00 00 00，文本外观不影响压缩。
+零字节和 FF 都属于原始内容。比较二进制文件时需检查解压后的完整字节序列。
 :::
 
 ## 使用外部解码器核对
-<!-- sources: sdk, xz, engine -->
-实测上述固定引擎输出在另一个遵循 liblzma 的示例环境中，以原样 Alone 解码会报损坏；在诊断中将大小字段标为未知后可复原相同正文。跨实现交换应验证完整文件，不能以本站能回读为通用兼容结论。
+<!-- sources: sdk, alone, bytes -->
+外部解码器应选择 LZMA-Alone 格式。用 liblzma 直接解压上述三份导出文件，依次得到 5、25 和 4 字节。压缩结果的总长度包含头部，不能从文件总长直接推算正文的字节数。
 
 ## 常见误区
 - LZMA 是算法，XZ 是专门的封装格式。
-- 头部的原始大小是未压缩的字节数。
+- 长度字段全为 FF 表示长度未知，空文件解压后的字节数才是零。
 - 不同压缩模式的流可还原为同一份数据。

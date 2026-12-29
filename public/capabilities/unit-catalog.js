@@ -70,7 +70,7 @@ export const UNIT_DISCIPLINES = Object.freeze(
     {
       id: 'currency',
       title: '货币单位',
-      aliases: ['汇率', '欧元', '美元', '人民币', '欧分'],
+      aliases: ['货币换算', '货币转换', '汇率换算', '汇率', '欧元', '欧分', '比特币', '历史货币'],
       prefixes: ['Currency'],
     },
   ].map((item) =>

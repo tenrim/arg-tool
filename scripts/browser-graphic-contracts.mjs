@@ -79,7 +79,8 @@ try {
     canvas.height = image.height;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(image, 0, 0);
-    const alpha = ctx.getImageData(0, 0, 1, 1).data[3];
+    const alpha = ctx.getImageData(0, 0, 1, 1).data[3],
+      longEdge = Math.max(image.width, image.height);
     image.close();
     await engine.setLibrary([
       {
@@ -108,8 +109,25 @@ try {
     }
     const secondHost = Box({ className: 'graphic-engine' });
     document.body.append(secondHost);
-    const second = await createGraphicEngine('whiteboard', secondHost, scene);
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const second = await createGraphicEngine('whiteboard', secondHost, {
+      elements: [],
+      files: {},
+      appState: {},
+    });
+    const addFirst = async (board) => {
+      await board.add({ id: crypto.randomUUID(), noteId: 'source', text: '首次添加的文字' });
+      return board.get().elements.at(-1).strokeColor;
+    };
+    const firstColor = await addFirst(second),
+      savedColor = await addFirst(engine);
+    const sizes = [longEdge];
+    for (const size of [2048, 4096]) {
+      const image = await createImageBitmap(
+        new Blob([await second.png({ size })], { type: 'image/png' }),
+      );
+      sizes.push(Math.max(image.width, image.height));
+      image.close();
+    }
     const counts = [listeners.size];
     let calls = 0;
     const other = () => calls++;
@@ -129,8 +147,22 @@ try {
     secondHost.remove();
     host.remove();
     await store.close();
-    return { after, svg, alpha, selectedRejected, counts, calls, restored };
+    return {
+      after,
+      svg,
+      alpha,
+      selectedRejected,
+      counts,
+      calls,
+      restored,
+      firstColor,
+      savedColor,
+      sizes,
+    };
   });
+  assert.equal(result.firstColor, '#f0f3f8');
+  assert.equal(result.savedColor, '#ff0000');
+  assert.deepEqual(result.sizes, [1024, 2048, 4096]);
   assert.deepEqual(result.counts, [2, 2, 1, 0], 'one pagehide callback per editor until destroy');
   assert.equal(result.calls, 1, 'an unrelated listener still receives pagehide');
   assert.equal(result.restored, true, 'the last whiteboard restores both window methods');

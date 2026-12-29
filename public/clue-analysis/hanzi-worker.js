@@ -18,45 +18,35 @@ async function loadComponentDictionary() {
 self.onmessage = async ({ data }) => {
   try {
     const { text, mode } = data;
-    if (typeof text !== 'string' || !text.trim() || text.length > 2000)
+    if (typeof text !== 'string' || !text.trim() || text.length > 4000 || [...text].length > 2000)
       throw Error('汉字分析接受 1–2000 个字符。');
     const cc = self.cnchar;
     let output;
     if (mode === 'properties' || mode === 'component') {
+      const { componentMatches, hanziProperties } = await import('../round1/hanzi-components.js');
       const dict = await loadComponentDictionary();
       if (mode === 'component') {
-        const { componentMatches } = await import('../round1/hanzi-components.js');
         output = componentMatches(dict, text).join(' ');
       } else {
         const { pinyin } = await import('../vendor/round1/pinyin-pro/dist/index.mjs');
-        const characters = [...text].filter((character) => /\p{Script=Han}/u.test(character));
-        const readings = pinyin(characters.join(''), { type: 'array', toneType: 'num' });
-        output = characters
-          .map((character, index) => {
-            const code = cc.code(character)[0] || {};
+        output = hanziProperties(text, { pinyin, cc, dict }, 2000)
+          .map((row) => {
             return [
-              `${character}　${readings[index]}　${cc.stroke(character)} 笔`,
-              '部首：' + (cc.radical(character)[0]?.radical || '未收录'),
-              '笔顺：' + (cc.stroke(character, 'order', 'name')[0]?.join(' → ') || '未收录'),
-              '结构：' + (dict.get(character)?.decomposition || '未收录'),
-              '四角：' + (code.sijiao || '未收录'),
-              '仓颉：' + (code.cangjie || '未收录'),
-              '五笔：' + ((cc.code.fiveStroke(character) || []).join('/') || '未收录'),
-              '码点：U+' + character.codePointAt(0).toString(16).toUpperCase(),
+              `${row.character}　${row.pinyin || '拼音未收录'}　${row.stroke ? row.stroke + ' 笔' : '笔画未收录'}`,
+              '部首：' + (row.radical || '未收录'),
+              '笔顺：' + (row.order || '未收录'),
+              '结构：' + row.decomposition,
+              '四角：' + (row.sijiao || '未收录'),
+              '仓颉：' + (row.cangjie || '未收录'),
+              '五笔：' + (row.fiveStroke || '未收录'),
+              '码点：' + row.unicode,
             ].join('\n');
           })
           .join('\n\n');
       }
     } else if (mode === 'sound') {
-      const value = text.normalize('NFC').toLowerCase();
-      output = [
-        ...new Set(
-          cc.spellToWord(
-            value,
-            ...(/[0-5āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/u.test(value) ? [] : ['alltone']),
-          ),
-        ),
-      ].join(' ');
+      const { lookupPinyin } = await import('../round1/hanzi-components.js');
+      output = lookupPinyin(cc, text);
     } else if (mode === 'stroke') {
       const count = Number(text);
       if (!Number.isInteger(count) || count < 1 || count > 64) throw Error('笔画数须为 1–64。');
@@ -123,6 +113,11 @@ self.onmessage = async ({ data }) => {
       result: { artifact: { type: 'text', text: output }, eligible: Boolean(output) },
     });
   } catch (error) {
-    self.postMessage({ error: error.message || String(error) });
+    self.postMessage({
+      error:
+        error.code === 'INPUT_INVALID'
+          ? { code: error.code, message: error.message }
+          : error.message || String(error),
+    });
   }
 };

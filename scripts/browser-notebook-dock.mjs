@@ -101,6 +101,15 @@ try {
     await page.locator('#notebook-title').fill('并排线索');
     const editor = page.locator('#notebook-editor .vditor-ir [contenteditable=true]');
     await editor.fill('第一条记录');
+    await editor.press('End');
+    await page.keyboard.press('Control+k');
+    await page.keyboard.insertText('链接标题');
+    assert.match(await editor.innerText(), /第一条记录\[链接标题\]\(https:\/\/\)/);
+    assert.equal(await page.locator('#workspace-search-input').inputValue(), '');
+    assert.equal(
+      await page.locator('#workspace-search-input').getAttribute('aria-expanded'),
+      'false',
+    );
     await page.waitForFunction(
       () => document.querySelector('#notebook-status').textContent === '已保存到本机',
     );

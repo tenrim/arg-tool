@@ -89,10 +89,10 @@ async function run(profile, text, options) {
       })(text);
     } else {
       const { pinyin } = await import('../vendor/round1/pinyin-pro/dist/index.mjs');
-      output = pinyin(
-        text,
-        options.mode === 'pinyin' ? {} : { pattern: options.mode, toneType: 'none' },
-      );
+      const { contextualPinyin, pinyinColumn } = await import('../round1/hanzi-resources.js');
+      const syllables = options.mode === 'pinyin';
+      const rows = contextualPinyin(text, pinyin, syllables ? 'symbol' : 'none');
+      output = pinyinColumn(rows, syllables ? 'result' : options.mode);
     }
   } else if (profile.engine === 'mapping') {
     const result = runKeyboard(options.mapping === 'ninekey' ? 'ninekey' : 'qwerty', text, {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { selectPanelTask, recentToolSelection } from '../public/capabilities/task-selection.js';
 import { readFile } from 'node:fs/promises';
 import { createRegistry } from '../public/capabilities/registry.js';
+import { toolGroups } from '../public/navigation.js';
 
 const entries = [
   {
@@ -110,6 +111,77 @@ test('invalid, hidden or foreign remembered tasks never select an aggregate view
     ),
     {},
   );
+});
+
+test('legacy paths select their registered task, group member or operation before panel history', async () => {
+  const actual = createRegistry(
+    JSON.parse(
+      await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url)),
+    ),
+  );
+  const options = { remembered: { id: 'native:ascii' }, operation: 'From Base64' };
+  for (const [path, id] of [
+    ['text', 'native:cyberchef'],
+    ['pipeline', 'native:cyberchef'],
+    ['file/hex', 'native:hex-editor'],
+    ['mathlab/maths', 'native:qalculate'],
+    ['mathlab/units', 'native:units-everyday'],
+    ['basics/radix', 'native:radix'],
+    ['basics/letters', 'native:a1z26'],
+    ['basics/characters', 'native:utf8'],
+    ['basics/escapes', 'native:escape-hex'],
+    ['audio/play', 'native:audio-play'],
+    ['instruments', 'native:audio-play'],
+    ['audio/music', 'native:audio-music'],
+    ['qrrepair', 'native:image-qr'],
+  ]) {
+    const { entry } = selectPanelTask(actual, path, options);
+    assert.equal(entry.variantId || entry.id, id, path);
+  }
+  for (const path of [
+    'basics/ascii',
+    'audio/signal',
+    'encoding/webencoding',
+    'encoding/symbolic',
+    'textlab/compare',
+    'textlab/extract',
+    'datalab/charts',
+    'image/imageColour',
+    'image/imageMake',
+    'file/compression',
+    'audio/audio',
+  ]) {
+    const { entry, op } = selectPanelTask(actual, path, options);
+    assert.equal(entry.route, path);
+    assert.notEqual(entry.listed, false);
+    if (entry.open.kind === 'operation') assert.equal(actual.operationTargets.get(op).route, path);
+  }
+  assert.deepEqual(selectPanelTask(actual, 'basics/unknown', options), {});
+  assert.deepEqual(selectPanelTask(actual, 'knowledge/reference', options), {});
+  assert.deepEqual(
+    selectPanelTask(
+      { ...registry, entries: entries.map((entry) => ({ ...entry, listed: false })) },
+      'encoding/base',
+      options,
+    ),
+    {},
+  );
+});
+
+test('each registered tool bookmark resolves to a visible destination, even after consolidation', async () => {
+  const actual = createRegistry(
+    JSON.parse(
+      await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url)),
+    ),
+  );
+  for (const [path] of toolGroups.flatMap((group) => group.items)) {
+    if (path.split('/')[0] === 'knowledge') continue;
+    const { entry } = selectPanelTask(actual, path);
+    assert.ok(entry && entry.listed !== false && entry.open.panel, path);
+  }
+  const { entry } = selectPanelTask(actual, 'mathlab', { operation: 'Analyse UUID' });
+  assert.equal(entry.id, 'op:Analyse%20UUID');
+  assert.deepEqual(selectPanelTask(actual, 'mathlab/missing'), {});
 });
 
 test('consolidated native topics restore the actual remembered mode across transient resolved objects', async () => {

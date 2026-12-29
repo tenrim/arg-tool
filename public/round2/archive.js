@@ -4,6 +4,11 @@ import { ZIP_NAME_ENCODINGS } from './archive-engine.js';
 import { $, field, area, button, status, action, setStatus, download } from '../round1/common.js';
 import { hexDump } from '../media.js';
 import { surface, source, workerJob } from './common.js';
+function textPreview(bytes) {
+  // Only an artificial boundary may leave a trailing UTF-8 sequence pending.
+  const part = bytes.subarray(0, 8192);
+  return new TextDecoder().decode(part, { stream: part.length < bytes.length });
+}
 export function initArchive(panel, getFile) {
   const node = surface(
     `<h2>压缩包与内容检查</h2><div class="r1-controls">${button('archive-list', '读取压缩包目录', true)}${field('文件条目', `<select id="archive-entry"><option value="">尚未读取目录</option></select>`)}${button('archive-extract', '解开所选条目')}${button('archive-stop', '停止')}</div>${status('archive-status')}<p id="archive-summary" class="r2-summary"></p>${field('条目预览（最多 8 KB，文本按 UTF-8 解码）', area('archive-output', '', 10))}<div class="r1-controls">${button('archive-text', '文本预览')}${button('archive-hex', '十六进制预览')}${button('archive-download', '下载解压文件')}</div><div class="rule"></div><h2>创建 ZIP</h2>${field('选择文件（1–200 个，合计最多 32 MB）', `<input id="archive-create-files" type="file" multiple>`)}<div class="r1-controls">${button('archive-create', '打包并下载 ZIP', true)}</div>`,
@@ -73,13 +78,16 @@ export function initArchive(panel, getFile) {
       for (const e of result.entries)
         $('archive-entry').add(
           uiOption(
-            `${e.name} · ${e.size === null ? '大小待读取' : e.size + ' 字节'}${e.encrypted ? ' · 已加密' : ''}${e.directory ? ' · 目录' : ''}`,
+            `#${e.index + 1} · ${e.name} · ${e.size === null ? '大小待读取' : e.size + ' 字节'}${e.encrypted ? ' · 已加密' : ''}${e.directory ? ' · 目录' : ''}`,
             e.index,
           ),
         );
       setStatus(
         'archive-status',
-        `已读取 ${result.type.toUpperCase()} · ${result.entries.length} 项。请选择文件解开。`,
+        `已读取 ${result.type.toUpperCase()} · ${result.entries.length} 项。请选择文件解开。` +
+          (result.entries.some((e) => e.legacy)
+            ? `部分文件名无 Unicode 标记，按 ${encoding.value.toUpperCase()} 读取。若中文乱码，可选 GB18030 / GBK 后重新读取。`
+            : ''),
       );
     } catch (e) {
       if (gen === revision) throw e;
@@ -103,8 +111,9 @@ export function initArchive(panel, getFile) {
       if (gen !== revision) return;
       extracted = result;
       recording.publish(result);
-      $('archive-summary').textContent = `${result.name} · ${result.bytes.length} 字节 · 校验通过`;
-      $('archive-output').value = new TextDecoder().decode(result.bytes.slice(0, 8192));
+      $('archive-summary').textContent =
+        `#${Number($('archive-entry').value) + 1} · ${result.name} · ${result.bytes.length} 字节 · 校验通过`;
+      $('archive-output').value = textPreview(result.bytes);
       setStatus('archive-status', '解压完成，文件仅保留在浏览器中。');
     } catch (e) {
       if (gen === revision) throw e;
@@ -122,9 +131,7 @@ export function initArchive(panel, getFile) {
         download(extracted.bytes, extracted.name, 'application/octet-stream');
       else
         $('archive-output').value =
-          kind === 'hex'
-            ? hexDump(extracted.bytes, 8192)
-            : new TextDecoder().decode(extracted.bytes.slice(0, 8192));
+          kind === 'hex' ? hexDump(extracted.bytes, 8192) : textPreview(extracted.bytes);
     });
   action('archive-create', 'archive-status', async () => {
     cancel();

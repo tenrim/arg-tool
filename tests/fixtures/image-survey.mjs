@@ -14,6 +14,11 @@ export const xmp = Buffer.from(
   '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Label="MIST_PACKET_42"/></rdf:RDF></x:xmpmeta>',
 );
 
+export function withPngXmp(image) {
+  const metadata = chunk('iTXt', Buffer.concat([Buffer.from('XML:com.adobe.xmp\0\0\0\0\0'), xmp]));
+  return Buffer.concat([image.subarray(0, 33), metadata, image.subarray(33)]);
+}
+
 // Two tiny IFDs. The JPEG preview starts at 68, relative to the little-endian TIFF header.
 export function withAttachments(jpeg, thumb) {
   function app1(data) {

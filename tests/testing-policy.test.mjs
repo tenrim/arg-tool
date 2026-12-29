@@ -14,6 +14,17 @@ import {
 import { sourceFiles } from '../scripts/module-graph.mjs';
 
 const ids = (plan) => plan.checks.map((row) => row.id);
+test('the build-time retry component and its generator select the startup contract', async () => {
+  for (const file of [
+    'public/ui/startup-retry.js',
+    'scripts/ui-style-source.mjs',
+    'scripts/build-ui-styles.mjs',
+  ]) {
+    const selected = ids(await planChecks([file]));
+    for (const check of ['browser:startup', 'ui-policy', 'unit:tests/ui-policy.test.mjs'])
+      assert(selected.includes(check), file + ' missing ' + check);
+  }
+});
 test('sidebar selects its real regression and never unrelated engines or a full build', async () => {
   const plan = await planChecks(['public\\capabilities\\sidebar.js']);
   assert.deepEqual(plan.unknown, []);
@@ -49,10 +60,98 @@ test('metadata-only, pure engine, vendor and documentation changes have distinct
 test('changed test selects itself; unknown files fail closed; paths cannot leave the repository', async () => {
   const testPlan = await planChecks(['scripts/browser-basics.mjs']);
   assert(ids(testPlan).includes('browser:basics'));
-  const unknown = await planChecks(['public/new-tool.js']);
-  assert.deepEqual(unknown.unknown, ['public/new-tool.js']);
+  const textCases = await planChecks(['scripts/browser-chef-text.mjs']);
+  assert(ids(textCases).includes('browser:chef-compatibility'));
+  const unmapped = ['public/capabilities/native/typo.js', 'public/new-tool.js'];
+  const unknown = await planChecks(unmapped);
+  assert.deepEqual(unknown.unknown, unmapped);
   await assert.rejects(planChecks(['../private.js']), /inside the repository/);
   assert.equal((await planChecks([])).checks.length, 0);
+});
+test('拆分后的登记、转换会话和笔记模块仍能选中各自的实际检查', async () => {
+  const registry = [
+    'registry',
+    'registry-model',
+    'registry-index',
+    'registry-discovery',
+    'operation-entries',
+    'native-catalog',
+    'native-entries',
+    'native/codec',
+    'native/media',
+    'native/other',
+    'native/reference',
+  ].map((name) => 'public/capabilities/' + name + '.js');
+  const conversions = ['public/conversion-session.js', 'public/result-session.js'];
+  const notebook = ['page', 'session', 'capture-ui', 'files-ui', 'index-ui'].map(
+    (name) => 'public/notebook/' + name + '.js',
+  );
+  const graphics = ['page', 'session', 'picker-ui', 'sources', 'sources-ui'].map(
+    (name) => 'public/graphics/' + name + '.js',
+  );
+  const cases = [
+    [
+      registry,
+      ['browser:tool-mounts', 'browser:sidebar-routing', 'unit:tests/capabilities.test.mjs'],
+    ],
+    [
+      ['public/app.js', 'public/navigation.js', 'public/site-shell.js', 'public/tool-help.js'],
+      ['browser:tool-mounts'],
+    ],
+    [
+      conversions,
+      ['unit:tests/result-session.test.mjs', 'browser:basics', 'browser:expansion-result-state'],
+    ],
+    [
+      [
+        ...conversions,
+        'public/basics/session.js',
+        'public/expansion/session.js',
+        'public/capabilities/input-session.js',
+      ],
+      ['browser:retained-results'],
+    ],
+    [
+      notebook,
+      ['browser:notebook-continuity', 'browser:save-races', 'unit:tests/notebook.test.mjs'],
+    ],
+    [
+      graphics,
+      ['browser:notebook-continuity', 'browser:graphic-contracts', 'unit:tests/graphics.test.mjs'],
+    ],
+    [
+      ['public/graphics/mindmap-svg.js', 'public/graphics/page.css'],
+      ['browser:notebook-continuity', 'browser:graphics'],
+    ],
+    [
+      ['common', 'audio-page', 'screen-page', 'text-page', 'text-engine'].map(
+        (name) => 'public/fun-tools/' + name + '.js',
+      ),
+      ['browser:fun-tools', 'browser:fun-tools-advanced', 'browser:retained-results'],
+    ],
+    [
+      ['public/puzzle-codecs/workbench.js', 'public/puzzle-codecs/results.js'],
+      ['browser:puzzle-codecs', 'browser:retained-results'],
+    ],
+    [['scripts/architecture-policy.mjs', 'scripts/audit-architecture.mjs'], ['architecture']],
+    ...['tool-mounts', 'retained-results', 'notebook-continuity'].map((suite) => [
+      [browserFile(suite)],
+      ['browser:' + suite],
+    ]),
+    ...['result-session', 'notebook'].map((name) => [
+      ['tests/' + name + '.test.mjs'],
+      ['unit:tests/' + name + '.test.mjs'],
+    ]),
+  ];
+  const plan = await planChecks(cases.flatMap(([files]) => files));
+  assert.deepEqual(plan.unknown, []);
+  const checks = new Map(plan.checks.map(({ id, reasons }) => [id, reasons]));
+  for (const [files, expected] of cases)
+    for (const file of files)
+      for (const check of expected)
+        assert.ok(checks.get(check)?.includes(file), file + ' 缺少 ' + check);
+  assert(!checks.has('build'));
+  for (const suite of integrationBrowserSuites) assert(!checks.has('browser:' + suite));
 });
 test('Git discovery includes staged, unstaged, untracked, renamed and deleted paths', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'arg-impact-'));
@@ -99,6 +198,7 @@ test('every registered browser suite exists and full verification uses the same 
     'scripts/browser-host.mjs',
     'scripts/browser-help-placement.mjs',
     'scripts/browser-chef-worker.mjs',
+    'scripts/browser-chef-text.mjs',
     'scripts/browser-online-smoke.mjs',
   ]);
   const registered = new Set(allSuites.map(browserFile));
@@ -161,6 +261,15 @@ test('文件、预热、配方与跨页结果都有离线回归，真实图片�
   assert.deepEqual(survey.unknown, []);
   assert.ok(ids(survey).includes('browser:image-survey-local'));
   assert.ok(!ids(survey).includes('browser:image-survey'));
+  for (const [live, local] of [
+    ['coderunner-live', 'coderunner-server'],
+    ['forensics-live', 'forensics'],
+  ]) {
+    const selected = await planChecks(['scripts/browser-' + live + '.mjs']);
+    assert.deepEqual(selected.unknown, []);
+    assert.ok(ids(selected).includes('browser:' + local));
+    assert.ok(!ids(selected).includes('browser:' + live));
+  }
 });
 test('vendor license notices still select integrity; UI lifecycle imports retain motion coverage', async () => {
   const [notice, source, component] = await Promise.all([

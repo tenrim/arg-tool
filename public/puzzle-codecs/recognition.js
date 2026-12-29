@@ -6,6 +6,7 @@ import {
   wuyrNames,
   similar,
   fluteDirections,
+  gameRowBreak,
 } from './symbol-sets.js';
 
 // Shape hints only. The original converters validate the complete input in a worker.
@@ -16,22 +17,18 @@ const selectors = /[\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu;
 const proWord = /^[bdfghjklmnprstvz][aiou][bdfghjklmnprstvz][aiou][bdfghjklmnprstvz]$/i;
 
 function gameShapes(text, flat, add) {
-  if (
-    text.includes('\n') &&
-    flat.length >= 12 &&
-    /^[0-5●↑→↓←]+$/u.test(flat) &&
-    /[2-4●→↓←]/u.test(flat)
-  ) {
+  const multiline = gameRowBreak.test(text);
+  if (multiline && flat.length >= 12 && /^[0-5●↑→↓←]+$/u.test(flat) && /[2-4●→↓←]/u.test(flat)) {
     const rows = text
       .trim()
-      .split(/\r?\n/)
+      .split(gameRowBreak)
       .filter((s) => s.trim());
     if (rows.length % 2 === 0) add('noita-eyes', '成对的五方向行，按游戏三角形顺序读取。');
   }
-  if (text.includes('\n') && /^[01█■#·.□-]+$/u.test(flat) && /[1█#■]/u.test(flat)) {
+  if (multiline && /^[01█■#·.□-]+$/u.test(flat) && /[1█#■]/u.test(flat)) {
     const lines = text
       .trim()
-      .split(/\r?\n/)
+      .split(gameRowBreak)
       .map((s) => s.replace(/\s/g, ''))
       .filter(Boolean);
     const fits = (w, h) => lines.length % h === 0 && lines.every((s) => s.length % w === 0);

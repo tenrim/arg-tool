@@ -1,9 +1,17 @@
 // International Code of Signals, Pub.102 chapter 1 section 5.
 export function flagGroups(text, { direction = 'encode', substitutes = 'yes' } = {}) {
+  // Validate the original alphabet before Unicode case conversion can turn e.g. ß into SS.
+  const invalid = /[^a-zA-Z0-9.\s/]/u.exec(text);
+  if (invalid)
+    throw Error(
+      '第 ' +
+        ([...text.slice(0, invalid.index)].length + 1) +
+        ' 个字符不属于旗语。请使用 A–Z、0–9、句点，组间换行。',
+    );
   const groups = text
     .trim()
     .split(/[\r\n/]+/)
-    .filter(Boolean);
+    .filter((group) => group.trim());
   if (!groups.length) throw Error('请输入信号。');
   return groups.map((group) => {
     const incoming =
@@ -35,9 +43,14 @@ export function flagGroups(text, { direction = 'encode', substitutes = 'yes' } =
       }
       if (!/^[A-Z0-9]$/.test(token))
         throw Error('信号接受 A–Z、0–9、句点；解码代用旗写 R1／R2／R3，组间换行。');
-      current = /\d/.test(token) ? numbers : letters;
-      if (direction === 'encode' && substitutes === 'yes' && current.includes(token)) {
-        const index = current.findIndex(
+      const kind = /\d/.test(token) ? numbers : letters;
+      if (direction === 'encode' && substitutes === 'yes' && kind.includes(token)) {
+        // Pub. 102 §5.6: the preceding flag determines the class, ignoring CODE.
+        if (kind !== current)
+          throw Error(
+            '代用旗只能重复前一面旗所属类别的信号。请在重复的 ' + token + ' 前换行分组。',
+          );
+        const index = kind.findIndex(
           (value, i) => value === token && i < 3 && !used.has('R' + (i + 1)),
         );
         if (index < 0) throw Error('同一组的现有旗与三个代用旗不足，请明确分组后重试。');
@@ -45,10 +58,17 @@ export function flagGroups(text, { direction = 'encode', substitutes = 'yes' } =
         tokens.push(repeat);
         used.add(repeat);
       } else tokens.push(token);
+      current = kind;
       current.push(token);
       decoded.push(token);
     }
-    return { tokens, text: decoded.join('') };
+    const value = decoded.join('');
+    if (
+      direction === 'encode' &&
+      flagGroups(tokens.join(' '), { direction: 'decode' })[0].text !== value
+    )
+      throw Error('该旗组无法按原文还原，请换行分组后重试。');
+    return { tokens, text: value };
   });
 }
 const repeats = {

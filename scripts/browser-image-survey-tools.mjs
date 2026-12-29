@@ -25,10 +25,16 @@ try {
   const inputs = [png, Buffer.from('ffd8ff', 'hex'), gif({ count: 1 })];
   const seen = new Set();
   let posted;
+  const incomplete = {
+    result: { status: 'ok', output: 'File not completely recovered' },
+    files: [{ name: 'jpseek/jpseek.out', data: Buffer.from([1, 0, 255]).toString('base64') }],
+  };
   await page.route('**/api/forensics/run', (route) => {
     const req = route.request().postDataJSON();
     if (req.engine !== 'image-survey') {
       posted = req;
+      if (req.engine === 'jpseek')
+        return route.fulfill({ json: { complete: true, ...incomplete } });
       return route.fulfill({ json: { complete: true, files: [], result: { status: 'ok' } } });
     }
     const { steps, format } = surveyPlan(Buffer.from(req.data, 'base64'), req.options.depth);
@@ -47,6 +53,7 @@ try {
             step.engine === 'decomposer'
               ? [{ name: 'Red_bit_0.png', data: png.toString('base64') }]
               : [],
+          ...(step.engine === 'jpseek' ? incomplete : {}),
         },
       })),
       { type: 'end', finished: steps.length, total: steps.length, successful: steps.length - 1 },
@@ -101,9 +108,15 @@ try {
       await panel.locator('select').selectOption('deep');
       await panel.getByRole('button', { name: '上传并分析图片' }).click();
       const card = panel.getByRole('region', { name, exact: true });
-      await card
-        .getByText(step.engine === 'identify' ? '样图诊断失败' : '样图检查记录', { exact: true })
-        .waitFor();
+      if (step.engine === 'jpseek') {
+        await card.getByText('未能判定', { exact: true }).waitFor();
+        await card.getByText(/JPSeek 未能完整还原文件。已保留 3 字节/).waitFor();
+        assert.equal(await card.locator('a[download="jpseek.out"]').count(), 1);
+      } else {
+        await card
+          .getByText(step.engine === 'identify' ? '样图诊断失败' : '样图检查记录', { exact: true })
+          .waitFor();
+      }
       if (step.engine === 'decomposer') {
         for (const width of [1280, 768, 320]) {
           await page.setViewportSize({ width, height: 800 });
@@ -131,7 +144,15 @@ try {
           await target.getByRole('img', { name: '所选原图：' + filename }).waitFor();
         assert.equal(posted, undefined);
         await target.getByRole('button', { name: '上传并处理' }).click();
-        await target.getByText('处理完成，完整输出与文件已保留。', { exact: true }).waitFor();
+        if (step.engine === 'jpseek') {
+          await target.getByText(/JPSeek 未能完整还原文件。已保留 3 字节/).waitFor();
+          assert.match(
+            await target.getByRole('textbox', { name: '完整诊断输出' }).inputValue(),
+            /File not completely recovered/,
+          );
+          assert.equal(await target.locator('a[download="jpseek.out"]').count(), 1);
+        } else
+          await target.getByText('处理完成，完整输出与文件已保留。', { exact: true }).waitFor();
         assert.equal(posted.engine, step.engine);
         assert.equal(posted.data, buffer.toString('base64'));
         if (step.engine === 'stegoveritas') assert.equal(posted.options.mode, step.options.mode);

@@ -391,13 +391,12 @@
       field.options.string = { ...(field.options.string || {}), nullTerminated: false };
   }
 
-  function importEncodings(importModule) {
-    const roots = new Set();
+  function observeDefinitions(importModule, observe) {
     const define = Object.defineProperty;
     let active = true;
     Object.defineProperty = function (target, key, descriptor) {
       const result = Reflect.apply(define, this, arguments);
-      if (active && key === 'ownVariants' && Array.isArray(descriptor?.value)) roots.add(target);
+      if (active) observe(target, key, descriptor);
       return result;
     };
     try {
@@ -406,6 +405,13 @@
       active = false;
       Object.defineProperty = define;
     }
+  }
+
+  function importEncodings(importModule) {
+    const roots = new Set();
+    observeDefinitions(importModule, (target, key, descriptor) => {
+      if (key === 'ownVariants' && Array.isArray(descriptor?.value)) roots.add(target);
+    });
     let amf3, amf0, nulFields;
     try {
       amf3 = inspectAMF3(roots);
@@ -511,17 +517,6 @@
     installed.add(Operation.prototype);
   }
 
-  function patchExif(imageModule) {
-    const Operation = imageModule?.['Remove EXIF'];
-    if (!Operation || installed.has(Operation.prototype)) return;
-    const original = Operation.prototype.run;
-    Operation.prototype.run = function (...args) {
-      const result = original.apply(this, args);
-      return result instanceof Uint8Array ? Array.from(result) : result;
-    };
-    installed.add(Operation.prototype);
-  }
-
   function patchChiSquare(defaultModule) {
     const Operation = defaultModule?.['Chi Square'];
     if (!Operation || installed.has(Operation.prototype)) return;
@@ -547,30 +542,206 @@
     installed.add(prototype);
   }
 
+  function installTimeOperations(core, base) {
+    const load = () => import(new URL('./chef-tools/date-time.js', base).href);
+    const Translate = core?.['Translate DateTime Format'];
+    if (Translate && !installed.has(Translate.prototype)) {
+      const run = Translate.prototype.run;
+      let formatter;
+      const translate = (input, args) => run.call((formatter ||= new Translate()), input, args);
+      for (const name of ['Parse DateTime', 'Translate DateTime Format', 'DateTime Delta'])
+        adapt(core, name, async (...values) => (await load()).dateTime(name, translate, ...values));
+    }
+    adapt(core, 'To UNIX Timestamp', async (...values) => (await load()).toUnix(...values));
+    // The original numeric Dish conversion uses parseFloat before run().
+    typedInput(core, 'From UNIX Timestamp', 'string', async (...values) =>
+      (await load()).fromUnix(...values),
+    );
+  }
+
+  function installTextOperations(modules, base) {
+    const core = modules?.Default;
+    const load = () => import(new URL('./chef-tools/text-operations.js', base).href);
+    const text =
+      (name) =>
+      async (...values) =>
+        (await load())[name](...values);
+    adapt(core, 'Parse colour code', text('colourCode'));
+    adapt(core, 'From Charcode', text('fromCharcode'));
+    adapt(modules?.Regex, 'Extract email addresses', text('emailAddresses'));
+    typedInput(core, 'Unicode Text Format', utf8OrBytes, text('unicodeFormat'), 'ArrayBuffer');
+    typedInput(core, 'Hamming Distance', utf8OrBytes, async (input, args) =>
+      (await load()).hammingDistance(input, args, core['From Hex']),
+    );
+    for (const name of ['Head', 'Tail', 'Unique', 'Sort', 'Filter', 'Shuffle', 'File Tree']) {
+      const index = name === 'File Tree' ? 1 : 0;
+      adapt(name === 'Filter' ? modules?.Regex : core, name, (input, args, original) =>
+        args[index] === 'Nothing (separate chars)'
+          ? text('characterItems')(input, args, original)
+          : original(input, args),
+      );
+    }
+  }
+
+  // Run the same checks for a single task and an intermediate recipe step.
+  // Only load the parsers for operations that actually use them.
+  function installDataOperations(modules, base) {
+    const table =
+      (fn) =>
+      async (...args) => {
+        const data = await import(new URL('./chef-tools/structured-data.js', base).href);
+        return data[fn](...args);
+      };
+    const xml = (compact) => async (input, args) => {
+      const { xmlLayout } = await import(new URL('./chef-tools/xml-layout.js', base).href);
+      return xmlLayout(input, args, compact);
+    };
+    const core = modules?.Default;
+    for (const [name, fn] of [
+      ['JSON to CSV', 'jsonTable'],
+      ['JSON to YAML', 'toYaml'],
+    ]) {
+      const Operation = core?.[name];
+      if (!Operation || installed.has(Operation.prototype)) continue;
+      // Reading as JSON here would lose the original digits before run().
+      core[name] = class extends Operation {
+        constructor() {
+          super();
+          Object.defineProperty(this, 'inputType', { value: 'string' });
+        }
+      };
+      adapt(core, name, table(fn));
+    }
+    // csvRows owns the one optional file signature. Do not consume a second
+    // U+FEFF (the first column's data) at the byte/string boundary.
+    typedInput(core, 'CSV to JSON', literalText, table('csvToJson'));
+    adapt(core, 'YAML to JSON', table('fromYaml'));
+    adapt(modules?.Code, 'JSON Beautify', table('jsonLayout'));
+    adapt(modules?.Code, 'JSON Minify', table('jsonLayout'));
+    adapt(modules?.Code, 'XML Beautify', xml(false));
+    adapt(modules?.Code, 'XML Minify', xml(true));
+    // XPathExpression.mjs:53–61 ignores recoverable parser errors, which
+    // otherwise result in an incomplete node set (or a false zero matches).
+    adapt(modules?.Code, 'XPath expression', async (input, args, original) => {
+      const { checkXmlDocument } = await import(new URL('./chef-tools/xml-layout.js', base).href);
+      checkXmlDocument(input);
+      return original(input, args);
+    });
+    // Unlike DishJSON consumers, these operations parse a string themselves.
+    for (const [module, name] of [
+      [modules?.Code, 'JPath expression'],
+      [modules?.Code, 'Jsonata Query'],
+      [modules?.Serialise, 'BSON serialise'],
+    ]) {
+      adapt(module, name, async (input, args, original) => {
+        if (input) {
+          const { parseJson } = await import(new URL('./chef-tools/structured-data.js', base).href);
+          const document = parseJson(input, false);
+          // BSONSerialise.mjs:40–45 forwards JSON.parse to serialize().
+          // Its null root is treated as an empty document, unlike a null field.
+          if (
+            name === 'BSON serialise' &&
+            (!document || typeof document !== 'object' || Array.isArray(document))
+          )
+            throw Error(
+              'BSON 文档的最外层需要 JSON 对象。请把数组、空值或其他单值放在对象的字段中。',
+            );
+        }
+        return original(input, args);
+      });
+    }
+    // PHP strings carry byte lengths. Preserve UTF-8 for both directions,
+    // even if all characters happen to fit in Latin-1.
+    typedInput(core, 'PHP Serialize', 'JSON', table('phpSerialize'), 'ArrayBuffer');
+    typedInput(core, 'PHP Deserialize', 'string', table('phpDeserialize'), 'ArrayBuffer');
+  }
+
   // Recipe.mjs:207 asks Dish for the operation's declared input type before
   // run(). For these operations keep binary dishes intact and encode actual
   // strings as UTF-8, including U+0080–00FF (Utils.mjs:476–488 uses Latin-1).
-  const utf8OrBytes = Symbol('utf8OrBytes');
-  function byteInput(module, name, run) {
-    const Operation = module?.[name];
-    if (!Operation || installed.has(Operation.prototype)) return;
+  const utf8OrBytes = Symbol('utf8OrBytes'),
+    literalText = Symbol('literalText');
+  function installDishBoundary(base) {
+    if (!self.chef?.dish) return;
     const dish = Object.getPrototypeOf(self.chef.dish);
     if (!installed.has(dish)) {
       const get = dish.get;
+      // DishJSON.mjs:20 uses the same content-dependent binary string
+      // conversion as plain text. JSON always crosses byte boundaries as UTF-8,
+      // including a JSON result reused by another step of the same recipe.
+      const toBuffer = dish._toArrayBuffer;
+      dish._toArrayBuffer = function () {
+        if (this.type !== 6) return toBuffer.call(this);
+        this.value = new TextEncoder().encode(JSON.stringify(this.value, null, 4) ?? '').buffer;
+        return Promise.resolve();
+      };
       dish.get = function (type) {
+        // DishJSON.mjs:28 parses the original bytes as Number. Validate the
+        // source once before that narrowing, on every intermediate recipe
+        // step as well as single operations. Do not reparse an existing dish.
+        if ((type === 'JSON' || type === 6) && this.type !== 6) {
+          return import(new URL('./chef-tools/structured-data.js', base).href).then(
+            async ({ parseJson }) => {
+              const parsed = parseJson(await get.call(this, 'string'), false);
+              this.set(parsed, 6);
+              return parsed;
+            },
+          );
+        }
+        // Utils.byteArrayToUtf8 consumes a leading EF BB BF. In operations
+        // that enumerate/escape characters that scalar is itself a clue.
+        // Parsers that request literal text own their signature handling.
+        if (type === literalText) {
+          const bytes =
+            this.value instanceof ArrayBuffer
+              ? new Uint8Array(this.value)
+              : this.type === 0
+                ? this.value
+                : null;
+          if (bytes?.[0] === 239 && bytes[1] === 187 && bytes[2] === 191) {
+            try {
+              return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+                Array.isArray(bytes) ? new Uint8Array(bytes) : bytes,
+              );
+            } catch {
+              // A non-UTF-8 binary string must still use the original fallback.
+            }
+          }
+          return get.call(this, 'string');
+        }
         if (type !== utf8OrBytes) return get.call(this, type);
         if (this.type === 1) return new TextEncoder().encode(this.value).buffer;
         return get.call(this, 'ArrayBuffer');
       };
       installed.add(dish);
     }
+  }
+  function typedInput(module, name, inputType, run, outputType) {
+    const Operation = module?.[name];
+    if (!Operation || installed.has(Operation.prototype)) return;
     module[name] = class extends Operation {
       constructor() {
         super();
-        Object.defineProperty(this, 'inputType', { value: utf8OrBytes });
+        Object.defineProperty(this, 'inputType', { value: inputType });
+        if (outputType) {
+          // Operation.mjs:120–142 retains the original presentation type
+          // once initialized. Keep the final step in the same byte format.
+          if (this.presentType === this.outputType) this.presentType = outputType;
+          this.outputType = outputType;
+        }
       }
     };
-    adapt(module, name, run);
+    if (run) adapt(module, name, run);
+    else installed.add(module[name].prototype);
+  }
+
+  function unescapeString(input, args, original) {
+    // EscapeString uses jsesc, but Utils.parseEscapedChars in 11.5.0
+    // omits the backtick escape. Consume literal backslash pairs first.
+    return original(
+      input.replace(/\\(\\|`)/g, (match, ch) => (ch === '`' ? '\\x60' : match)),
+      args,
+    );
   }
 
   function encodeBase92(input, args, original) {
@@ -580,6 +751,51 @@
     for (let i = 0; i < bytes.length; i += 8192)
       text += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return original(text, args);
+  }
+
+  function encodeBase85(input, args, original) {
+    const encoded = original(input, args);
+    const tail = input.byteLength % 4;
+    if (!tail || new Uint8Array(input, input.byteLength - tail).some(Boolean)) return encoded;
+    // ToBase85.mjs:63–86 pads before choosing the "z" abbreviation. Ask
+    // the engine to identify Standard even for a fully expanded alphabet.
+    if (original(new ArrayBuffer(4), [args[0], false]) !== 'z') return encoded;
+    const end = args[1] ? encoded.length - 3 : encoded.length - 1;
+    return encoded[end] === 'z'
+      ? encoded.slice(0, end) + '!'.repeat(tail + 1) + encoded.slice(end + 1)
+      : encoded;
+  }
+
+  function swapBytes(input, args, original) {
+    const [format, width, pad] = args;
+    if (!Number.isSafeInteger(width) || width <= 0 || width > 32 * 1024 * 1024)
+      throw Error('字长需要是 1 至 33554432 之间的整数。');
+    if (format === 'Hex')
+      return new TextEncoder().encode(original(new TextDecoder().decode(input), args)).buffer;
+    // SwapEndianness.mjs:70–72,103–105 interprets Raw as a string twice.
+    // Reverse each *byte* span, including padding, without a Unicode round trip.
+    const size = pad ? Math.ceil(input.byteLength / width) * width : input.byteLength;
+    if (size > 32 * 1024 * 1024) throw Error('补齐后结果超过 32 MB，请缩小输入或字长。');
+    const output = new Uint8Array(size);
+    output.set(new Uint8Array(input));
+    if (width > 1) for (let i = 0; i < size; i += width) output.subarray(i, i + width).reverse();
+    return output.buffer;
+  }
+
+  function installCompression(module, base) {
+    const bytes = () => import(new URL('./chef-tools/lzma-bytes.js', base).href);
+    adapt(module, 'LZMA Compress', async (input, args, original) => {
+      const { withEndMarker } = await bytes();
+      return withEndMarker(await original(input, args));
+    });
+    adapt(module, 'LZMA Decompress', async (input) => {
+      // The original JS text heuristic has already collapsed C0 80 and
+      // E0 80 80 into the same value before the operation gets its result.
+      const { lzmaBytes } = await bytes();
+      return lzmaBytes(input, (count) =>
+        self.sendStatusMessage?.('已解压 ' + count / 1048576 + ' MiB'),
+      );
+    });
   }
 
   function railFence(input, args, original) {
@@ -616,6 +832,65 @@
     return original(normalized, args);
   }
 
+  function changeIpFormat(input, args, original) {
+    // ChangeIPFormat.mjs:64–79 uses parseInt on each token and later
+    // coerces the result to 32 bits. Check each entire field *before* that.
+    const lines = input.split(/\r\n?|\n/).map((value, index) => {
+      const line = value.trim();
+      if (!line) return '';
+      switch (args[0]) {
+        case 'Dotted Decimal': {
+          const parts = line.split('.');
+          if (parts.length === 4 && parts.every((n) => /^\d{1,3}$/.test(n) && Number(n) <= 255))
+            return line;
+          break;
+        }
+        case 'Decimal':
+          if (/^\d+$/.test(line) && Number(line) <= 0xffffffff) return line;
+          break;
+        case 'Octal': {
+          const octal = line.replace(/^0o/i, '');
+          if (/^[0-7]+$/.test(octal) && parseInt(octal, 8) <= 0xffffffff) return octal;
+          break;
+        }
+        case 'Hex':
+          if (/^(?:0x|\\x)?[\da-f]{2}(?:[\s,:-]*(?:0x|\\x)?[\da-f]{2}){3}$/i.test(line))
+            return line.replace(/(?:0x|\\x)|[\s,:-]/gi, '');
+          break;
+      }
+      throw Error(
+        '第 ' +
+          (index + 1) +
+          ' 行不是有效 IPv4 地址。请使用四段 0–255 的十进制数或指定进制的无符号 32 位值。',
+      );
+    });
+    return original(lines.join('\n'), args);
+  }
+
+  function parseUri(input, args, original) {
+    // ParseURI.mjs:36 uses a legacy URL parser. An authority is introduced
+    // by "//", independently of whether the reference includes a scheme.
+    const text = input.trim();
+    if (text.startsWith('//')) {
+      const result = original('http:' + text, args).replace(/^Protocol:\thttp:\n/, '');
+      return /^\/\/[^/?#]*(?:[?#]|$)/.test(text)
+        ? result.replace(/^Path name:\t\/\n/m, '')
+        : result;
+    }
+    const scheme = /^[a-z][a-z\d+.-]*:/i.exec(text)?.[0];
+    if (!scheme || text.startsWith('//', scheme.length)) return original(text, args);
+    const rest = text.slice(scheme.length);
+    const boundary = rest.search(/[?#]/);
+    const path = boundary < 0 ? rest : rest.slice(0, boundary);
+    return (
+      'Protocol:\t' +
+      scheme.toLowerCase() +
+      '\n' +
+      (path ? 'Path name:\t' + path + '\n' : '') +
+      (boundary < 0 ? '' : original(rest.slice(boundary), args))
+    );
+  }
+
   async function plist(input, args, original) {
     // DOMParser lives on the page. Ask the same parser as clue analysis to
     // prepare this exact step, even when previous recipe steps produced it.
@@ -638,17 +913,40 @@
 
   self.CyberChefOperationCorrections = Object.freeze({
     importEncodings,
-    apply(modules) {
-      byteInput(modules?.Default, 'To Base92', encodeBase92);
-      byteInput(modules?.Default, 'P-list Viewer', plist);
+    apply(modules, base) {
+      installDishBoundary(base);
+      installCompression(modules?.Compression, base);
+      installDataOperations(modules, base);
+      installTextOperations(modules, base);
+      typedInput(modules?.Default, 'To Base85', utf8OrBytes, encodeBase85);
+      typedInput(modules?.Default, 'Swap endianness', utf8OrBytes, swapBytes, 'ArrayBuffer');
+      typedInput(modules?.Default, 'To Base92', utf8OrBytes, encodeBase92);
+      typedInput(modules?.Default, 'P-list Viewer', utf8OrBytes, plist);
+      for (const name of ['To Charcode', 'Escape string', 'Escape Unicode Characters'])
+        typedInput(modules?.Default, name, literalText);
+      typedInput(modules?.Encodings, 'To HTML Entity', literalText);
+      typedInput(modules?.Default, 'Unescape string', literalText, unescapeString);
       adapt(modules?.Default, 'CRC Checksum', checksum);
       adapt(modules?.Default, 'IPv6 Transition Addresses', transition);
+      adapt(modules?.Default, 'Parse IPv6 address', (input, args, original) =>
+        transition(input.trim(), args, original),
+      );
+      adapt(modules?.Default, 'Change IP format', changeIpFormat);
+      adapt(modules?.URL, 'Parse URI', parseUri);
+      installTimeOperations(modules?.Default, base);
+      const coordinates = () => import(new URL('./chef-tools/coordinate-format.js', base).href);
+      adapt(modules?.Default, 'Haversine distance', async (input) =>
+        (await coordinates()).haversine(input),
+      );
+      adapt(modules?.Hashing, 'Convert co-ordinate format', async (...values) =>
+        (await coordinates()).convertCoordinates(...values),
+      );
       for (const direction of ['Encode', 'Decode'])
         adapt(modules?.Ciphers, 'Rail Fence Cipher ' + direction, railFence);
-      self.ChefWorkerCrypto?.apply(modules, adapt);
+      self.ChefWorkerCrypto?.apply(modules, adapt, utf8OrBytes);
       patchLSB(modules?.Image);
       patchChecksum(modules?.Crypto);
-      patchExif(modules?.Image);
+      self.ChefWorkerMedia?.apply(modules, adapt, dimensions, pngDimensions);
       patchChiSquare(modules?.Default);
     },
   });

@@ -34,6 +34,17 @@ export function checkImageSize(op, args, inputBytes, dimensions) {
   }
   if (op === 'Generate QR Code') {
     if (inputBytes > 2953) throw Error('二维码输入过长，请缩短内容。');
-    check((177 + args[2] * 2) * args[1], (177 + args[2] * 2) * args[1]);
+    const [, size, margin] = args;
+    if (
+      !Number.isInteger(size) ||
+      size < 1 ||
+      size > 32 ||
+      !Number.isInteger(margin) ||
+      margin < 0 ||
+      margin > 64
+    )
+      throw Error('二维码像素尺寸需为 1–32，留白需为 0–64 个模块，均须为整数。');
+    // The worker measures the actual symbol with the same encoder before
+    // allocating the requested PNG. Vector formats have no raster budget.
   }
 }

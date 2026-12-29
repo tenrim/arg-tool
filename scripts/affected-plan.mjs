@@ -107,14 +107,19 @@ export async function planChecks(files, { unitOnly = false, staticOnly = false }
       addBrowser('knowledge-loading', file);
       continue;
     }
-    if (/^scripts\/(?:build-ui-styles|ui-style-source)\.mjs$/.test(file)) {
+    if (
+      file === 'public/ui/startup-retry.js' ||
+      /^scripts\/(?:build-ui-styles|ui-style-source)\.mjs$/.test(file)
+    ) {
       ui(file);
       addUnit('ui-policy', file);
+      addBrowser('startup', file);
       continue;
     }
     if (file === 'scripts/browser-test-site.mjs') {
       addUnit('browser-test-site', file);
       for (const name of [
+        'tool-mounts',
         'notebook-management',
         'notebook-storage',
         'notebook-links',

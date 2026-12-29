@@ -1,4 +1,4 @@
-import { newId, validateNote, escapeMarkdown } from './model.js';
+import { newId, noteTitle, validateNote, escapeMarkdown, rebindNoteLinks } from './model.js';
 import { mapAttachmentURLs } from './references.js';
 import {
   drawingsIn,
@@ -6,6 +6,7 @@ import {
   encodeDrawing,
   isDrawing,
   putDrawing,
+  nextDrawingVersion,
 } from '../graphics/model.js';
 
 export function searchableText(note) {
@@ -50,57 +51,40 @@ export function sortNotes(notes, { folder = '', tag = '', sort = 'updated' } = {
               : b.updated.localeCompare(a.updated)),
     );
 }
-export function cloneNote(note, { imported = false } = {}) {
+export function cloneNote(
+  note,
+  { imported = false, mapping = new Map([[note.id, newId()]]) } = {},
+) {
   const next = structuredClone(note),
-    id = newId();
+    id = mapping.get(note.id);
   next.id = id;
-  next.title = note.title.slice(0, 110) + (imported ? '（导入）' : '（副本）');
+  const suffix = imported ? '（导入）' : '（副本）';
+  next.title =
+    imported && note.title.length + suffix.length > 120
+      ? note.title
+      : noteTitle(note.title, suffix);
   next.revision = 0;
   next.created = next.updated = new Date().toISOString();
-  // IDs of assets are scoped to their owning note. Keeping them preserves every
-  // reference inside diagrams and Markdown, while remapping self note links.
-  next.markdown = next.markdown.split('notebook-note:' + note.id).join('notebook-note:' + id);
-  next.history = (next.history || []).map((h) => ({
-    ...h,
-    id,
-    markdown: h.markdown.split('notebook-note:' + note.id).join('notebook-note:' + id),
-  }));
-  return validateNote(next);
+  for (const old of next.history || []) old.id = id;
+  return validateNote(rebindNoteLinks(next, mapping));
 }
-export function cloneImportedNotes(notes) {
-  const copies = notes.map((n) => cloneNote(n, { imported: true })),
-    mapping = new Map(notes.map((n, i) => [n.id, copies[i].id]));
-  const rewrite = (note) => {
-    note.markdown = note.markdown.replace(/notebook-note:([a-z0-9-]+)/gi, (url, id) =>
-      mapping.has(id) ? 'notebook-note:' + mapping.get(id) : url,
-    );
-    for (const a of note.assets.filter(isDrawing)) {
-      let d;
-      try {
-        d = decodeDrawing(a);
-      } catch {
-        continue;
-      }
-      for (const s of d.sources) if (mapping.has(s.noteId)) s.noteId = mapping.get(s.noteId);
-      if (d.kind === 'whiteboard')
-        for (const e of d.scene.elements) {
-          const target = e.link?.match(/^notebook-note:(.+)$/)?.[1];
-          if (mapping.has(target)) e.link = 'notebook-note:' + mapping.get(target);
-        }
-      else {
-        const visit = (n) => {
-          const target = n.hyperLink?.match(/^notebook-note:(.+)$/)?.[1];
-          if (mapping.has(target)) n.hyperLink = 'notebook-note:' + mapping.get(target);
-          (n.children || []).forEach(visit);
-        };
-        visit(d.scene.nodeData);
-      }
-      a.bytes = encodeDrawing(d);
-    }
-    (note.history || []).forEach(rewrite);
-    return note;
+export function cloneImportedNotes(notes, mapping = new Map(notes.map((n) => [n.id, newId()]))) {
+  return notes.map((n) => cloneNote(n, { imported: true, mapping }));
+}
+export function restoreNoteVersion(note, version) {
+  const next = {
+    ...structuredClone(version),
+    revision: note.revision,
+    updated: new Date().toISOString(),
+    history: note.history,
   };
-  return copies.map(rewrite);
+  const current = new Map(drawingsIn(note).map(({ drawing }) => [drawing.id, drawing.revision]));
+  const assets = new Map(next.assets.map((asset) => [asset.id, asset]));
+  for (const { drawing } of drawingsIn(next)) {
+    const revision = Math.max(drawing.revision, current.get(drawing.id) || 0);
+    assets.get(drawing.id).bytes = encodeDrawing(nextDrawingVersion(drawing, revision));
+  }
+  return validateNote(next);
 }
 export function removeAsset(note, id) {
   const next = structuredClone(note),
@@ -109,11 +93,7 @@ export function removeAsset(note, id) {
   next.assets = next.assets.filter((a) => !ids.has(a.id));
   next.markdown = mapAttachmentURLs(
     next.markdown,
-    new Map([...ids].map((i) => ['notebook-asset:' + i, '#removed-attachment'])),
-  );
-  next.markdown = next.markdown.replace(
-    /!?\[([^\]\n]*)\]\(#removed-attachment\)/g,
-    '[已移除附件：$1]',
+    new Map([...ids].map((i) => ['notebook-asset:' + i, null])),
   );
   // Only exact attachment destinations change; literal puzzle text stays intact.
   return validateNote(next);
@@ -126,12 +106,18 @@ export function copyDrawing(note, id, target, { move = false } = {}) {
     id: newId(),
     previewId: newId(),
     revision: 0,
-    title: move ? entry.drawing.title : entry.drawing.title.slice(0, 110) + '（副本）',
+    title: move ? entry.drawing.title : noteTitle(entry.drawing.title, '（副本）'),
   };
   const preview = note.assets.find((a) => a.id === entry.drawing.previewId)?.bytes;
   return putDrawing(target, drawing, { preview, expectedRevision: 0 }).note;
 }
 export const noteLink = (note) => `[${escapeMarkdown(note.title)}](notebook-note:${note.id})`;
 export function noteLinks(note) {
-  return [...note.markdown.matchAll(/\]\(notebook-note:([a-z0-9-]+)\)/gi)].map((m) => m[1]);
+  const ids = new Set();
+  mapAttachmentURLs(note.markdown, {
+    get(url) {
+      if (url.startsWith('notebook-note:')) ids.add(url.slice('notebook-note:'.length));
+    },
+  });
+  return [...ids];
 }

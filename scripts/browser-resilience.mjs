@@ -100,8 +100,18 @@ try {
     canvas.width = image.width;
     canvas.height = image.height;
     canvas.getContext('2d').drawImage(image, 0, 0);
+    image.close();
+    const {
+      data: pixels,
+      width,
+      height,
+    } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
     const { ImageInspector } = await import('./image-inspect.js');
-    return new ImageInspector().run('qr', { width: 1, height: 1 }, { source: 'view', canvas });
+    return new ImageInspector().run(
+      'qr',
+      { width: 1, height: 1 },
+      { source: 'view', view: { pixels, width, height } },
+    );
   });
   assert.equal(qr.text, 'DIMENSION CHECK');
   await page.evaluate(() => (location.hash = 'video'));

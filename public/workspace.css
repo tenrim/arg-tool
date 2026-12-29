@@ -886,6 +886,9 @@ body.site-ui {
   background: var(--bg-deep);
   padding: 0 12px;
   min-width: 0;
+  container: tool-rail / size;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .rail-collapsed .layout > .workbench-sidebar {
   display: none;
@@ -1065,11 +1068,25 @@ body.site-ui {
 .workbench-drawer .rail-close {
   display: inline-flex;
 }
+/* Pinch zoom and the on-screen keyboard shrink the drawer independently of
+   the layout viewport. Switch scrolling based on the rail's actual height. */
+@container tool-rail (max-height: 440px) {
+  .workbench-sidebar > * {
+    flex: none;
+  }
+  .workbench-sidebar > .rail-scroll {
+    overflow: visible;
+  }
+}
 
 /* Searchable, categorized cards are an overlay so current work is preserved. */
 .tool-directory {
   --ui-dialog-gap: 24px;
-  width: min(1080px, calc(100vw - 48px));
+  --directory-width: var(--ui-viewport-width, var(--ui-exit-width, 100vw));
+  --directory-left: var(--ui-viewport-left, var(--ui-exit-left, 0px));
+  left: var(--directory-left);
+  right: calc(100% - var(--directory-left) - var(--directory-width));
+  width: min(1080px, calc(var(--directory-width) - 2 * var(--ui-dialog-gap)));
   height: min(
     780px,
     calc(var(--ui-viewport-height, var(--ui-exit-height, 100dvh)) - 2 * var(--ui-dialog-gap))
@@ -1085,6 +1102,12 @@ body.site-ui {
 }
 .tool-directory[open] {
   display: flex;
+  container: tools / size;
+  padding-inline: clamp(
+    4px,
+    calc(var(--directory-width) / 10 - 16px),
+    var(--directory-padding, 24px)
+  );
 }
 .tool-directory > :not(.directory-results) {
   flex-shrink: 0;
@@ -1470,8 +1493,8 @@ body.site-ui {
   }
 
   .tool-directory {
-    --ui-dialog-gap: 12px;
-    width: calc(100vw - 24px);
+    --ui-dialog-gap: clamp(4px, calc(var(--directory-width) / 10 - 12px), 12px);
+    --directory-padding: 16px;
     padding: 16px;
     border-radius: 10px;
   }
@@ -1666,6 +1689,101 @@ body.site-ui {
   max-height: min(480px, 65dvh);
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* Fit the directory to the actual dialog, including a virtual keyboard
+   that shrinks only the visual viewport. Keep both filters and a full
+   result reachable without scrolling a second, outer list. */
+@media (max-height: 540px) {
+  .tool-directory[open] {
+    --ui-dialog-gap: 6px;
+    --directory-padding: 10px;
+    padding-block: 4px;
+  }
+}
+@container tools (max-height: 480px) or (max-width: 280px) {
+  .directory-header {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .directory-header .directory-heading {
+    display: contents;
+  }
+  .directory-header .directory-title p {
+    display: none;
+  }
+  .site-ui .directory-header .directory-title h2 {
+    font-size: 16px;
+  }
+  .directory-header .app-icon-button {
+    grid-area: 1 / 3;
+  }
+  .directory-header .directory-search {
+    grid-area: 1 / 2;
+    min-width: 0;
+    padding-inline: 6px;
+  }
+  .site-ui.workbench-app .tool-directory :is(.directory-filters, .directory-group-index) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
+    min-height: 44px;
+    margin: 0;
+    padding: 3px 0;
+  }
+  .tool-directory :is(.directory-filters, .directory-group-index) button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .tool-directory .directory-toolbar {
+    margin: 0;
+  }
+  .tool-directory .directory-results {
+    min-height: 72px;
+  }
+}
+@container tools (max-height: 246px) and (min-width: 330px) {
+  .directory-choices {
+    display: flex;
+    gap: 12px;
+  }
+  .directory-choices > * {
+    min-width: 0;
+    flex: 1;
+  }
+  .tool-directory .directory-results {
+    min-height: 64px;
+  }
+}
+@container tools (max-width: 500px) {
+  .site-ui.workbench-app .tool-directory .directory-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container tools (max-width: 280px) {
+  .directory-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+  }
+  .directory-header .directory-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .directory-header .app-icon-button {
+    grid-area: 1 / 2;
+  }
+  .site-ui.workbench-app .directory-header .directory-search {
+    grid-area: 1 / 1;
+    padding-inline: 6px;
+  }
+  .directory-header .directory-search > svg {
+    display: none;
+  }
 }
 @media (min-width: 801px) {
   .workbench-app .workspace-search {

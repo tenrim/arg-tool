@@ -150,6 +150,19 @@ export function ByteGrid({
     else viewport.removeAttribute('aria-activedescendant');
   }
 
+  function revealSelection(scrollPage) {
+    const target = Math.min(offset, length - 1);
+    const cell = body.querySelector('[data-byte-view="hex"][data-offset="' + target + '"]');
+    if (!cell || !viewport.clientHeight) return;
+    const bounds = viewport.getBoundingClientRect();
+    const top = head.getBoundingClientRect().bottom;
+    const bottom = bounds.top + viewport.clientTop + viewport.clientHeight;
+    const rect = cell.getBoundingClientRect();
+    if (rect.top < top) viewport.scrollTop -= Math.ceil(top - rect.top);
+    else if (rect.bottom > bottom) viewport.scrollTop += Math.ceil(rect.bottom - bottom);
+    if (scrollPage) cell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   function select(value, { extend = false, focus = false, end: selectionEnd } = {}) {
     if (disposed) return;
     offset = Math.max(0, Math.min(length, Math.trunc(value) || 0));
@@ -159,18 +172,10 @@ export function ByteGrid({
       selectionEnd == null
         ? Math.min(length, Math.max(anchor, offset) + 1)
         : Math.max(start, Math.min(length, selectionEnd));
-    const nextPage = Math.floor(Math.min(Math.max(0, length - 1), offset) / capacity());
-    const changedPage = nextPage !== page;
-    page = nextPage;
+    page = Math.floor(Math.min(Math.max(0, length - 1), offset) / capacity());
     if (renderedPage !== page || renderedColumns !== columns) render();
     else updateSelection();
-    if (changedPage) viewport.scrollTop = 0;
-    else
-      viewport
-        .querySelector(
-          `[data-byte-view="hex"][data-offset="${Math.min(offset, Math.max(0, length - 1))}"]`,
-        )
-        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    revealSelection(true);
     if (focus) viewport.focus({ preventScroll: true });
     onSelectionChange?.({ offset, start, end, length: end - start });
   }
@@ -227,6 +232,7 @@ export function ByteGrid({
       columns = nextColumns;
       page = Math.floor(Math.min(Math.max(0, length - 1), offset) / capacity());
       render();
+      revealSelection(false);
     }
   });
   resize.observe(viewport);

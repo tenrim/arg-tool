@@ -1,4 +1,6 @@
 // Gregorian civil dates; never use the computer's local timezone for day maths.
+import { decimalInRange } from './decimal.js';
+
 const DAY = 86400000;
 export const leap = (year) => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 export const daysInMonth = (y, m) =>
@@ -26,17 +28,20 @@ export function dateText(ms) {
 }
 export const dayOfWeek = (ms) => ((new Date(ms).getUTCDay() + 6) % 7) + 1;
 export function integer(value, label, min = -10000000, max = 10000000) {
-  const n = Number(value);
-  if (String(value).trim() === '' || !Number.isSafeInteger(n) || n < min || n > max)
+  if (!decimalInRange(value, min, max, { integer: true }))
     throw Error(label + '须为 ' + min + ' 至 ' + max + ' 的整数。');
-  return n;
+  return Number(value);
 }
-export function shiftDate(value, { years = 0, months = 0, weeks = 0, days = 0 } = {}) {
+export function shiftDate(
+  value,
+  { years = 0, months = 0, weeks = 0, days = 0, subtract = false } = {},
+) {
   const a = civil(value);
-  years = integer(years, '年数', -9998, 9998);
-  months = integer(months, '月数', -119987, 119987);
-  weeks = integer(weeks, '周数');
-  days = integer(days, '天数');
+  const sign = subtract ? -1 : 1;
+  years = sign * integer(years, '年数', -9998, 9998);
+  months = sign * integer(months, '月数', -119987, 119987);
+  weeks = sign * integer(weeks, '周数');
+  days = sign * integer(days, '天数');
   const target = (a.y - 1 + years) * 12 + a.m - 1 + months,
     y = Math.floor(target / 12) + 1,
     m = (((target % 12) + 12) % 12) + 1;

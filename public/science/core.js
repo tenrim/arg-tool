@@ -31,8 +31,14 @@ export function astronomy(p, A) {
     offset = number(p.offset, -12, 14, 'UTC 时差'),
     date = new Date(Date.UTC(y, m - 1, d, h, mi) - offset * 3600000);
   const obs = new A.Observer(number(p.lat, -90, 90, '纬度'), number(p.lon, -180, 180, '经度'), 0);
+  // Astronomy Engine searches by new/full moon. A local contact or the
+  // eclipse peak can fall on either side of that phase, including across UTC midnight.
+  const start = new Date(date.getTime() - 86400000);
   if (p.event === 'local-eclipse') {
-    const eclipse = A.SearchLocalSolarEclipse(date, obs),
+    const candidate = A.SearchLocalSolarEclipse(start, obs),
+      started = candidate.partial_begin.time.date <= date,
+      ongoing = started && date < candidate.partial_end.time.date,
+      eclipse = started ? A.NextLocalSolarEclipse(candidate.peak.time, obs) : candidate,
       kinds = { partial: '偏食', annular: '环食', total: '全食' };
     const event = (e) =>
       e
@@ -44,17 +50,26 @@ export function astronomy(p, A) {
           e.altitude.toFixed(2) +
           '°'
         : '无此阶段';
+    const phases = (e, prefix = '') => [
+      [prefix + '初亏', event(e.partial_begin)],
+      [prefix + '全食／环食开始', event(e.total_begin)],
+      [prefix + '食甚', event(e.peak)],
+      [prefix + '全食／环食结束', event(e.total_end)],
+      [prefix + '复圆', event(e.partial_end)],
+    ];
     return {
-      title: '当地下一次日食',
+      title: ongoing ? '当地正在发生的日食与下一次日食' : '当地下一次日食',
       rows: [
         ['观测地点', obs.latitude + '°，' + obs.longitude + '°'],
         ['结果时区', 'UTC' + (offset >= 0 ? '+' : '') + offset],
-        ['类型', kinds[eclipse.kind] || eclipse.kind],
-        ['初亏', event(eclipse.partial_begin)],
-        ['全食／环食开始', event(eclipse.total_begin)],
-        ['食甚', event(eclipse.peak)],
-        ['全食／环食结束', event(eclipse.total_end)],
-        ['复圆', event(eclipse.partial_end)],
+        ...(ongoing
+          ? [
+              ['正在发生的日食', kinds[candidate.kind] || candidate.kind],
+              ...phases(candidate, '本次'),
+            ]
+          : []),
+        [ongoing ? '下一次日食类型' : '类型', kinds[eclipse.kind] || eclipse.kind],
+        ...phases(eclipse),
       ],
       note: '按指定地点计算；太阳高度为负的阶段在地平线以下。结果不计当地地形、云量等实际观测条件。',
     };
@@ -141,8 +156,10 @@ export function astronomy(p, A) {
     q = A.NextMoonQuarter(q);
   }
   const kinds = { partial: '偏食', annular: '环食', total: '全食', penumbral: '半影食' };
-  const solar = A.SearchGlobalSolarEclipse(date),
-    lunar = A.SearchLunarEclipse(date);
+  let solar = A.SearchGlobalSolarEclipse(start),
+    lunar = A.SearchLunarEclipse(start);
+  if (solar.peak.date <= date) solar = A.NextGlobalSolarEclipse(solar.peak);
+  if (lunar.peak.date <= date) lunar = A.NextLunarEclipse(lunar.peak);
   rows.push(
     ['下一次全球日食', `${stamp(solar.peak)} · ${kinds[solar.kind] || solar.kind}`],
     ['下一次月食', `${stamp(lunar.peak)} · ${kinds[lunar.kind] || lunar.kind}`],

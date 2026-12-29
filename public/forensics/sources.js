@@ -15,6 +15,7 @@ export function forensicSources(task) {
         'https://github.com/matt-way/jsBinarySchemaParser',
         'https://github.com/photopea/UPNG.js',
         'https://github.com/nodeca/pako',
+        'https://github.com/gchq/CyberChef',
         ...FORENSICS_TASKS.filter((t) => members.has(t.engine)).flatMap(forensicSources),
       ]),
     ];

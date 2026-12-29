@@ -2,6 +2,8 @@ import { takeWorker } from '../prepared-worker.js';
 import {
   element as uiElement,
   FilePicker,
+  setFilePickerFiles,
+  setTextareaValue,
   Toolbar,
   Table,
   setState,
@@ -36,8 +38,8 @@ export function initCodeRunner() {
     '代码运行',
     ` ${field('运行语言', `<select id="code-language">${options}</select>`)}<p data-tool-help class="help" id="code-language-note"></p><p id="code-runtime-status" role="status"></p>
  <div class="code-layout"><div class="surface code-editor-side"><div class="code-section-heading"><h2>代码</h2></div><div id="code-toolbar"><div id="code-file-actions"><input id="code-file" type="file" accept="text/*,.bf,.ook,.b93,.df,.ws,.mb,.py,.js,.lua,.sql">${button('code-save-source', '保存代码')}</div><div id="code-actions">${button('code-run', '运行', true)}${button('code-step', '单步')}${button('code-pause', '暂停')}${button('code-stop', '停止')}</div></div>
- <label class="sr-only" for="code-source">待运行的代码</label><textarea id="code-source" class="code-source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="code-language-note"></textarea>
- <div class="code-keypad" id="code-keypad" aria-label="代码符号快捷键"></div><div class="code-editor-meta"><span id="code-position">第 1 行，第 1 列</span><span>Ctrl / ⌘ + Enter 运行</span></div>
+ <label class="sr-only" for="code-source">待运行的代码</label><textarea id="code-source" class="code-source" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-describedby="code-language-note code-tab-help"></textarea>
+ <div class="code-keypad" id="code-keypad" aria-label="代码符号快捷键"></div><div class="code-editor-meta"><span id="code-position">第 1 行，第 1 列</span><span id="code-tab-help">Tab 插入制表符，先按 Esc 再按 Tab 移出代码框</span><span>Ctrl / ⌘ + Enter 运行</span></div>
  <details id="code-whitespace"><summary>空白显形</summary><pre id="code-visible" class="code-pre"></pre></details>
  <div id="code-stdin-wrap">${field('程序输入（标准输入）', '<textarea id="code-input" rows="4" spellcheck="false" placeholder="程序需要读取的内容，每行一项；不需要输入时留空。"></textarea>')}</div>
  <div id="code-db-wrap" hidden><div id="code-db-actions"><input type="file" id="code-db-file" accept=".db,.sqlite,.sqlite3,application/vnd.sqlite3">${button('code-db-clear', '使用空数据库')}</div><p class="help" id="code-db-info">空数据库</p></div>
@@ -51,8 +53,8 @@ export function initCodeRunner() {
     worker = null,
     timer = null,
     revision = 0,
-    fileRevision = 0,
-    dbRevision = 0,
+    reading = '',
+    original = null,
     busy = false,
     paused = false,
     finished = false,
@@ -127,21 +129,30 @@ export function initCodeRunner() {
     recording.setEnabled(!!resultLease);
     const hasOutput = !!lastOutput;
     for (const id of ['code-copy', 'code-save-output']) $(id).disabled = !hasOutput;
-    $('code-run').disabled = busy && !paused;
+    $('code-save-source').disabled = reading === 'source';
+    $('code-run').disabled = !!reading || (busy && !paused);
     $('code-run').textContent = paused
       ? '继续运行'
       : LANGUAGES[lang].runtime === 'server'
         ? '发送并运行'
         : '运行';
     $('code-step').hidden = !LANGUAGES[lang].step;
-    $('code-step').disabled = busy && !paused;
+    $('code-step').disabled = !!reading || (busy && !paused);
     $('code-pause').hidden = !LANGUAGES[lang].step;
     $('code-pause').disabled = !busy || paused;
     $('code-stop').disabled = !worker;
     $('code-db-save').disabled = !dbResult;
   }
-  function invalidate(text = '') {
+  function showDiagnostics(text, failed) {
+    const wrap = $('code-error-wrap');
+    wrap.querySelector('h3').textContent = failed ? '错误与诊断' : '运行信息与诊断';
+    $('code-error').classList.toggle('code-error', failed);
+    $('code-error').textContent = text;
+    wrap.hidden = false;
+  }
+  function invalidate(text = '', pendingFile = '') {
     revision++;
+    reading = pendingFile;
     terminate();
     finished = false;
     resultLease = null;
@@ -212,16 +223,20 @@ export function initCodeRunner() {
   function insert(text) {
     const [start, end] = selection;
     source.focus();
-    source.setRangeText(text, start, end, 'end');
-    source.dispatchEvent(new Event('input'));
-    position();
+    source.setSelectionRange(start, end);
+    // Native editing keeps the replacement in the textarea's undo history.
+    if (!document.execCommand?.('insertText', false, text)) {
+      source.setRangeText(text, start, end, 'end');
+      source.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   }
   function choose() {
-    drafts.set(lang, { code: source.value, input: input.value });
+    drafts.set(lang, { code: source.value, input: input.value, original });
     lang = $('code-language').value;
     const saved = drafts.get(lang) || { code: '', input: '' };
-    source.value = saved.code;
-    input.value = saved.input;
+    setTextareaValue(source, saved.code);
+    setTextareaValue(input, saved.input);
+    original = saved.original ?? null;
     source.placeholder = LANGUAGES[lang].hint;
     $('code-language-note').textContent = LANGUAGES[lang].note;
     $('code-runtime-status').textContent =
@@ -245,7 +260,7 @@ export function initCodeRunner() {
       controls();
     }, milliseconds);
   }
-  function renderState(s = {}, range) {
+  function renderState(s = {}, range, kind) {
     const root = $('code-state');
     root.replaceChildren();
     const pre = (label, value) => {
@@ -257,7 +272,8 @@ export function initCodeRunner() {
       content.textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
       root.append(p, content);
     };
-    if (range) {
+    if (kind === 'done') $('code-next').textContent = '执行结束。';
+    else if (range) {
       let line = range.startLine + 1,
         col = (range.startCol || 0) + 1;
       if (lang === 'ook') {
@@ -267,7 +283,9 @@ export function initCodeRunner() {
         col = pos - head.lastIndexOf('\n');
       }
       $('code-next').textContent = `下一条指令：第 ${line} 行，第 ${col} 列`;
-    } else $('code-next').textContent = '执行结束。';
+    } else if (lang === 'malbolge' && Number.isInteger(s.c))
+      $('code-next').textContent = `下一条指令：内存地址 ${s.c}（寄存器 C）`;
+    else $('code-next').textContent = '下一条指令暂无可用的源码位置。';
     if (s.cells) {
       const tape = uiElement('div');
       tape.className = 'code-tape';
@@ -390,12 +408,12 @@ export function initCodeRunner() {
           $('code-output').value = lastOutput;
         }
         if (m.stderr || m.error) {
-          $('code-error-wrap').hidden = false;
-          $('code-error').textContent = [m.error && errorText(m.error), m.stderr]
-            .filter(Boolean)
-            .join('\n');
+          showDiagnostics(
+            [m.error && errorText(m.error), m.stderr].filter(Boolean).join('\n'),
+            m.kind === 'error' || Boolean(m.error),
+          );
         }
-        if (m.state) renderState(m.state, m.range);
+        if (m.state) renderState(m.state, m.range, m.kind);
         $('code-result-meta').textContent =
           `${LANGUAGES[lang].step ? `${m.steps || 0} 步 · ` : ''}${m.elapsed ?? 0} 毫秒${m.version ? ' · ' + m.version.split('\n')[0] : ''}`;
         if (m.kind === 'done') {
@@ -412,7 +430,9 @@ export function initCodeRunner() {
           terminate();
           finished = true;
           message('执行失败，请查看错误与诊断。', true);
-          $('code-result-meta').textContent = '执行失败 · 已保留此前输出';
+          $('code-result-meta').textContent = lastOutput
+            ? '执行失败 · 已保留本次运行的部分输出'
+            : '执行失败 · 没有标准输出';
           if (m.range)
             $('code-next').textContent =
               `错误位置：第 ${m.range.startLine + 1} 行，第 ${(m.range.startCol || 0) + 1} 列`;
@@ -430,8 +450,7 @@ export function initCodeRunner() {
         terminate();
         finished = true;
         message('运行环境加载或执行失败，请重新运行。', true);
-        $('code-error-wrap').hidden = false;
-        $('code-error').textContent = errorText(e.message);
+        showDiagnostics(errorText(e.message), true);
         controls();
       };
       worker.postMessage({
@@ -464,7 +483,17 @@ export function initCodeRunner() {
     controls();
   };
   $('code-language').onchange = choose;
+  // Chromium can target the last edited textarea for Undo even after Tab
+  // has moved focus to a toolbar button. Only edit a focused code draft.
+  source.addEventListener('beforeinput', (event) => {
+    if (
+      document.activeElement !== source &&
+      (event.inputType === 'historyUndo' || event.inputType === 'historyRedo')
+    )
+      event.preventDefault();
+  });
   source.addEventListener('input', () => {
+    original = null;
     invalidate();
     position();
     refreshVisible();
@@ -472,81 +501,93 @@ export function initCodeRunner() {
   input.oninput = () => invalidate();
   for (const event of ['click', 'keyup', 'select']) source.addEventListener(event, position);
   bindRunShortcut(source, $('code-run'));
+  let leaveOnTab = false;
+  source.addEventListener('blur', () => (leaveOnTab = false));
   source.onkeydown = (e) => {
-    if (e.isComposing) return;
-    if (e.key === 'Tab') {
+    const leave = leaveOnTab;
+    leaveOnTab = false;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') leaveOnTab = true;
+    if (e.key === 'Tab' && !leave) {
       e.preventDefault();
       selection = [source.selectionStart, source.selectionEnd];
       insert('\t');
     }
   };
   $('code-whitespace').ontoggle = refreshVisible;
-  $('code-file').onchange = async () => {
-    const ticket = ++fileRevision,
-      f = $('code-file').files[0];
+  async function openFile(picker) {
+    const f = picker.files[0],
+      isSource = picker === $('code-file');
     if (!f) return;
-    invalidate('正在读取代码文件…');
+    setFilePickerFiles(picker, null);
+    if (isSource) invalidate('正在读取代码文件…', 'source');
+    else invalidate('正在读取数据库…', 'database');
     const v = revision;
     try {
-      if (f.size > MAX_SOURCE) throw Error('代码文件最多 256 KB。');
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer());
-      if (ticket !== fileRevision || v !== revision) return;
-      source.value = text;
-      invalidate('代码已打开；请确认语言后运行。');
-      selection = [0, 0];
-      refreshVisible();
-      position();
-    } catch (e) {
-      if (ticket === fileRevision && v === revision) message('无法打开代码：' + errorText(e), true);
-    } finally {
-      $('code-file').value = '';
-    }
-  };
-  $('code-db-file').onchange = async () => {
-    const ticket = ++dbRevision,
-      f = $('code-db-file').files[0];
-    if (!f) return;
-    invalidate('正在读取数据库…');
-    const v = revision;
-    try {
-      if (f.size > 16 * 1024 * 1024) throw Error('数据库最多 16 MB。');
+      if (isSource && f.size > MAX_SOURCE) throw Error('代码文件最多 256 KB。');
+      if (!isSource && f.size > 16 * 1024 * 1024) throw Error('数据库最多 16 MB。');
       const bytes = new Uint8Array(await f.arrayBuffer());
-      if (ticket !== dbRevision || v !== revision) return;
-      if (new TextDecoder().decode(bytes.slice(0, 16)) !== 'SQLite format 3\0')
+      if (v !== revision) return;
+      if (isSource) {
+        // The interpreter reads the editor text. UTF-8 decoding strips the BOM
+        // and textarea normalizes CR/CRLF, so save the bytes with the unedited draft.
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        setTextareaValue(source, text);
+        original = { bytes, display: source.value };
+        refreshVisible();
+        position();
+        message('代码已打开；请确认语言后运行。');
+        return;
+      }
+      if (new TextDecoder().decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
         throw Error('不是普通 SQLite 3 数据库，或文件已加密。');
       db = bytes;
-      invalidate('数据库已载入，填写 SQL 后运行。');
+      message('数据库已载入，填写 SQL 后运行。');
       $('code-db-info').textContent =
         `${f.name} · ${f.size.toLocaleString()} 字节；原文件不会被修改。`;
     } catch (e) {
-      if (ticket === dbRevision && v === revision) message(errorText(e), true);
+      if (v === revision) message((isSource ? '无法打开代码：' : '') + errorText(e), true);
     } finally {
-      $('code-db-file').value = '';
+      if (v === revision) {
+        reading = '';
+        controls();
+      }
     }
-  };
+  }
+  $('code-file').onchange = (e) => openFile(e.currentTarget);
+  $('code-db-file').onchange = (e) => openFile(e.currentTarget);
   $('code-db-clear').onclick = () => {
-    dbRevision++;
     db = null;
     invalidate('已切换到空数据库。');
     $('code-db-info').textContent = '空数据库';
   };
-  $('code-save-source').onclick = () => download(source.value, '代码.' + LANGUAGES[lang].ext);
+  $('code-save-source').onclick = () =>
+    download(
+      original?.display === source.value ? original.bytes : source.value,
+      '代码.' + LANGUAGES[lang].ext,
+    );
   $('code-save-output').onclick = () => download(lastOutput, '代码运行结果.txt');
   $('code-db-save').onclick = () => {
     if (dbResult) download(dbResult, '运行结果.sqlite', 'application/vnd.sqlite3');
   };
   $('code-copy').onclick = async () => {
+    const version = revision,
+      task = worker,
+      text = lastOutput;
+    const current = () => version === revision && task === worker && text === lastOutput;
     try {
-      await copy(lastOutput);
-      message('输出已复制。');
+      if ((await copy(text, current)) && current()) message('输出已复制。');
     } catch (e) {
-      message(errorText(e), true);
+      if (current()) message(errorText(e), true);
     }
   };
   const onPanel = (e) => {
     if (e.detail.name !== 'code') invalidate();
   };
   const onPageHide = () => {
+    if (reading) return invalidate();
+    revision++;
     resultLease = null;
     terminate();
     controls();
@@ -554,8 +595,7 @@ export function initCodeRunner() {
   document.addEventListener('arg:panelchange', onPanel);
   window.addEventListener('pagehide', onPageHide);
   onDisconnect(panel, () => {
-    fileRevision++;
-    dbRevision++;
+    revision++;
     resultLease = null;
     terminate();
     recording.setEnabled(false);

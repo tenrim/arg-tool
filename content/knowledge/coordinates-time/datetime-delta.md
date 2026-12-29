@@ -29,23 +29,39 @@ sources:
     language: en
     kind: implementation
     locator: DateTime Delta：按 UTC 解析并依次加减 days、hours、minutes、seconds
+  - id: delta
+    title: UTC 日期加减中的小数天数
+    publisher: 迷雾工具箱
+    url: /chef-tools/date-time.js
+    language: zh-CN
+    kind: implementation
+    locator: dateTime 的 UTC 毫秒换算与输出
 ---
 
 ## 介绍
 <!-- sources: rfc, moment -->
 日期时间加减用既有时刻和一段增量得到另一个时刻。跨过午夜要进入邻日，跨过月末要用相邻月份的实际长度，跨年则要更新年份。
 
-## 按顺序施加量
-<!-- sources: moment, engine -->
-在当前处理里，日期按 UTC 解析，依次调整日、小时、分和秒，最后按输入格式输出。以整秒输入为例，1 小时是 3600 秒，1 分是 60 秒；在该 UTC 日历运算中，跨天后用公历月份确定年月日。
+## 把各单位换成同一段时长
+<!-- sources: moment, engine, delta -->
+工具按 UTC 解析日期，按一天 24 小时、一小时 60 分钟、一分钟 60 秒换算各项，合计后取到毫秒，再从起始时刻加上或减去这段时间。结果沿用输入格式。比如 0.29 天是 25 056 秒，从午夜算起得到 06:57:36。
 
 ## 闰日和边界
 <!-- sources: rfc, moment -->
 公历月份的长度有 28、29、30 或 31 天。闰年里的 2 月有 29 天。因此，从 3 月 1 日减一天有时会到 2 月 28 日，有时会到 2 月 29 日。日历中的一个月也不能统一换成 30 天。
 
 ## 可核对的跨日样本
-<!-- sources: rfc, engine -->
+<!-- sources: rfc, engine, delta -->
 均以 YYYY-MM-DD HH:mm:ss 表示 UTC，保证结果可直接比较。
+
+:::example 半天与十二小时
+[输入]
+2025-12-01 05:30:00，加 0.5 天
+[结果]
+2025-12-01 17:30:00
+[说明]
+按 UTC 一天 24 小时计算，0.5 天对应 12 小时，0.25 天对应 6 小时。
+:::
 
 :::example 闰年二月底的进位
 [输入]

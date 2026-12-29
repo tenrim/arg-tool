@@ -38,6 +38,10 @@ test('OEIS real records show original terms, formulas, programs and cross refere
       ),
     );
     assert.ok(section(view, '程序示例（原文）').paragraphs[0].includes(record.program[0]));
+    assert.equal(
+      section(view, '程序示例（原文）').paragraphs[0],
+      record.program.slice(0, 18).join('\n'),
+    );
     assert.ok(section(view, '相关数列（原文）').paragraphs[0].includes(record.xref[0]));
     assert.ok(
       section(view, '记录信息').fields.some(
@@ -59,6 +63,29 @@ test('OEIS real records show original terms, formulas, programs and cross refere
   assert.ok(section(array, '数列项').paragraphs.some((value) => value.includes('前 80 项')));
 });
 
+test('OEIS preserves comparison operators, indentation and blank lines as literal text', () => {
+  const formula = 'Number of pairs (a,b) such that 0<a<n and b>0.';
+  const lines = ['(Python)', 'def f(x):', '    if 0<a<n and b>0:', '', '\treturn "&amp;"'];
+  const view = referenceReading(
+    'oeis',
+    {
+      number: 1,
+      name: formula,
+      formula: [formula],
+      example: [formula],
+      comment: [formula],
+      program: lines,
+      mathematica: lines,
+      maple: lines,
+    },
+    {},
+  );
+  assert.equal(view.summary, formula);
+  for (const label of ['公式／递推关系（原文）', '计算示例（原文）', '说明与数学含义（原文）'])
+    assert.equal(section(view, label).paragraphs[0], formula);
+  for (const label of ['程序示例（原文）', 'Maple 示例（原文）', 'Mathematica 示例（原文）'])
+    assert.equal(section(view, label).paragraphs[0], lines.join('\n'));
+});
 test('OEIS unknown metadata never gains invented translation or numeric precision loss', () => {
   const record = freeze({
       number: 99,
@@ -166,6 +193,13 @@ test('all four official statistics modes label original counts and query scope w
     assert.equal(table.rows[0][2], '0');
     assert.equal(table.rows[0][0], mode.endsWith('-type') ? '公共交通车站' : '北京市');
     assert.match(view.summary, /0/);
+    const missing = referenceReading(
+      'placenames',
+      { fields: { ...fields, count: null }, summary: '数量：null' },
+      { parameters },
+    );
+    assert.equal(missing.summary, '地名数量：原站未提供');
+    assert.equal(missing.sections.at(-1).table.rows[0][2], '原站未提供');
     assert.ok(
       section(view, '统计条件').fields.some(
         ([label, value]) => label === '统计范围行政区划代码' && value === '11',

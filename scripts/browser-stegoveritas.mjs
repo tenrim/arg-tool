@@ -86,6 +86,29 @@ try {
   await panel.getByRole('button', { name: '上传并处理', exact: true }).click();
   await panel.getByText('处理完成，完整输出与文件已保留。', { exact: true }).waitFor();
   assert.ok(!received.attachment, 'hidden payload must not be uploaded');
+  await mode.selectOption('hide');
+  const attachment = panel.locator('input[type=file]').nth(1);
+  const payload = { name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('ABC') };
+  await attachment.setInputFiles(payload);
+  await panel
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({
+      name: 'different.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from('second fixture'),
+    });
+  assert.equal(
+    await attachment.evaluate((node) => node.files.length),
+    0,
+    'new carrier has no stale payload',
+  );
+  await panel.getByText(/主文件已变更，旧附加文件已清除/).waitFor();
+  const clear = panel.getByRole('button', { name: '清除附加文件' });
+  assert.equal(await clear.isDisabled(), true);
+  await attachment.setInputFiles(payload);
+  await clear.click();
+  assert.equal(await attachment.evaluate((node) => node.files.length), 0);
   for (const [label, id] of [
     ['GIF／APNG 完整拆帧', 'native:video-animation'],
     ['图片隐写、位平面与通道', 'native:image-steg'],

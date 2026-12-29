@@ -248,6 +248,48 @@ test('Proquint 支持任意偶数字节、十进制大整数与双词 IPv4', asy
     convertPuzzle({ id: 'proquint', text: '256.0.0.1', options: { quantity: 'ip' } }),
   );
 });
+test('Proquint 十进制双向同一上限为 851 词，拒绝同为 4099 位的越界值', async () => {
+  const number = (text, decode = false) =>
+    convertPuzzle({ id: 'proquint', options: { quantity: 'number' }, text, decode });
+  const max = 2n ** (851n * 16n) - 1n;
+  for (const word of ['zuzuz', 'vuvuv']) {
+    const text = Array(851).fill(word).join('-');
+    const result = await number(text, true);
+    assert.equal(result.bytes.length, 1702);
+    if (word === 'zuzuz') assert.equal(result.text, String(max));
+    assert.equal((await number(result.text)).text, text);
+  }
+  assert.equal(String(max + 1n).length, 4099);
+  await assert.rejects(number(String(max + 1n)), /851/);
+  await assert.rejects(number(Array(852).fill('babab').join('-'), true), /851/);
+  await assert.rejects(number('1'.repeat(4100)), /4099/);
+});
+test('Base128 和 Ecoji 编码结果保留实际实现和默认参数，显式转回无需猜测', async () => {
+  for (const [id, options, profile] of [
+    ['base128', {}, { variant: 'latin', chunk: 7 }],
+    ['base128', { variant: 'greek', chunk: 14 }, { variant: 'greek', chunk: 14 }],
+    ...['fukui', 'ascii', 'literal'].map((variant) => [
+      'base128',
+      { variant },
+      { variant, chunk: undefined },
+    ]),
+    ['ecoji', {}, { version: '2' }],
+    ['ecoji', { version: '1' }, { version: '1' }],
+  ]) {
+    const result = await convertPuzzle({ id, text: '@@@@@@', options });
+    for (const [name, value] of Object.entries(profile)) assert.equal(result[name], value);
+    if (profile.variant === 'latin') assert.equal(result.text, 'WG842106');
+    const restored = await convertPuzzle({ id, text: result.text, options: profile, decode: true });
+    assert.deepEqual(restored.bytes, utf8('@@@@@@'));
+  }
+  const auto = await convertPuzzle({
+    id: 'base128',
+    text: 'WG842106',
+    options: { variant: 'auto' },
+    decode: true,
+  });
+  assert.ok(auto.alternatives.length > 1);
+});
 
 test('Emoji 选择符逐段、合并、跳过载体 VS16，以及百分号转义姓氏', async () => {
   const a = await encode('emoji-variation', utf8('Hi'), { carrier: '🌫' });
@@ -278,6 +320,25 @@ test('中文电码字表涵盖每种双字、单尾、同码字和换行', async
     const input = utf8(pairs + ch);
     assert.deepEqual(await decode('ccc-cipher', await encode('ccc-cipher', input, o), o), input);
   }
+});
+test('中文电码直读只折叠 ASCII 小写，文件和文字均拒绝扩展成合法字母的码点', async () => {
+  const id = 'ccc-cipher',
+    options = { cccMode: 'digits' };
+  for (const text of ['AßZ', 'ﬂ', 'ſ', 'ＡＢ', 'S1', 'Ω']) {
+    for (const source of [{ text }, { file: new File([text], 'letters.txt') }]) {
+      await assert.rejects(convertPuzzle({ id, options, ...source }), /Base32/);
+    }
+  }
+  for (const [source, value] of [
+    ['a \nbz27', 'ABZ27'],
+    ['my======', 'MY'],
+  ]) {
+    const { text } = await convertPuzzle({ id, options, text: source });
+    assert.equal((await convertPuzzle({ id, options, text, decode: true })).text, value);
+  }
+  await attempt(() => convertPuzzle({ id, options, text: 'A3=' }));
+  const { text } = await convertPuzzle({ id, text: 'AßZ' });
+  assert.equal((await convertPuzzle({ id, text, decode: true })).text, 'AßZ');
 });
 
 test('分块步长、按实际符号数显示宽字表选项及轻量输入模块的原字节往返', () => {
@@ -312,6 +373,83 @@ test('分块步长、按实际符号数显示宽字表选项及轻量输入模�
   for (const fmt of ['bits', 'hex', 'base64'])
     assert.deepEqual(sourceBytes(bytesView(bytes, fmt), fmt), bytes);
   assert.throws(() => sourceBytes('111', 'bits'), /8 位/);
+});
+test('十六进制逐字段校验，短字段或孤立前缀不能跨空格拼接成字节', async () => {
+  for (const id of ['base36-bytes', 'multibase', 'proquint']) {
+    for (const text of ['0x0 0x1 0x2 0x3', '0x01 0x', '0x1', '1 2', '0X00 0x1 02 0x3']) {
+      await assert.rejects(convertPuzzle({ id, text, source: 'hex' }), /每字节需要两位/);
+    }
+    const code = await convertPuzzle({ id, text: '0x00 0X01\n0203', source: 'hex' });
+    const restored = await convertPuzzle({ id, text: code.text, decode: true });
+    assert.deepEqual(restored.bytes, Uint8Array.of(0, 1, 2, 3), id);
+  }
+});
+
+test('统计字表和实际转换共享分隔与填充规则', async () => {
+  const opts = { unit: 'char', separator: '|', padType: 'auto', mode: 'fixed' };
+  const text = '春|夏|秋|冬';
+  const { alphabet, count } = extractAlphabet(text, opts);
+  assert.equal(alphabet, '春夏秋冬');
+  assert.equal(count, 4);
+  assert.deepEqual(await decode('custom-base', text, { ...opts, alphabet }), Uint8Array.of(0x1b));
+  assert.equal(extractAlphabet('春|夏|=|=', opts).alphabet, '春夏');
+  assert.equal(
+    extractAlphabet('春=夏', { ...opts, mode: 'integer', separator: '' }).alphabet,
+    '春=夏',
+  );
+  assert.equal(
+    extractAlphabet('👨‍👧‍👦::🌦️::尾', {
+      unit: 'emoji',
+      separator: '::',
+      padType: 'custom',
+      padding: '尾',
+    }).alphabet,
+    '👨‍👧‍👦🌦️',
+  );
+  assert.equal(
+    extractAlphabet('大雨|小雨|雨', { unit: 'words', separator: '|', padding: '雨' }).alphabet,
+    '大雨\n小雨',
+  );
+  assert.equal(extractAlphabet('夏冬ENDEND', { padding: 'END' }).alphabet, '夏冬');
+  assert.throws(() => extractAlphabet('=|=', opts), /没有可统计/);
+});
+test('提取字表避免地区码和组合标记在采用时合并成一个字素', async () => {
+  for (const [text, separator] of [
+    ['🇨/🇳/🇺/🇸', '/'],
+    ['🇦|🇧|🇩|🇪', '|'],
+    ['a/́/b/c', '/'],
+  ]) {
+    const opts = { unit: 'emoji', separator, mode: 'fixed' };
+    const { count, list, unit, alphabet } = extractAlphabet(text, opts);
+    assert.equal(count, 4);
+    assert.equal(list.length, 4);
+    assert.equal(unit, 'words');
+    assert.equal(alphabet, text.split(separator).join('\n'));
+    assert.deepEqual(
+      await decode('custom-base', text, { ...opts, unit, alphabet }),
+      Uint8Array.of(0x1b),
+    );
+  }
+  assert.equal(extractAlphabet('🇨🇳/🇺🇸', { unit: 'emoji', separator: '/' }).unit, 'emoji');
+});
+test('65,536 项数据字表可带独立填充，避免越界、重复、前缀和分隔符冲突', async () => {
+  const id = 'custom-base',
+    alphabet = Array.from({ length: 65536 }, (_, i) => String.fromCodePoint(0x20000 + i)).join('');
+  for (const padType of ['none', 'auto', 'custom']) {
+    for (const little of [false, true]) {
+      const opts = { alphabet, padType, little, padding: '尾', byteLength: 2 };
+      const encoded = await encode(id, utf8('AB'), opts);
+      assert.equal(encoded, String.fromCodePoint(little ? 0x24241 : 0x24142));
+      assert.deepEqual(await decode(id, encoded, opts), utf8('AB'));
+    }
+  }
+  for (const opts of [
+    { alphabet: alphabet + 'a' },
+    { alphabet: 'ab', padding: 'b' },
+    { alphabet: 'ab', padding: 'bb' },
+    { alphabet: 'ab', padding: '|', separator: '|' },
+  ])
+    await attempt(() => encode(id, utf8('AB'), opts));
 });
 test('自定义 Base-N 的位序、词组、前导零、手动填充、逐字节与宽字表歧义', async () => {
   const map = (n) => Array.from({ length: n }, (_, j) => String.fromCodePoint(0x5000 + j)).join('');

@@ -1,10 +1,10 @@
-import { takeWorker } from './prepared-worker.js';
+import { decodeImage, imageTask } from './image-io.js';
 import { captureFailure } from './feedback/model.js';
-import { element as uiElement, tabsController, onDisconnect } from './ui/index.js';
+import { element as uiElement, Option, tabsController, onDisconnect } from './ui/index.js';
+import { rgbaPreview } from './image-png.js';
 import { hexDump } from './media.js';
 import { ImageInspector } from './image-inspect.js';
-import { pngImageBytes } from './image-png.js';
-import { resultRecording, canvasRecord } from './result-recording.js';
+import { resultRecording } from './result-recording.js';
 import { mountStegExtras } from './image-steg-view.js';
 const $ = (id) => document.getElementById(id);
 const channels = { rgb: 'RGB 叠加', r: '红色', g: '绿色', b: '蓝色', a: '透明度' };
@@ -16,36 +16,16 @@ function download(data, name, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-let decoder;
-function pngDecoder() {
-  return (decoder ??= new Promise((resolve, reject) => {
-    const script = uiElement('script');
-    script.src = new URL('./vendor/stegonline/pngtoy.min.js', import.meta.url).href;
-    const fail = () => {
-      clearTimeout(timer);
-      script.remove();
-      decoder = null;
-      reject(Error('PNG 解码组件加载失败，请重试'));
-    };
-    const timer = setTimeout(fail, 45000);
-    script.onload = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    script.onerror = fail;
-    document.head.append(script);
-  }));
-}
 import { svgInspector } from './material-tools/svg.js';
 export function initImageTools() {
   let image = null,
     bytes = null,
-    worker = null,
-    rejectTask = null,
+    activeJob = null,
+    loading = null,
+    exporting = null,
+    currentView = null,
     generation = 0,
-    task = 0,
-    engine = 'basic',
-    activeTimer;
+    engine = 'basic';
   let resultKind = null,
     analysisRevision = 0,
     analysisBusy = false,
@@ -54,7 +34,7 @@ export function initImageTools() {
     renderEngine = true;
   const inspector = new ImageInspector(),
     canvas = $('image-canvas');
-  let handoffResult = null;
+  let reportText = '';
   const recording = resultRecording({
       id: 'image-result',
       anchor: $('image-copy'),
@@ -67,15 +47,43 @@ export function initImageTools() {
     });
   imageRecording.buttons[0].textContent = '将当前图片加入笔记本';
   imageRecording.buttons[1].textContent = '将当前图片加入白板 / 脑图';
+  // Canvas is display-only. Reading it back would premultiply transparent
+  // RGB and irreversibly round low bits used by extraction and comparison.
+  function cancelExport() {
+    exporting?.controller.abort();
+    exporting = null;
+  }
+  async function readViewPNG() {
+    if (!currentView) throw Error('请先选择图片。');
+    if (!exporting) {
+      const { pixels, samples, width, height } = currentView;
+      const controller = new AbortController();
+      const operation = imageTask(
+        { action: 'png-write', pixels: samples ?? pixels, width, height },
+        controller.signal,
+      )
+        .then((bytes) => new Blob([bytes], { type: 'image/png' }))
+        .finally(() => {
+          if (exporting?.controller === controller) exporting = null;
+        });
+      exporting = { controller, operation };
+    }
+    return exporting.operation;
+  }
   const publishImage = () => {
-    if (!image) {
+    if (!image || !currentView) {
       imageRecording.clear();
       return;
     }
-    const original = image.file;
+    const original = image.file,
+      snapshot = currentView;
     imageRecording.publish(async () => {
-      const result = await canvasRecord(canvas, '当前处理视图.png');
-      return { files: [original, ...result.files] };
+      const blob = await readViewPNG();
+      if (snapshot !== currentView) throw Error('图片视图已经变化，请重新选择素材。');
+      const file = new File([blob], snapshot.embedded ? 'StegOnline嵌入.png' : '当前处理视图.png', {
+        type: blob.type,
+      });
+      return { files: snapshot.embedded ? [file] : [original, file] };
     });
   };
   const viewChanged = () => {
@@ -86,6 +94,8 @@ export function initImageTools() {
   document.addEventListener('arg:imageviewchange', viewChanged);
   onDisconnect(canvas, () => {
     stop();
+    loading?.abort();
+    cancelExport();
     analysisRevision++;
     clearTimeout(analysisTimer);
     inspector.cancel();
@@ -100,7 +110,8 @@ export function initImageTools() {
   function ready(value) {
     if (value) publishImage();
     else imageRecording.clear();
-    for (const id of ['image-download', 'image-view', 'image-remap', 'image-overview', 'lsb-run'])
+    $('image-download').disabled = !value || !currentView;
+    for (const id of ['image-view', 'image-remap', 'image-overview', 'lsb-run'])
       $(id).disabled = !value;
     for (const id of analysisButtons) {
       const button = $(id);
@@ -109,12 +120,8 @@ export function initImageTools() {
     $('image-analysis-cancel').hidden = !analysisBusy;
   }
   function stop() {
-    clearTimeout(activeTimer);
-    worker?.terminate();
-    worker = null;
-    rejectTask?.(new Error('任务已取消'));
-    rejectTask = null;
-    task++;
+    activeJob?.abort();
+    activeJob = null;
   }
   function cancelAnalysis() {
     analysisRevision++;
@@ -126,10 +133,11 @@ export function initImageTools() {
   function result(text = '', kind = null, label = '等待分析', binary = null) {
     resultKind = kind;
     bytes = binary;
-    $('image-output').value = text;
-    $('image-result-kind').textContent = label;
-    handoffResult = binary ? { bytes: binary } : text ? { text } : null;
-    recording.publish(handoffResult);
+    reportText = text;
+    $('image-output').value = text.slice(0, 200000);
+    $('image-result-kind').textContent =
+      label + (text.length > 200000 ? ' · 仅预览前 20 万字符，复制或下载可获取完整结果' : '');
+    recording.publish(binary ? { bytes: binary } : text ? { text } : null);
     $('lsb-download').disabled = !binary?.length;
     $('image-copy').disabled = !text;
     $('image-save-text').disabled = !text;
@@ -181,50 +189,60 @@ export function initImageTools() {
       },
     };
   }
-  function draw(pixels, width, height) {
-    document.dispatchEvent(new Event('arg:imageviewchange'));
+  function draw(pixels, width, height, embedded = false, plane = null) {
+    const replacedEmbedding = currentView?.embedded && !embedded;
+    cancelExport();
     canvas.width = width;
     canvas.height = height;
-    canvas
-      .getContext('2d')
-      .putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
+    const samples =
+      pixels === image?.pixels
+        ? image?.samples
+        : pixels instanceof Uint16Array
+          ? pixels
+          : undefined;
+    const data =
+      pixels instanceof Uint16Array
+        ? rgbaPreview(pixels)
+        : pixels instanceof Uint8ClampedArray
+          ? pixels
+          : new Uint8ClampedArray(pixels);
+    canvas.getContext('2d').putImageData(new ImageData(data, width, height), 0, 0);
+    currentView = { pixels: data, width, height, samples, embedded, plane };
+    $('image-download').disabled = false;
+    if (replacedEmbedding) clearSteg();
+    $('image-download').textContent = embedded ? '下载嵌入结果 PNG' : '下载当前视图';
+    document.dispatchEvent(new Event('arg:imageviewchange'));
+  }
+  function resetEmbedding() {
+    if (!image || !currentView?.embedded) return;
+    currentView = null;
+    $('image-mode').value = 'original';
+    viewFields();
+    draw(image.pixels, image.width, image.height);
+    $('image-download').textContent = '下载原图视图 PNG';
+    status('嵌入结果已清除，当前显示原图。');
   }
   function request(action, options = {}, source = image) {
     stop();
-    const current = task;
-    return new Promise((resolve, reject) => {
-      rejectTask = reject;
-      worker = takeWorker(new URL('./image-worker.js', import.meta.url), { type: 'module' });
-      const timer = (activeTimer = setTimeout(() => {
-        if (current === task) {
-          stop();
-          status('图片处理超时，请使用较小图片', true);
-        }
-      }, 45000));
-      worker.onmessage = ({ data }) => {
-        clearTimeout(timer);
-        if (current !== task) return;
-        worker.terminate();
-        worker = null;
-        rejectTask = null;
-        data.error ? reject(Error(data.error)) : resolve(data.result);
-      };
-      worker.onerror = (event) => {
-        event.preventDefault();
-        clearTimeout(timer);
-        if (current !== task) return;
-        rejectTask = null;
-        stop();
-        reject(Error('图片分析线程出错，请重试'));
-      };
-      worker.postMessage({
+    activeJob = new AbortController();
+    const samples = ['adjust', 'remap'].includes(action) ? null : source.samples;
+    const stored = ['aperi-plane', 'steg-plane', 'extract'].includes(action)
+      ? source.storedPixels
+      : null;
+    return imageTask(
+      {
         action,
-        pixels: source.pixels,
+        pixels: samples ?? stored ?? source.pixels,
         width: source.width,
         height: source.height,
         ...options,
-      });
-    });
+      },
+      activeJob.signal,
+    );
+  }
+  function planeOperation(channel) {
+    if (!['r', 'g', 'b', 'a', 'rgb'].includes(channel)) return null;
+    return engine === 'steg' ? 'steg-plane' : 'aperi-plane';
   }
   function viewFields() {
     const mode = $('image-mode').value;
@@ -249,13 +267,20 @@ export function initImageTools() {
         status('显示原始图片');
         return;
       }
-      const plane = ['r', 'g', 'b', 'a', 'rgb'].includes(channel);
+      const plane = planeOperation(channel);
+      const replacingEmbedding = currentView?.embedded;
+      cancelExport();
+      currentView = null;
+      if (replacingEmbedding) clearSteg();
+      canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+      $('image-download').disabled = true;
+      document.dispatchEvent(new Event('arg:imageviewchange'));
       const pixels = await request(
-        plane ? (engine === 'steg' ? 'steg-plane' : 'aperi-plane') : 'adjust',
-        { channel, bit, mode: channel, contrast: +$('image-contrast').value },
+        plane || 'adjust',
+        plane ? { channel, bit } : { mode: channel, contrast: +$('image-contrast').value },
       );
       if (captured !== generation) return;
-      draw(pixels, image.width, image.height);
+      draw(pixels, image.width, image.height, false, plane);
       status(
         plane
           ? `${engine === 'steg' ? 'StegOnline' : 'AperiSolve'} · ${channels[channel]}通道，第 ${bit} 位`
@@ -273,8 +298,14 @@ export function initImageTools() {
     $('image-view-controls').hidden = name === 'inspect';
     $('image-gallery').hidden = name !== 'aperi';
     $('image-mode').querySelector('[value=rgb]').hidden = name === 'steg';
-    if (name === 'steg' && $('image-mode').value === 'rgb') $('image-mode').value = 'r';
-    if (renderEngine && name !== 'inspect' && image) view();
+    const changed = name === 'steg' && $('image-mode').value === 'rgb';
+    if (changed) $('image-mode').value = 'r';
+    // Native navigation keeps a usable processed view. Recompute if a
+    // channel became unsupported or the active bit-plane polarity changed.
+    const differentPlane =
+      currentView?.plane && currentView.plane !== planeOperation($('image-mode').value);
+    if ((renderEngine || changed || differentPlane || !currentView) && name !== 'inspect' && image)
+      view();
     else viewFields();
   }
   const engineBar = document.querySelector('.image-engine-tabs');
@@ -297,13 +328,18 @@ export function initImageTools() {
     }
   }
   const table = $('steg-bit-table');
-  for (const channel of 'rgba') {
+  function bitRow(channel) {
     const row = uiElement('div');
     row.className = 'steg-bit-row';
     const label = uiElement('span');
     label.textContent = channels[channel];
     row.append(label);
-    for (let bit = 7; bit >= 0; bit--) {
+    appendBits(row, channel, 0);
+    return row;
+  }
+  function appendBits(row, channel, start) {
+    const next = row.querySelector('label');
+    for (let bit = start + 7; bit >= start; bit--) {
       const cell = uiElement('label'),
         input = uiElement('input');
       input.type = 'checkbox';
@@ -312,14 +348,39 @@ export function initImageTools() {
       input.checked = channel === 'r' && bit === 0;
       input.setAttribute('aria-label', `${channels[channel]}第 ${bit} 位`);
       cell.append(input, document.createTextNode(String(bit)));
-      row.append(cell);
+      row.insertBefore(cell, next);
     }
-    table.append(row);
+  }
+  for (const channel of 'rgba') table.append(bitRow(channel));
+  function configureDepth(wide) {
+    const depth = wide ? 16 : 8,
+      quick = $('lsb-simple-bit');
+    if (+$('image-bit').value >= depth) $('image-bit').value = '0';
+    $('image-bit').max = String(depth - 1);
+    $('steg-embed-bit').max = String(depth - 1);
+    if (+$('steg-embed-bit').value >= depth) $('steg-embed-bit').value = '0';
+    $('image-overview').textContent = '生成 ' + depth * 5 + ' 个图层总览';
+    if (quick.options.length === depth) return;
+    if (wide) {
+      for (let bit = 8; bit < depth; bit++) quick.append(Option(String(bit), String(bit)));
+      for (const row of table.children)
+        appendBits(row, row.querySelector('input').dataset.channel, 8);
+    } else {
+      const reset = +quick.value >= depth;
+      while (quick.options.length > depth) quick.remove(depth);
+      for (const box of table.querySelectorAll('input'))
+        if (+box.dataset.bit >= depth) box.parentNode.remove();
+      if (reset) {
+        quick.value = '0';
+        preset();
+      }
+    }
   }
   function extractionChanged() {
     stop();
     clearExtraction();
     if (image) status('');
+    clearSteg();
   }
   function preset() {
     const choice = $('lsb-preset').value,
@@ -349,6 +410,10 @@ export function initImageTools() {
     if (!isCurrent()) return false;
     document.dispatchEvent(new Event('arg:imagechange'));
     const current = ++generation;
+    loading?.abort();
+    loading = null;
+    cancelExport();
+    currentView = null;
     stop();
     cancelAnalysis();
     image = null;
@@ -368,56 +433,15 @@ export function initImageTools() {
     }
     $('image-info').textContent = '正在读取：' + file.name;
     status('正在读取图片…');
+    loading = new AbortController();
     try {
-      if (file.size > 32 * 1024 * 1024) throw Error('图片文件超过 32 MB');
-      const buffer = await file.arrayBuffer();
+      const { pixels, samples, storedPixels, width, height, method } = await decodeImage(
+        file,
+        loading.signal,
+      );
       if (current !== generation || !isCurrent()) return false;
-      const raw = new Uint8Array(buffer);
-      let pixels, width, height, method;
-      if (raw[0] === 137 && raw[1] === 80 && raw[2] === 78 && raw[3] === 71) {
-        const pngBytes = pngImageBytes(raw);
-        await pngDecoder();
-        if (current !== generation || !isCurrent()) return false;
-        const png = new window.PngToy({ doCRC: true }),
-          url = URL.createObjectURL(new Blob([pngBytes], { type: 'image/png' }));
-        try {
-          await png.fetch(url);
-          const decoded = await png.decode(),
-            rgba = await png.convertToRGBA(decoded, { useGamma: false, ignoreAspectRatio: true });
-          pixels = new Uint8ClampedArray(rgba.bitmap);
-          width = rgba.width;
-          height = rgba.height;
-          method = 'PNG 原始像素（PngToy）';
-        } finally {
-          URL.revokeObjectURL(url);
-        }
-      } else {
-        let bitmap;
-        try {
-          bitmap = await createImageBitmap(file, {
-            imageOrientation: 'none',
-            premultiplyAlpha: 'none',
-            colorSpaceConversion: 'none',
-          });
-        } catch {
-          throw Error('无法读取图片，请选择有效的 PNG、JPEG、GIF 或 WebP');
-        }
-        try {
-          width = bitmap.width;
-          height = bitmap.height;
-          if (width * height > 8_000_000) throw Error('图片超过 8 百万像素');
-          const source = uiElement('canvas');
-          source.width = width;
-          source.height = height;
-          source.getContext('2d').drawImage(bitmap, 0, 0);
-          pixels = source.getContext('2d').getImageData(0, 0, width, height).data;
-          method = '浏览器解码像素';
-        } finally {
-          bitmap.close();
-        }
-      }
-      if (current !== generation || !isCurrent()) return false;
-      image = { pixels, width, height, file };
+      image = { pixels, samples, storedPixels, width, height, file };
+      configureDepth(!!samples);
       $('image-info').textContent =
         `${file.name} · ${width} × ${height} · ${(file.size / 1024).toFixed(1)} KB · ${method}`;
       $('image-empty').hidden = true;
@@ -429,12 +453,14 @@ export function initImageTools() {
       document.dispatchEvent(new Event('arg:imageready'));
       return true;
     } catch (error) {
-      captureFailure(error);
       if (current === generation && isCurrent()) {
+        captureFailure(error);
         $('image-info').textContent = '未载入：' + file.name;
         status(typeof error === 'string' ? 'PNG 解码失败：' + error : error.message, true);
       }
       return false;
+    } finally {
+      if (current === generation) loading = null;
     }
   }
   $('image-input').onchange = (event) => {
@@ -472,22 +498,24 @@ export function initImageTools() {
     gallery.replaceChildren();
     gallery.hidden = false;
     $('image-overview').disabled = true;
-    const ratio = Math.min(1, 160 / Math.max(source.width, source.height)),
+    const rgba = source.samples ?? source.storedPixels ?? source.pixels,
+      depth = source.samples ? 16 : 8,
+      ratio = Math.min(1, 160 / Math.max(source.width, source.height)),
       width = Math.max(1, Math.round(source.width * ratio)),
       height = Math.max(1, Math.round(source.height * ratio)),
-      pixels = new Uint8ClampedArray(width * height * 4);
+      pixels = new rgba.constructor(width * height * 4);
     for (let y = 0; y < height; y++)
       for (let x = 0; x < width; x++) {
         const offset =
           (Math.min(source.height - 1, Math.floor(y / ratio)) * source.width +
             Math.min(source.width - 1, Math.floor(x / ratio))) *
           4;
-        pixels.set(source.pixels.subarray(offset, offset + 4), (y * width + x) * 4);
+        pixels.set(rgba.subarray(offset, offset + 4), (y * width + x) * 4);
       }
     try {
       for (const channel of ['rgb', 'r', 'g', 'b', 'a'])
-        for (let bit = 0; bit < 8; bit++) {
-          status(`正在生成图层总览 · ${gallery.children.length + 1} / 40`);
+        for (let bit = 0; bit < depth; bit++) {
+          status(`正在生成图层总览 · ${gallery.children.length + 1} / ${depth * 5}`);
           const plane = await request('aperi-plane', { channel, bit }, { pixels, width, height });
           if (current !== generation || engine !== 'aperi') return;
           const button = uiElement('button');
@@ -505,7 +533,7 @@ export function initImageTools() {
           };
           gallery.append(button);
         }
-      status('已生成 40 个图层 · 点击图层查看原尺寸');
+      status('已生成 ' + depth * 5 + ' 个图层 · 点击图层查看原尺寸');
     } catch (error) {
       captureFailure(error);
       if (current === generation && error.message !== '任务已取消') status(error.message, true);
@@ -563,7 +591,7 @@ export function initImageTools() {
       const output = await Promise.race([
         inspector.run(kind, image, {
           source: $('image-analysis-source').value,
-          canvas,
+          view: currentView,
           progress: (text) => {
             if (revision === analysisRevision && captured === generation) status(text);
           },
@@ -573,7 +601,6 @@ export function initImageTools() {
       if (revision !== analysisRevision || captured !== generation) return;
       result(output.text, kind, output.label);
       if (kind === 'qr' && !output.found) {
-        handoffResult = null;
         recording.clear();
       }
       status(
@@ -611,51 +638,64 @@ export function initImageTools() {
   $('lsb-download').onclick = () =>
     bytes && download(bytes, 'stegonline-extracted.bin', 'application/octet-stream');
   $('image-save-text').onclick = () =>
-    download($('image-output').value, 'image-analysis.txt', 'text/plain;charset=utf-8');
-  $('image-download').onclick = () =>
-    canvas.toBlob((blob) => {
-      if (blob) download(blob, 'image-analysis.png', 'image/png');
-    });
-  $('image-copy').onclick = async () => {
+    download(reportText, 'image-analysis.txt', 'text/plain;charset=utf-8');
+  $('image-download').onclick = async () => {
+    const snapshot = currentView;
     try {
-      await navigator.clipboard.writeText($('image-output').value);
-      status('结果已复制');
+      const blob = await readViewPNG();
+      if (snapshot === currentView) download(blob, 'image-analysis.png', 'image/png');
+    } catch (error) {
+      if (snapshot === currentView && error.message !== '任务已取消') status(error.message, true);
+    }
+  };
+  $('image-copy').onclick = async () => {
+    const revision = analysisRevision,
+      text = reportText;
+    const current = () => revision === analysisRevision && text === reportText;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (current()) status('结果已复制');
     } catch {
-      status('复制失败，请选中结果手动复制', true);
+      if (current()) status('复制失败，请选中结果手动复制', true);
     }
   };
   window.addEventListener('pagehide', () => {
+    loading?.abort();
+    cancelExport();
     stop();
     cancelAnalysis();
   });
-  mountStegExtras($('steg-controls'), {
+  const clearSteg = mountStegExtras($('steg-controls'), {
     getImage: () => image,
+    decodeImage,
     request,
     stop,
+    resetEmbedding,
     apply(pixels, width, height) {
-      draw(pixels, width, height);
-      imageRecording.publish(() => canvasRecord(canvas, 'StegOnline嵌入.png'));
+      draw(pixels, width, height, true);
+      status('已更新嵌入结果，下载 PNG 可保留透明像素与完整位平面。');
     },
   });
   ready(false);
   selectEngine('basic');
   return {
-    getImage: () => image,
+    getImage: (source) => (source === 'view' ? currentView : image),
     load,
+    draw,
+    decodeImage,
+    readViewPNG,
     selectEngine,
     beginExternalTextResult,
     getRevision: () => ({ generation, viewRevision }),
-    getCurrentView: () =>
-      image
-        ? {
-            pixels: canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data,
-            width: canvas.width,
-            height: canvas.height,
-            generation,
-            viewRevision,
-          }
-        : null,
+    getCurrentView: () => (currentView ? { ...currentView, generation, viewRevision } : null),
     cancelTask() {
+      if (loading) {
+        generation++;
+        loading.abort();
+        loading = null;
+        $('image-info').textContent = '已取消读取图片';
+      }
+      cancelExport();
       stop();
       cancelAnalysis();
       result();

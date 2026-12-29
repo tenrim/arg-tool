@@ -14,7 +14,7 @@ import { workerJob } from '../round2/common.js';
 import { TYPES, blankBoard, validateBoard, parseText, textOf, resultText } from './board-model.js';
 const STORAGE = 'arg-paper-drafts-v1';
 import { resultRecording } from '../result-recording.js';
-export function initPaper() {
+export function initPaper(openCapability) {
   mount(
     'paper',
     '纸笔解题',
@@ -49,7 +49,9 @@ export function initPaper() {
     id: 'paper-result',
     anchor: $('paper-copy-result').parentElement,
     onLeave: (reason) => {
-      fileRevision++;
+      // A panel departure cancels any import. A task switch invalidates the
+      // current board revision, but may itself be part of a validated import.
+      if (reason === 'panel-leave') fileRevision++;
       if (reason === 'task-change' || !$('paper-stop').disabled) invalidate();
     },
   });
@@ -290,7 +292,10 @@ export function initPaper() {
       const active = +b.dataset.row === selected[0] && +b.dataset.col === selected[1];
       b.tabIndex = active ? 0 : -1;
       b.setAttribute('aria-selected', String(active));
-      if (active && focus) b.focus({ preventScroll: true });
+      if (active && focus) {
+        b.focus({ preventScroll: true });
+        b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      }
     }
     $('paper-selected').textContent =
       `当前：第 ${selected[0] + 1} 行，第 ${selected[1] + 1} 列${showResult ? ' · 修改条件将清除当前结果' : ''}`;
@@ -300,6 +305,7 @@ export function initPaper() {
     if ($('paper-type').value === board.type) return;
     persist();
     invalidate('');
+    setStatus('paper-io-status', '');
     board = drafts[$('paper-type').value] || blankBoard($('paper-type').value);
     selected = [0, 0];
     sync();
@@ -420,25 +426,28 @@ export function initPaper() {
     try {
       const f = $('paper-file').files[0];
       if (!f) return;
+      $('paper-file').value = '';
       if (f.size > 32768) throw Error('题面 JSON 最多 32 KB。');
       let next;
       try {
         next = validateBoard(JSON.parse(await f.text()));
       } catch (e) {
+        if (captured !== revision) return;
         throw Error('无法读取题面 JSON：' + (e.message || '格式不正确'));
       }
       if (gen !== fileRevision || captured !== revision) return;
-      persist();
-      const oldType = board.type;
-      board = drafts[next.type] || blankBoard(next.type);
+      if (next.type !== board.type) {
+        // Route first so the native controller persists the outgoing draft
+        // and restores the destination's real undo stack before replacing it.
+        const id = next.type === 'sudoku' ? 'native:paper' : 'native:paper-' + next.type;
+        await openCapability({ id });
+        if (gen !== fileRevision) return;
+        if (board.type !== next.type) throw Error('未能切换到题面对应的题型，请重试。');
+      }
       replace(next);
-      if (oldType !== next.type) selected = [0, 0];
-      sync();
       setStatus('paper-io-status', '题面已打开；可撤销此次导入。');
     } catch (e) {
       if (gen === fileRevision) setStatus('paper-io-status', e.message, true);
-    } finally {
-      $('paper-file').value = '';
     }
   };
   action('paper-copy-result', 'paper-status', async () => {

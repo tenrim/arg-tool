@@ -219,6 +219,31 @@ try {
       true,
       'empty editor cannot export a fabricated file',
     );
+    if (scenario === 'native') {
+      const bytes = Buffer.from('ABCDEFGH');
+      await load(bytes);
+      for (const [from, to] of [
+        [1, 3],
+        [3, 1],
+      ]) {
+        const selectRange = async () => {
+          await page.locator('#hex-grid-hex-' + from).click();
+          await page.locator('#hex-grid-hex-' + to).click({ modifiers: ['Shift'] });
+          assert.equal(await value('hex-jump-value'), '0x00000001');
+          assert.equal(await value('hex-edit-value'), '42 43 44');
+          assert.match(await value('hex-inspector'), /42 43 44/);
+        };
+        await selectRange();
+        await page.locator('#hex-write').click();
+        await download(bytes);
+        await selectRange();
+        await page.locator('#hex-edit-value').fill('58 59 5A');
+        await page.locator('#hex-write').click();
+        await download(Buffer.from('AXYZEFGH'));
+        await page.locator('#hex-undo').click();
+        await download(bytes);
+      }
+    }
     await load(sample);
     await download(sample);
     await jump(1);
@@ -456,9 +481,34 @@ try {
       const max = Buffer.alloc(32 * 1024 * 1024);
       max.set([0xde, 0xad, 0xbe, 0xef], max.length - 4);
       await load(max);
+      const visibleSelection = async () => {
+        const result = await page.locator('#hex-grid-viewport').evaluate((grid) => {
+          const rect = grid.getBoundingClientRect();
+          const head = grid.querySelector('[data-ui=byte-grid-head]').getBoundingClientRect();
+          const cell = grid
+            .querySelector('[data-cursor=true][data-byte-view=hex]')
+            .getBoundingClientRect();
+          return cell.top >= Math.max(head.bottom, rect.top) - 1 && cell.bottom <= rect.bottom + 1;
+        });
+        assert.ok(
+          result,
+          'the selected byte must fit between the sticky header and the bottom of the grid',
+        );
+      };
+      for (const width of [390, 1280]) {
+        await page.setViewportSize({ width, height: 950 });
+        await jump(0);
+        const columns = Number(await page.locator('#hex-grid').getAttribute('data-columns'));
+        await jump(61 * columns + 1);
+        await visibleSelection();
+        await page.locator('#hex-grid-viewport').press('Control+End');
+        assert.equal(await selected(), max.length - 1);
+        await visibleSelection();
+      }
       await jump(0);
       await search('hex', 'de ad be ef');
       assert.equal(await selected(), max.length - 4);
+      await visibleSelection();
       assert.ok(
         (await page.locator('#hex-grid [data-byte-view="hex"]').count()) <= 512,
         'large files render bounded byte rows',

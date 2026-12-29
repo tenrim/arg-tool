@@ -21,6 +21,7 @@ export const browserSuites = [
   'sidebar-routing',
   'knowledge-pairs',
   'capabilities',
+  'tool-mounts',
   'capability-resilience',
   'task-lifecycle',
   'reference',
@@ -39,6 +40,7 @@ export const browserSuites = [
   'chef-categories',
   'chef-corrections',
   'chef-tools',
+  'data-fidelity',
   'chef-experience',
   'round-one',
   'round-two',
@@ -76,11 +78,18 @@ browserSuites.push('core-ux', 'travel-finance', 'calculator-keyboard', 'everyday
 browserSuites.push('function-plot');
 browserSuites.push('upstream-completion');
 browserSuites.push('notebook-dock', 'notebook-launcher', 'layout-balance', 'ui-runtime');
-browserSuites.push('notebook-states');
+browserSuites.push('notebook-states', 'notebook-continuity');
+browserSuites.push('preference-continuity');
 browserSuites.push('media-workspace');
 browserSuites.push('knowledge-loading');
 browserSuites.push('startup', 'workbench-repairs');
-browserSuites.push('ui-consistency', 'settings', 'character-tables', 'header-actions');
+browserSuites.push(
+  'ui-consistency',
+  'settings',
+  'character-tables',
+  'reference-accuracy',
+  'header-actions',
+);
 browserSuites.push('workbench-additions');
 browserSuites.push('conversion-options');
 browserSuites.push('action-feedback');
@@ -99,6 +108,8 @@ browserSuites.push(
   'material-tools',
   'page-preparation',
   'chef-compatibility',
+  'chef-calculations',
+  'simulation-repairs',
   'retained-results',
 );
 // Explicit integration checks require the isolated server image and synthetic fixtures.
@@ -114,10 +125,31 @@ export const browserFile = (name) =>
 // the original narrow tests for any of the participating controllers.
 export const sharedBrowserRules = [
   [
-    /^public\/(?:settings-page|tool-preferences|parameter-presets|cyberchef|result-recording|hunt-media|file-workbench\/(?:page|catalog)|media-workspace\/audio|chef-tools\/(?:task-view|result-view)|basics\/(?:session|foundation)|expansion\/session|fun-tools\/text-engine|round4\/grid-cutter|video\/(?:index|commands))\.js$/,
-    'retained-results',
+    /^public\/(?:app|navigation|site-shell|tool-help|[\w-]+\/catalog|capabilities\/unit-catalog)\.js$/,
+    'tool-mounts',
+  ],
+  [/^public\/(?:graphics|notebook)\//, 'notebook-continuity'],
+  [
+    /^public\/(?:turing\/ui|round1\/cubing-view|round3\/(?:paper|board-model)|round4\/(?:chess|life)|discovery\/go(?:-core)?|coderunner\/(?:ui|worker)|expansion\/(?:hunt-constraints[\w-]*|constraint-parser))\.js$/,
+    'simulation-repairs',
+  ],
+  [
+    /^public\/(?:cyberchef-(?:worker|operation-corrections)|chef-tools\/(?:date-time|coordinate-format)|round2\/coordinate-values)\.js$/,
+    'chef-calculations',
+  ],
+  [
+    /^public\/(?:chef-tools\/(?:csv-table|structured-data|xml-layout|lzma-bytes|html-preview|text-operations)|completion\/views|tool-preferences|parameter-presets)\.js$/,
+    'chef-compatibility',
   ],
   [/^public\/(?:material-tools\/svg|animation\/core|image-steg-view)\.js$/, 'image-evidence'],
+  [
+    /^public\/(?:settings-page|tool-preferences|parameter-presets|cyberchef|result-recording|hunt-media|file-workbench\/(?:page|catalog)|media-workspace\/audio|chef-tools\/(?:task-view|result-view)|basics\/(?:session|foundation)|expansion\/session|round4\/grid-cutter|video\/(?:index|commands))\.js$/,
+    'retained-results',
+  ],
+  [
+    /^public\/(?:fun-tools\/(?:text-engine|common|audio-page|screen-page|text-page)|puzzle-codecs\/(?:workbench|results))\.js$/,
+    'retained-results',
+  ],
   [/^public\/file-workbench\/(?:folder|page|worker)\.js$/, 'material-tools'],
   [/^public\/(?:file-workbench\/page|chef-tools\/task-view|app)\.js$/, 'file-drop'],
   [/^public\/(?:idle-worker|cyberchef-client|video\/runtime)\.js$/, 'page-preparation'],
@@ -125,13 +157,28 @@ export const sharedBrowserRules = [
 // First matching rule owns a file. Narrow rules precede folder defaults.
 // Unit test import dependencies are added automatically, including re-exports.
 export const rules = [
+  [
+    /^public\/(?:conversion|result)-session\.js$/,
+    ['retained-results', 'basics', 'expansion-result-state'],
+    ['result-session'],
+  ],
+  [
+    /^public\/capabilities\/(?:native\/(?:codec|media|other|reference)|native-catalog|native-entries|operation-entries|registry(?:-model|-index|-discovery)?)\.js$/,
+    ['tool-mounts', 'capabilities', 'sidebar-routing', 'preference-continuity'],
+    ['capabilities', 'search', 'preferences'],
+  ],
   [/^public\/ui\/file-drop\.js$/, ['file-drop', 'ui-components', 'ui-layout']],
   [/^public\/material-tools\//, ['material-tools'], ['material-tools']],
   [/^public\/(?:page-preparation|prepared-worker)\.js$/, ['page-preparation', 'worker-reuse']],
   [
-    /^public\/(?:forensics\/(?:image-(?:profile|outcome|format|plan)|png-evidence)|png-palette)\.js$|^services\/forensics\/image-(?:survey|supplements)\.mjs$|^scripts\/test-image-supplements\.mjs$|^tests\/fixtures\/image-survey\.mjs$/,
+    /^public\/(?:forensics\/(?:image-(?:profile|outcome|format|plan)|png-evidence|exiftool-output)|png-palette)\.js$|^services\/forensics\/image-(?:survey|supplements)\.mjs$|^scripts\/test-image-supplements\.mjs$|^tests\/fixtures\/image-survey\.mjs$/,
     ['image-evidence', 'image-survey-tools'],
     ['image-survey', 'image-survey-evidence'],
+  ],
+  [
+    /^scripts\/(?:guard-tool-runtimes|test-runtime-guard)\.py$/,
+    [],
+    ['forensics', 'code-runner-service'],
   ],
   [
     /^scripts\/browser-image-survey\.mjs$/,
@@ -163,7 +210,7 @@ export const rules = [
   [/^public\/branding\/|^public\/site-manifest\.json$/, ['deployment'], []],
   [/^scripts\/fetch-fun-tools\.py$/, [], ['fun-tools']],
   [
-    /^scripts\/(?:prepare|export)-code-runner\.mjs$|^scripts\/browser-coderunner-live\.mjs$/,
+    /^scripts\/(?:prepare|export)-code-runner\.mjs$/,
     [],
     ['code-runner-service'],
   ],
@@ -286,6 +333,20 @@ export const rules = [
   [/^scripts\/browser-header-actions\.mjs$/, ['header-actions']],
   [/^scripts\/browser-notebook-states\.mjs$/, ['notebook-states']],
   [
+    /^scripts\/browser-preference-continuity\.mjs$|^public\/(?:(?:tool-)?preferences|parameter-presets|settings-page|workbench-shell|capabilities\/(?:native-workspaces|browser|preference-targets|search))\.js$/,
+    ['preference-continuity'],
+    ['preferences', 'capabilities'],
+  ],
+  [
+    /^scripts\/browser-reference-accuracy\.mjs$|^public\/(?:reference|atlas|discovery|character-tables)\//,
+    ['reference-accuracy'],
+  ],
+  [
+    /^public\/(?:image-io|image-worker|image-tools|image-bitmap|image-tiff|animation\/core)\.js$/,
+    ['image-loading', 'media-workspace', 'round-two'],
+    ['image-png', 'upstream-completion'],
+  ],
+  [
     /^public\/(?:vendor\/)?character-tables\/|^upstream\/character-tables\/|^public\/knowledge\/articles\/character-tables\.js$|^scripts\/(?:browser-character-tables\.mjs|build-character-tables\.py)$|^tests\/character-tables\.test\.mjs$/,
     ['character-tables'],
     ['character-tables'],
@@ -381,7 +442,7 @@ export const rules = [
     ],
   ],
   [
-    /^public\/online-query\/reading(?:-view)?\.js$|^public\/online-query\/style\.css$/,
+    /^public\/online-query\/reading(?:-view|-text)?\.js$|^public\/online-query\/style\.css$/,
     ['online-reading', 'online-query', 'online-query-expansion'],
     ['online-reading'],
   ],
@@ -446,11 +507,15 @@ export const rules = [
     ['search'],
   ],
   [
-    /^services\/code-runner\/|^tests\/code-runner-service\.test\.mjs$|^public\/coderunner\/server-|^scripts\/test-code-runner\.mjs$/,
+    /^services\/code-runner\/|^tests\/code-runner-service\.test\.mjs$|^public\/coderunner\/server-|^scripts\/(?:test-code-runner|browser-coderunner-live)\.mjs$/,
     ['coderunner-server'],
     ['code-runner-service'],
   ],
-  [/^services\/sandbox\//, [], ['forensics', 'code-runner-service']],
+  [
+    /^services\/sandbox\/|^scripts\/test-(?:sandbox|forensics)-cancel\.mjs$/,
+    [],
+    ['forensics', 'code-runner-service'],
+  ],
   [/^public\/coderunner\/(?:ui\.js|style\.css)$/, ['coderunner-layout', 'coderunner-server']],
   [/^public\/expansion\/help\.js$/, [], []],
   [/^public\/expansion\/morse-view\.js$/, ['expansion-microphone']],
@@ -466,11 +531,25 @@ export const rules = [
   ],
   [/^public\/expansion\/alpertron-/, ['expansion-alpertron'], ['expansion-alpertron']],
   [/^public\/expansion\/morse-/, ['expansion-morse', 'expansion'], ['expansion-morse']],
-  [/^public\/expansion\/hunt-constraints/, ['expansion'], ['expansion-constraints']],
+  [
+    /^public\/expansion\/(?:hunt-constraints|constraint-parser)/,
+    ['expansion'],
+    ['expansion-constraints'],
+  ],
   [/^public\/expansion\/keyboard-/, ['expansion'], ['expansion-keyboard']],
   [/^public\/expansion\//, ['expansion'], ['expansion-models']],
   [/^public\/expansion\.css$/, ['expansion']],
   [/^tests\/expansion-morse-(?:browser|fixtures)\.mjs$/, ['expansion-morse'], ['expansion-morse']],
+  [
+    /^public\/notebook\/(?:session|capture-ui|files-ui|index-ui)\.js$/,
+    ['notebook', 'notebook-dock', 'save-races'],
+    ['notebook'],
+  ],
+  [
+    /^public\/graphics\/(?:session|picker-ui|sources|sources-ui)\.js$/,
+    ['graphics', 'graphic-contracts', 'save-races'],
+    ['graphics'],
+  ],
   [
     /^public\/(?:notebook|graphics)\/(?:management|manager-ui|interchange|model|store|page|engines)\.js$/,
     [
@@ -496,11 +575,15 @@ export const rules = [
   [/^scripts\/browser-help-placement\.mjs$/, ['ui-layout']],
   [
     /^scripts\/browser-navigation\.mjs$/,
-    ['workspace', 'chef-tools', 'chef-categories', 'knowledge-pairs', 'privacy'],
+    ['workspace', 'chef-tools', 'chef-categories', 'knowledge-pairs', 'privacy', 'tool-mounts'],
   ],
   [/^public\/capabilities\/(?:sidebar|routes|task-selection)\.js$/, ['sidebar-routing']],
   [/^public\/capabilities\/task-lifecycle\.js$/, ['task-lifecycle', 'capability-resilience']],
-  [/^public\/capabilities\/input-session\.js$/, ['basics', 'chef-tools']],
+  [
+    /^public\/capabilities\/input-session\.js$/,
+    ['basics', 'chef-tools', 'preference-continuity', 'retained-results'],
+    ['preferences', 'capabilities', 'result-session'],
+  ],
   [
     /^public\/capabilities\/workspace\.js$/,
     ['family-workspaces', 'capabilities', 'capability-resilience'],
@@ -510,11 +593,8 @@ export const rules = [
     ['reference', 'discovery', 'task-lifecycle'],
   ],
   [/^public\/capabilities\/native-workspaces\.js$/, ['capabilities', 'capability-resilience']],
-  [
-    /^public\/(?:navigation|tool-search)\.js$|^public\/capabilities\/registry\.js$/,
-    ['capabilities', 'sidebar-routing'],
-  ],
-  [/^public\/capabilities\//, ['capabilities', 'capability-resilience']],
+  [/^public\/(?:navigation|tool-search)\.js$/, ['capabilities', 'sidebar-routing']],
+  [/^public\/capabilities\/[^/]+\.js$/, ['capabilities', 'capability-resilience']],
   [
     /^public\/(?:app|workbench-shell|workspace)\.js$/,
     ['workspace', 'sidebar-routing', 'task-lifecycle', 'notebook-dock', 'notebook-launcher'],
@@ -562,7 +642,22 @@ export const rules = [
     /^public\/(?:cyberchef-client|cyberchef-worker|cyberchef-operation-corrections)\.js$/,
     ['chef-tools', 'chef-experience', 'chef-corrections', 'chef-compatibility', 'privacy'],
   ],
+  [/^scripts\/browser-chef-text\.mjs$/, ['chef-compatibility']],
   [/^public\/chef-tools\/task-view\.js$/, ['family-workspaces', 'chef-tools', 'chef-categories']],
+  [/^public\/chef-tools\/worker-media\.js$/, ['privacy', 'chef-corrections']],
+  [/^public\/chef-tools\/worker-image\.js$/, ['privacy', 'chef-corrections', 'round-two']],
+  [/^public\/chef-tools\/lzma-bytes\.js$/, ['chef-tools'], ['chef-usability']],
+  [/^public\/chef-tools\/(?:date-time|coordinate-format)\.js$/, ['chef-tools']],
+  [
+    /^public\/chef-tools\/(?:structured-data|csv-table|xml-layout)\.js$/,
+    ['chef-tools', 'material-tools'],
+    ['chef-usability'],
+  ],
+  [
+    /^scripts\/browser-data-fidelity\.mjs$|^public\/(?:cyberchef-(?:client|operation-corrections)|chef-tools\/(?:input-diagnostics|result-view|structured-data|csv-table|xml-layout))\.js$/,
+    ['data-fidelity'],
+    ['chef-usability'],
+  ],
   [
     /^public\/cyberchef(?:-i18n)?\.js$|^public\/chef-tools\//,
     ['chef-tools', 'chef-experience', 'chef-categories'],
@@ -598,6 +693,8 @@ export const rules = [
   [/^public\/(?:media|image-projects)\.js$/, [], ['media', 'image-projects']],
   [/^public\/image-tools\.js$/, ['family-workspaces', 'image-loading', 'metadata']],
   [/^public\/image-png\.js$/, ['image-loading', 'metadata']],
+  [/^public\/image-bitmap\.js$/, ['chef-tools']],
+  [/^public\/image-tiff\.js$/, ['image-survey-local']],
   [/^public\/audio-worker\.js$/, ['expansion', 'expansion-morse'], ['media', 'expansion-morse']],
   [/^public\/image-.+\.js$/, ['smoke', 'metadata']],
   [/^public\/video\//, ['video', 'video-editing']],

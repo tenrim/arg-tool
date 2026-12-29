@@ -1,4 +1,5 @@
 import { zstegDisplayText, zstegFinding } from './zsteg-output.js';
+import { xmpTrailerWarning } from './exiftool-output.js';
 
 const states = {
   ok: ['检查完成', 'success'],
@@ -52,6 +53,13 @@ function ambiguousOpenStego(error, items) {
 }
 
 export function imageOutcome(step, report, items = [], original) {
+  if (step.engine === 'exiftool') {
+    const message = step.options?.mode === 'xmp' ? xmpTrailerWarning(report, items, original) : '';
+    // The combined card already renders its note alongside the full metadata.
+    const summary = message || (report.status === 'ok' && report.note);
+    if (summary)
+      return { kind: 'notice', state: states.notice[0], tone: states.notice[1], summary, message };
+  }
   const finding =
     step.engine === 'zsteg' &&
     step.options?.mode !== 'extract' &&
@@ -102,6 +110,18 @@ export function imageOutcome(step, report, items = [], original) {
       kind = 'skipped';
       message = error;
     }
+  } else if (
+    step.engine === 'jpseek' &&
+    typeof report.output === 'string' &&
+    /^File not completely recovered\.?$/.test(report.output.trim())
+  ) {
+    // The pinned adapter intentionally keeps the partial file and reports "ok".
+    // A JPEG with no JPHide payload can produce the same diagnostic and bytes.
+    const length = items.find((f) => f.name === 'jpseek/jpseek.out')?.bytes.length;
+    kind = 'uncertain';
+    message = length
+      ? `JPSeek 未能完整还原文件。已保留 ${length} 字节供核对，无法确认图片中是否有 JPHide 隐藏内容。`
+      : 'JPSeek 未能完整还原文件，无法确认图片中是否有 JPHide 隐藏内容。';
   } else if (
     report.empty ||
     (step.engine === 'stegoveritas' && report['尾随字节数'] === 0) ||

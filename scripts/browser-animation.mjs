@@ -68,6 +68,19 @@ try {
     await p.locator('#animation-analyze').waitFor({ state: 'visible' });
     assert.equal(await p.locator('#video-run').isVisible(), false);
     assert.equal(await p.locator('#video-file').count(), 1);
+    const picker = p.locator('#video-file');
+    assert.equal(await picker.evaluate((n) => n.multiple), false);
+    // A multi-file selection can still be left on the shared picker by the
+    // concatenation workspace. Never silently export just the first file.
+    await chooseNativeTask(p, 'native:video-concat');
+    await picker.setInputFiles([
+      { name: 'three.gif', mimeType: 'image/gif', buffer: gif({ count: 3 }) },
+      { name: 'two.png', mimeType: 'image/png', buffer: png({ frames: [{}, {}] }) },
+    ]);
+    await chooseNativeTask(p, 'native:video-animation');
+    await p.locator('#animation-analyze').click();
+    assert.match(await p.locator('#animation-status').textContent(), /每次处理一个文件/);
+    assert.equal(await p.locator('#animation-all').isDisabled(), true);
     await p
       .locator('#video-file')
       .setInputFiles({ name: 'all35.gif', mimeType: 'image/gif', buffer: gif() });
@@ -109,6 +122,15 @@ try {
     await p.locator('#animation-slice:enabled').waitFor();
     await p.locator('#animation-tile-width').fill('1');
     await p.locator('#animation-tile-height').fill('1');
+    const gap = p.locator('#animation-tile-gap');
+    await gap.fill('');
+    await gap.pressSequentially('1e');
+    assert.ok(await gap.evaluate((field) => field.validity.badInput));
+    await p.locator('#animation-slice').click();
+    await p.locator('#animation-slice:enabled').waitFor();
+    assert.match(await p.locator('#animation-status').innerText(), /非负整数/);
+    assert.match(await p.locator('#animation-summary').textContent(), /GIF/);
+    await gap.fill('0');
     await p.locator('#animation-slice').click();
     await p.waitForFunction(() =>
       document.querySelector('#animation-summary').textContent.includes('SPRITE'),
@@ -144,9 +166,33 @@ try {
     await p.locator('#animation-analyze').click();
     await p.locator('#animation-result-notebook:enabled').waitFor();
     assert.match(await p.locator('#animation-summary').textContent(), /不计入动画/);
+    for (const value of ['3', '0', '1.5', '']) {
+      await p.locator('#animation-frame').fill(value);
+      assert.equal(await p.locator('#animation-play').isDisabled(), true);
+      assert.equal(await p.locator('#animation-save').isDisabled(), true);
+      assert.match(await p.locator('#animation-status').innerText(), /有效帧编号/);
+    }
+    await p.locator('#animation-frame').fill('2');
+    await p.locator('#animation-save:enabled').waitFor();
+    assert.doesNotMatch(await p.locator('#animation-status').innerText(), /有效帧编号/);
+    await p.locator('#animation-frame').fill('1');
+    await p.locator('#animation-save:enabled').waitFor();
     await p.locator('#animation-play').click();
     await p.locator('#animation-play').press('Enter');
     assert.equal(await p.locator('#animation-play').textContent(), '播放');
+    await p.locator('#animation-save:enabled').waitFor();
+    await p.locator('#animation-play').click();
+    await p.waitForFunction(() =>
+      document.querySelector('#animation-detail').textContent.includes('正在播放'),
+    );
+    await p.emulateMedia({
+      reducedMotion: reducedMotion === 'reduce' ? 'no-preference' : 'reduce',
+    });
+    await p.locator('#animation-save:enabled').waitFor();
+    assert.equal(await p.locator('#animation-play').innerText(), '播放');
+    assert.doesNotMatch(await p.locator('#animation-detail').innerText(), /正在播放/);
+    assert.ok(await p.locator('#animation-result-notebook').isEnabled());
+    await p.emulateMedia({ reducedMotion });
     assert.equal(
       await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
       true,

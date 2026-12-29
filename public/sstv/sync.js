@@ -1,5 +1,5 @@
 import { SSTV_MODES } from './modes.js';
-import { mean, findHeader, syncPulses, avtStart } from './signal.js';
+import { mean, findHeader, syncPulses, avtStart, hasCarrier } from './signal.js';
 
 function visModes(code) {
   return SSTV_MODES.filter((mode) => {
@@ -32,34 +32,54 @@ function hasAlternation(signal, marks, mode, shift) {
   return match >= 4;
 }
 
-// Only infer from a train of consistently spaced pulses. This also handles
-// clipped leaders, and keeps a single tone or a speech transient out.
+// First require a continuous run, then follow its clock in both directions.
+// A missed sync can leave valid image data on either side. Never bridge a
+// silent break between recordings merely because it spans an integral row.
+function pulseTrain(signal, list, mode, minimum) {
+  const stride = mode.subsync ? 3 : 1;
+  const period = mode.period / stride;
+  const tolerance = Math.max(0.6, period * 0.006);
+  const marks = list.filter((m) => Math.abs(m.duration - mode.sync) < 2.2);
+  let streak = 0,
+    longest = 0,
+    first = 0;
+  for (let i = 1; i < marks.length; i++) {
+    if (Math.abs(marks[i].start - marks[i - 1].start - period) < tolerance) {
+      streak++;
+      if (streak > longest) {
+        first = i - streak;
+        longest = streak;
+      }
+    } else streak = 0;
+  }
+  if (longest < minimum) return null;
+  let last = first + longest;
+  const measured = spacing(marks.slice(first, last + 1), mode) / stride;
+  const sameTrain = (a, b) => {
+    const delta = b.start - a.start;
+    const steps = Math.round(delta / measured);
+    if (steps < 1 || steps > 6 || Math.abs(delta - steps * measured) > tolerance * steps)
+      return false;
+    for (let i = 1; i < steps; i++)
+      if (!hasCarrier(signal, a.start + (i + 0.5) * measured)) return false;
+    return true;
+  };
+  while (first > 0 && sameTrain(marks[first - 1], marks[first])) first--;
+  while (last + 1 < marks.length && sameTrain(marks[last], marks[last + 1])) last++;
+  return marks.slice(first, last + 1);
+}
+
 function infer(signal, list, narrow, shift) {
   let best;
   for (const mode of SSTV_MODES) {
     if (mode.avt || mode.fields || !!mode.narrow !== narrow) continue;
     const period = mode.period / (mode.subsync ? 3 : 1);
-    let streak = 0,
-      longest = 0,
-      first = 0;
-    for (let i = 1; i < list.length; i++) {
-      const gap = list[i].start - list[i - 1].start;
-      if (
-        Math.abs(gap - period) < Math.max(0.6, period * 0.006) &&
-        Math.abs(list[i].duration - mode.sync) < 2.2
-      ) {
-        streak++;
-        if (streak > longest) {
-          first = i - streak;
-          longest = streak;
-        }
-      } else streak = 0;
-    }
-    if (longest < 5) continue;
-    const marks = list.slice(first, first + longest + 1);
-    const duration = (signal.duration - marks[0].start) / mode.period;
+    const marks = pulseTrain(signal, list, mode, 5);
+    if (!marks) continue;
+    const duration = (marks.at(-1).start - marks[0].start + period) / mode.period;
     let score =
-      Math.min(longest, 20) - (Math.abs(spacing(marks, mode) - mode.period) / period) * 150;
+      Math.min(marks.length - 1, 20) -
+      (Math.abs(spacing(marks, mode) - mode.period) / period) * 150;
     score -= Math.min(5, Math.abs(duration - mode.height / mode.rows) / 10);
     if (mode.order === 'YC') score += hasAlternation(signal, marks, mode, shift) ? 8 : -8;
     if (!best || score > best.score) best = { mode, score, start: marks[0].start };
@@ -81,7 +101,11 @@ function synchronize(signal, mode, all, start, shift, withHeader) {
   let predicted = withHeader ? start + initial : marks[0]?.start;
   if (mode.id === 'FAX480' && near === undefined && marks.length) predicted = marks[0].start;
   if (!Number.isFinite(predicted)) return null;
-  if (!withHeader && mode.scottie && marks[0]?.start < initial - 10) predicted += period;
+  if (!withHeader && mode.scottie) {
+    // The optional initial pulse precedes green. Only the regular pulses
+    // between blue and red lie on the row clock, even after a long lead-in.
+    predicted = pulseTrain(signal, marks, mode, 2)?.[0].start ?? predicted;
+  }
   if (
     near &&
     withHeader &&
@@ -103,7 +127,7 @@ function synchronize(signal, mode, all, start, shift, withHeader) {
       hits++;
       index++;
       missed = 0;
-    } else if (++missed > 5) break;
+    } else if (!hasCarrier(signal, predicted + period / 2) || ++missed > 5) break;
     points.push(actual);
     predicted = actual + period;
   }
@@ -200,7 +224,7 @@ export function lockSignal(signal, selected = 'auto') {
       90: 'Kenwood FAST FM',
       100: 'Proskan J120',
     }[header.code];
-    if (known && (!header.badParity || header.code === 90))
+    if (known && !header.badParity)
       throw Error('已识别 ' + known + '（VIS ' + header.code + '），暂不支持还原此制式。');
     if (!header.badParity) throw Error('暂不支持此 SSTV 制式（VIS ' + header.code + '）。');
   }
@@ -224,7 +248,8 @@ export function lockSignal(signal, selected = 'auto') {
       };
     }
     if (manual) return fixedScan(signal, mode, start, shift);
-    if (mode.avt) throw Error('未检测到 AVT 倒计时同步字，请保留图像前的数字头。');
+    if (mode.avt && !header.badParity)
+      throw Error('未检测到 AVT 倒计时同步字，请保留图像前的数字头。');
   }
   if (!mode || (!manual && header?.badParity)) {
     const guess =
@@ -236,7 +261,13 @@ export function lockSignal(signal, selected = 'auto') {
           : '未检测到稳定的 SSTV 信号，请检查声道，或手动指定制式。',
       );
     mode = guess.mode;
-    start = guess.start;
+    // The VIS stop bit can merge with the first sync pulse. Its end is
+    // still a timing reference when the data bits have failed parity.
+    const first = (header?.start ?? 0) + (mode.scottie ? 2 * (mode.times[0] + mode.gap) : 0);
+    start =
+      header && Math.abs(guess.start - first - mode.period) < Math.max(3, mode.period * 0.01)
+        ? header.start
+        : guess.start;
   }
   const withHeader = !!header && start === header.start;
   const lock = synchronize(signal, mode, pulses(mode.narrow), start, shift, withHeader);
@@ -247,6 +278,10 @@ export function lockSignal(signal, selected = 'auto') {
   return {
     ...lock,
     shift,
-    via: manual ? '手动制式' : withHeader ? 'VIS ' + header.code : '行同步推测',
+    via: manual
+      ? '手动制式'
+      : withHeader && !header.badParity
+        ? 'VIS ' + header.code
+        : '行同步推测',
   };
 }

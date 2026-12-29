@@ -78,7 +78,7 @@ export async function chooseNativeTask(page, id, direction) {
   }, selected);
   return selected;
 }
-export async function go(page, route) {
+export async function go(page, route, expectedPanel) {
   while (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
   const aliases = {
     instruments: 'audio',
@@ -88,7 +88,7 @@ export async function go(page, route) {
     pipeline: 'cyberchef',
   };
   const root = route.split('/')[0],
-    panel = aliases[root] || root;
+    panel = expectedPanel || aliases[root] || root;
   await page.evaluate((value) => {
     location.hash = value;
   }, route);

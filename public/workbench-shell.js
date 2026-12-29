@@ -3,6 +3,7 @@ import {
   element as uiElement,
   dialogController,
   Status,
+  updateStatus,
   SearchField,
   Input,
   ToolCard,
@@ -11,8 +12,7 @@ import { toolPages, sitePages } from './navigation.js';
 import {
   getPreferences,
   setPreferences,
-  favorites as currentFavorites,
-  setFavorites,
+  setFavorite,
   favoriteEntries,
   isFavorite,
   preferenceTarget,
@@ -52,8 +52,7 @@ export function mountWorkbenchShell(header, { navigate, search }) {
   layout.dataset.motion = 'shell';
   layout.dataset.sidebarMotion = 'responsive';
   document.body.classList.add('workbench-app');
-  let favorites = currentFavorites(),
-    current = 'home',
+  let current = 'home',
     currentCapabilityId = null,
     recent = getRecentEntries(),
     registry = null,
@@ -125,6 +124,7 @@ export function mountWorkbenchShell(header, { navigate, search }) {
   menu.append(uiIcon('menu'));
   header.prepend(menu);
   const drawer = node('dialog', undefined, 'workbench-drawer');
+  drawer.dataset.searchHandoff = '';
   drawer.setAttribute('aria-label', '工具导航');
   document.body.append(drawer);
   const drawerModal = dialogController(drawer, { trigger: menu, initialFocus: close });
@@ -179,6 +179,7 @@ export function mountWorkbenchShell(header, { navigate, search }) {
   // This overlay is a directory, not another tool page. Opening or filtering
   // it never changes a file, running task, draft or recipe.
   const directory = node('dialog', undefined, 'tool-directory');
+  directory.dataset.searchHandoff = '';
   directory.setAttribute('aria-labelledby', 'tool-directory-title');
   const directoryHead = node('div', undefined, 'directory-heading');
   directoryHead.append(node('div', undefined, 'directory-title'));
@@ -240,7 +241,20 @@ export function mountWorkbenchShell(header, { navigate, search }) {
   let limit = 60;
   const directoryResults = node('div', undefined, 'directory-results');
   directoryResults.append(grid, more);
-  directory.append(directoryHead, directorySearch, filters, groupIndex, toolbar, directoryResults);
+  const directoryHeader = node('div', undefined, 'directory-header');
+  directoryHeader.append(directoryHead, directorySearch);
+  const directoryChoices = node('div', undefined, 'directory-choices');
+  directoryChoices.append(filters, groupIndex);
+  // Native Tab traversal can leave only the edge of a focused choice visible.
+  directoryChoices.addEventListener('focusin', ({ target }) => {
+    target.scrollIntoView({
+      block: 'nearest',
+      inline: 'nearest',
+      container: 'nearest',
+      behavior: 'instant',
+    });
+  });
+  directory.append(directoryHeader, directoryChoices, toolbar, directoryResults);
   document.body.append(directory);
   const directoryModal = dialogController(directory, {
     trigger: all,
@@ -256,7 +270,8 @@ export function mountWorkbenchShell(header, { navigate, search }) {
     capabilityGroup = options.group || '';
     limit = 60;
     renderDirectory();
-    directoryResults.scrollTop = 0;
+    groupIndex.scrollTop = 0;
+    directory.scrollTop = 0;
     if (!directory.open) directoryModal.open();
     loadOperations();
   }
@@ -272,7 +287,7 @@ export function mountWorkbenchShell(header, { navigate, search }) {
   };
   more.onclick = () => {
     limit += 60;
-    renderDirectory();
+    renderDirectory({ keepPosition: true });
   };
   function loadOperations() {
     if (cataloguePromise) return;
@@ -305,11 +320,10 @@ export function mountWorkbenchShell(header, { navigate, search }) {
     if (directory.open) renderDirectory();
   });
   onDisconnect(groups, unsubscribeRegistry);
-  function renderDirectory() {
+  function renderDirectory({ keepPosition = false } = {}) {
     const term = directoryInput.value.trim();
     for (const b of filters.children)
       b.setAttribute('aria-pressed', String(b.dataset.filter === selectedGroup));
-    groupIndex.replaceChildren();
     grid.replaceChildren();
     if (!registry) {
       count.textContent = '正在载入本地功能目录…';
@@ -319,24 +333,31 @@ export function mountWorkbenchShell(header, { navigate, search }) {
     const groupMatches = registry.groups.filter(
       (g) => !selectedGroup || g.category === selectedGroup,
     );
-    if (selectedGroup !== 'favorites')
-      for (const group of groupMatches) {
-        const b = Button({
-          text: group.title,
-          attrs: {
-            'data-directory-group': group.id,
-            'aria-pressed': String(group.id === capabilityGroup),
-          },
-          on: {
-            click: () => {
-              capabilityGroup = capabilityGroup === group.id ? '' : group.id;
-              limit = 60;
-              renderDirectory();
+    // Preserve focus and the group's own scroll position when filtering the grid.
+    if (
+      groupMatches.length !== groupIndex.children.length ||
+      groupMatches.some((g, i) => groupIndex.children[i].dataset.directoryGroup !== g.id)
+    ) {
+      groupIndex.replaceChildren(
+        ...groupMatches.map((group) =>
+          Button({
+            variant: 'choice',
+            text: group.title,
+            attrs: { 'data-directory-group': group.id },
+            on: {
+              click: () => {
+                capabilityGroup = capabilityGroup === group.id ? '' : group.id;
+                limit = 60;
+                renderDirectory();
+              },
             },
-          },
-        });
-        groupIndex.append(b);
-      }
+          }),
+        ),
+      );
+      groupIndex.scrollTop = 0;
+    }
+    for (const b of groupIndex.children)
+      b.setAttribute('aria-pressed', String(b.dataset.directoryGroup === capabilityGroup));
     groupIndex.hidden = selectedGroup === 'favorites';
     const favoriteById = new Map(favoriteEntries().map((entry) => [entry.id, entry]));
     let entries = searchEntries(
@@ -362,7 +383,10 @@ export function mountWorkbenchShell(header, { navigate, search }) {
           compact: true,
           onOpen: () => {
             directoryModal.close();
-            if (selectedGroup === 'favorites') navigate(favoriteById.get(entry.id).route);
+            const matched =
+              entry.preferredOperation || entry.preferredDirection || entry.preferredVariant;
+            if (selectedGroup === 'favorites' && !matched)
+              navigate(favoriteById.get(entry.id).route);
             else requestCapability(entry);
           },
         }),
@@ -374,6 +398,10 @@ export function mountWorkbenchShell(header, { navigate, search }) {
       ? `${entries.length} 项${entries.length > limit ? ' · 已显示 ' + limit + ' 项' : ''}`
       : '没有匹配项';
     more.hidden = entries.length <= limit;
+    if (!keepPosition) {
+      directoryResults.scrollTop = 0;
+      directory.scrollTop = 0;
+    }
   }
   function pageLink(entry) {
     const a = node('a', undefined, 'rail-tool');
@@ -389,20 +417,27 @@ export function mountWorkbenchShell(header, { navigate, search }) {
     };
     return a;
   }
-  function toggleFavorite(value) {
+  const favoriteNotice = Status({ attrs: { role: 'alert' } });
+  function toggleFavorite(button) {
+    const value = button.dataset.favorite;
     const target = preferenceTarget(value);
     if (!target) return;
-    const previous = favoriteEntries().find((entry) => entry.id === target.id);
-    if (previous) favorites.delete(previous.route);
-    else favorites.add(target.route);
-    setFavorites(favorites);
+    const selected = button.getAttribute('aria-pressed') !== 'true';
+    favoriteNotice.remove();
+    if (!setFavorite(target.route, selected)) {
+      updateStatus(
+        favoriteNotice,
+        '浏览器储存不可用，收藏更改仅在本页有效，刷新后会丢失。',
+        'error',
+      );
+      (button.closest('.page-heading') || button).after(favoriteNotice);
+    }
   }
   document.addEventListener('click', (event) => {
     const button = event.target.closest('[data-favorite]');
-    if (button) toggleFavorite(button.dataset.favorite);
+    if (button) toggleFavorite(button);
   });
   document.addEventListener('arg:collectionschange', () => {
-    favorites = currentFavorites();
     recent = getRecentEntries();
     refreshCollections();
     if (directory.open) renderDirectory();
@@ -461,6 +496,16 @@ export function mountWorkbenchShell(header, { navigate, search }) {
       section.hidden =
         !entries.length || !(section === favoriteSection ? prefs.showFavorites : prefs.showRecent);
     }
+    refreshFavoriteButtons();
+    markCurrent();
+    // Updating recents above the clicked item must not move that item away from
+    // the pointer. Preserve the real scroll position instead of scrolling a copy.
+    if (anchor?.isConnected) {
+      const container = scroll.scrollHeight > scroll.clientHeight ? scroll : rail;
+      container.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    }
+  }
+  function refreshFavoriteButtons() {
     for (const b of document.querySelectorAll('[data-favorite]')) {
       const panel = b.dataset.favoritePanel || b.dataset.favorite.split('?')[0];
       b.dataset.favoritePanel = panel;
@@ -477,10 +522,6 @@ export function mountWorkbenchShell(header, { navigate, search }) {
       );
       b.title = selected ? '取消收藏' : '收藏工具';
     }
-    markCurrent();
-    // Updating recents above the clicked item must not move that item away from
-    // the pointer. Preserve the real scroll position instead of scrolling a copy.
-    if (anchor?.isConnected) scroll.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
   }
   function markCurrent() {
     if (current === 'notebook') notebookButton.setAttribute('aria-current', 'page');
@@ -531,6 +572,8 @@ export function mountWorkbenchShell(header, { navigate, search }) {
     const selection = recentToolSelection(registry, detail);
     if (selection) {
       selections.set(detail.name, selection);
+      // The current target changes even when recent history is disabled.
+      refreshFavoriteButtons();
       recordTool(detail.name, selection);
     }
   });

@@ -1,4 +1,5 @@
 import { requireCodec } from './bits.js';
+import { gameRowBreak } from './symbol-sets.js';
 
 // Published in-game order. Only the documented character positions are usable.
 // Each call owns its own copy, including when running several clue candidates.
@@ -16,13 +17,14 @@ const letters = [
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
 ];
 export const eyeDirection = ['●', '↑', '→', '↓', '←'];
-export function splitEyes(text) {
-  const rows = text
+export function eyeRows(text) {
+  return text
     .replace(/[●↑→↓←]/gu, (c) => String(eyeDirection.indexOf(c)))
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((row) => row.replace(/[ \t]/g, '').replace(/5$/, ''))
-    .filter(Boolean);
+    .split(gameRowBreak)
+    .map((row) => row.replace(/[ \t]/g, '').replace(/5$/, ''));
+}
+export function splitEyes(text) {
+  const rows = eyeRows(text).filter(Boolean);
   requireCodec(rows.length && rows.length % 2 === 0, '眼睛行应当上下成对，请核对换行。');
   const cards = [];
   for (let i = 0; i < rows.length; i += 2) {

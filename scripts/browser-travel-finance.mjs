@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createDevServer, closeDevServer } from './server.mjs';
 import { TRAVEL_FINANCE_DETAILS } from '../public/practical/travel-finance-data.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -21,7 +22,8 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
 const checks = [];
-await mkdir('outputs/travel-finance', { recursive: true });
+const output = process.env.TRAVEL_FINANCE_ARTIFACTS || 'outputs/travel-finance';
+await mkdir(output, { recursive: true });
 try {
   for (const width of [1440, 320]) {
     const context = await browser.newContext({
@@ -122,6 +124,13 @@ try {
       assert(await page.locator('#interest-growth-copy').isDisabled());
       await run('interest-growth');
       assert.match(await page.locator('#interest-growth-result').innerText(), /5,190\.00 元/);
+      await page.locator('#interest-growth-principal').fill('10');
+      await page.locator('#interest-growth-rate').fill('2.05');
+      await run('interest-growth');
+      assert.match(
+        await page.locator('#interest-growth-result').innerText(),
+        /10\.00 元.*0\.21 元.*10\.21 元/s,
+      );
       await go('loan-payment');
       await page.locator('#loan-payment-principal').fill('28500');
       await run('loan-payment');
@@ -166,7 +175,7 @@ try {
       await page.locator('#loan-payment-months').fill('1200');
       await run('loan-payment');
       assert.equal(await page.locator('#loan-payment-result tbody tr').count(), 1200);
-      await page.screenshot({ path: `outputs/travel-finance/loan-${width}.png`, fullPage: true });
+      await page.screenshot({ path: join(output, `loan-${width}.png`), fullPage: true });
       await go('settings');
       assert(await page.locator('#loan-payment-copy').isDisabled());
     } else await go('settings');

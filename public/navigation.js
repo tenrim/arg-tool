@@ -37,15 +37,9 @@ export const capabilityCategories = [
     description: '了解工具的原理、计算公式、操作实例和参考资料。',
   },
 ];
-import { FILE_TASKS } from './file-workbench/catalog.js';
-import { FUN_TASKS } from './fun-tools/catalog.js';
-import { CODEC_TASKS } from './puzzle-codecs/catalog.js';
-import { FORENSICS_TASKS } from './forensics/catalog.js';
-import { PRACTICAL_TASKS } from './practical/catalog.js';
+import { NATIVE_TASKS, appendNativePages } from './capabilities/native-catalog.js';
 import { UNIT_DISCIPLINES } from './capabilities/unit-catalog.js';
 import { GROUPS } from './chef-tools/catalog.js';
-import { EXPANSION_TASKS } from './expansion/catalog.js';
-import { ATLAS_TOOLS, TIMEZONE_TOOL } from './atlas/catalog.js';
 import { GUIDE_PAGES } from './external-guide/catalog.js';
 const taskLinks = (keys) =>
   keys.map((key) => [GROUPS[key].panel + '/' + key, GROUPS[key].title, GROUPS[key].hint]);
@@ -66,21 +60,28 @@ const formerBrowseGroups = new Map([
 export function resolveBrowseGroup(category, group) {
   return formerBrowseGroups.get(category + '/' + group) ?? group;
 }
+// These links pin existing bookmark positions. New native pages are added
+// automatically from the native catalogue, without another title list.
+const nativeLink = (id) => {
+  const task = NATIVE_TASKS.find((item) => item.id === id);
+  if (!task) throw Error('原生工具书签未登记：' + id);
+  return [task.open.route, task.title];
+};
 const definitions = {
   codec: [
     section('cipher-analysis', '密文识别与分析', '自动识别、统计与单表替换求解', [
-      ['analysis', '文本线索分析'],
-      ['substitution', '单表替换求解'],
+      nativeLink('cipher-detect'),
+      nativeLink('substitution'),
       ...taskLinks(['statistics']),
     ]),
     section('characters', '字符与数字', 'ASCII、UTF-8、数字进制与字母编号', [
       ['basics', '基础转换'],
       ['basics/ascii', 'ASCII 转换'],
-      ['basics/radix', '数字进制转换'],
+      nativeLink('radix'),
       ['basics/characters', '字符与 UTF-8 字节'],
       ['basics/letters', '字母与数字（A1Z26）'],
-      ['roman', '罗马数字转换'],
-      ['invisible', '隐藏字符检查'],
+      nativeLink('roman'),
+      nativeLink('invisible'),
       ...taskLinks(['radix', 'charset']),
     ]),
     section('encoding', '通用与传输编码', 'Base 系列、网页转义与二进制封装', [
@@ -101,8 +102,8 @@ const definitions = {
     ),
     section('communication', '符号与通信编码', '摩斯、盲文、敲击码与打孔纸带', [
       ['symbols', '交互符号'],
-      ['tapcode', '敲击码与坐标方阵'],
-      ['baudot', '波多码与打孔纸带'],
+      nativeLink('tapcode'),
+      nativeLink('baudot'),
       ...taskLinks(['symbolic']),
     ]),
     section('modern', '现代加密', '对称、公钥加密与密钥对', taskLinks(['symmetric', 'publickey'])),
@@ -127,30 +128,30 @@ const definitions = {
   ],
   reference: [
     section('world', '国家、历法与交通', '国旗、货币、机场、港口、历法与时区', [
-      ['countries', '国家地区与国旗'],
+      nativeLink('countries'),
       ['currencies', '货币代码资料'],
-      ['airports', '机场代码'],
-      ['ports', '港口与运输地点代码'],
-      ['placenames', '国家地名在线查询'],
+      nativeLink('airports'),
+      nativeLink('ports'),
+      nativeLink('placenames'),
       ['calendar', '传统历法'],
     ]),
     section('characters-reference', '字符、信号与颜色', 'Unicode、语言文字、海事信号旗与色名', [
-      ['character-tables', '语言文字字符表'],
+      nativeLink('character-tables'),
       ['unicode', 'Unicode 字符查询'],
-      ['marine', '海事信号旗'],
+      nativeLink('marine'),
       ['colors', '颜色名称查询'],
     ]),
     section('technical', 'IT 与数列资料', '端口、HTTP、文件格式、域名与 OEIS 数列', [
       ['it-reference', 'IT 固定资料'],
-      ['oeis', 'OEIS 数列在线查询'],
+      nativeLink('oeis'),
     ]),
     section('matter', '元素、物质与生命', '元素、分子与生物资料', [
       ['chemistry', '元素与化学线索'],
-      ['cod', 'COD 晶体在线查询'],
-      ['pubchem', 'PubChem 物质在线查询'],
+      nativeLink('cod'),
+      nativeLink('pubchem'),
     ]),
     section('sky', '天文与地质', '天体目录、天象观测与地质年代', [
-      ['sky', '深空天体目录'],
+      nativeLink('sky'),
       ['astronomy', '天文线索'],
       ['geology', '地质年代查询'],
     ]),
@@ -159,11 +160,11 @@ const definitions = {
       '字词、典籍与文化百科',
       '字词、诗文、八卦、塔罗、音乐与作品百科',
       [
-        ['zdic', '汉典字词原文查询'],
-        ['cnkgraph', '搜韵诗文与词谱在线查询'],
-        ['iching', '八卦与六十四卦'],
+        nativeLink('zdic'),
+        nativeLink('cnkgraph'),
+        nativeLink('iching'),
         ['tarot', '塔罗牌查询'],
-        ['pokewiki', '神奇宝贝百科在线查询'],
+        nativeLink('pokewiki'),
       ],
     ),
   ],
@@ -172,7 +173,7 @@ const definitions = {
     section('image', '图像编辑、识别与处理', '编辑、二维码与条码、元数据、图片比较与拼接', [
       ['image', '图片处理与隐写'],
       ...taskLinks(['imageEdit', 'imageColour', 'imageInspect', 'imageMake']),
-      ['fragments', '碎片拼接台'],
+      nativeLink('fragments'),
     ]),
     section('files', '文件取证、嵌入与元数据', '识别、字节编辑、元数据与嵌入文件提取', [
       ['file', '文件与压缩包'],
@@ -195,7 +196,7 @@ const definitions = {
     section('video', '视频、动画与三维模型', '视频与音轨处理、动图拆帧与三维模型观察', [
       ['video', '视频处理'],
       ...taskLinks(['media']),
-      ['model', '三维模型观察'],
+      nativeLink('model'),
     ]),
   ],
   other: [
@@ -204,11 +205,11 @@ const definitions = {
     ]),
     section('programming', '代码与计算模型', '代码运行、图灵机与单步执行', [
       ['code', '代码运行'],
-      ['turing', '图灵机'],
+      nativeLink('turing'),
     ]),
     section('logic', '纸笔逻辑', '网格题型、约束与答案提取', [['paper', '纸笔解题']]),
     section('coordinates-time', '坐标与时间换算', '坐标、距离、时间戳与时区', [
-      ['coordinates', '坐标与时间'],
+      nativeLink('coordinates'),
       ...taskLinks(['time']),
     ]),
     section('network', '网址与网络查询', '网址解析、IP 表示与主动网络查询', [
@@ -216,8 +217,8 @@ const definitions = {
       ...taskLinks(['network']),
     ]),
     section('maths', '数学与科学计算', '综合计算、函数绘图、生活计算与生物序列处理', [
-      ['qalculate', '综合计算器'],
-      ['function-plot', 'Desmos 函数绘图（在线）'],
+      nativeLink('qalculate'),
+      nativeLink('function-plot'),
       ['mathlab', '数值工具'],
       ...taskLinks(['maths', 'units']),
       ['sequence', '蛋白质与核酸序列'],
@@ -226,35 +227,16 @@ const definitions = {
       ['unitconvert', '单位换算', UNIT_DISCIPLINES.map((d) => d.title).join('、')],
     ]),
     section('simulation', '交互模拟', '生命游戏、魔方与状态演示', [
-      ['life', '生命游戏'],
+      nativeLink('life'),
       ['cube', '魔方模拟'],
     ]),
     section('boards', '棋谱复盘', '围棋、国际象棋与棋谱分支', [
-      ['go', '围棋棋谱复盘'],
+      nativeLink('go'),
       ['chess', '国际象棋复盘'],
     ]),
   ],
 };
-for (const task of [...FUN_TASKS, ...CODEC_TASKS])
-  Object.values(definitions)
-    .flat()
-    .find((g) => g.id === task.group)
-    .items.push([task.id, task.title]);
-for (const task of FILE_TASKS)
-  definitions.media.find((g) => g.id === task.group).items.push([task.id, task.title]);
-for (const task of FORENSICS_TASKS)
-  definitions.media.find((g) => g.id === task.group).items.push([task.id, task.title]);
-for (const task of PRACTICAL_TASKS)
-  definitions.other.find((group) => group.id === task.group).items.push([task.id, task.title]);
-for (const task of EXPANSION_TASKS) {
-  const group = Object.values(definitions)
-    .flat()
-    .find((g) => g.id === task.group);
-  if (!group.items.some(([route]) => route === task.panel))
-    group.items.push([task.panel, task.title]);
-}
-for (const task of [...ATLAS_TOOLS, TIMEZONE_TOOL])
-  definitions.reference.find((group) => group.id === task.group).items.push([task.id, task.title]);
+appendNativePages(Object.values(definitions).flat(), NATIVE_TASKS);
 // Learning groups follow the original subject categories instead of maintaining
 // a second taxonomy. Function lessons themselves are registered from the cited content model.
 definitions.knowledge = capabilityCategories

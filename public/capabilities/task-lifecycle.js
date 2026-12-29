@@ -16,7 +16,8 @@ export function createTaskLifecycleOwner({ panelId = '', taskId = null } = {}) {
       const lease = leases.get(previous.panelId);
       if (lease?.isBusy()) notify(lease, 'leave');
     }
-    active = { panelId: nextPanel, taskId: nextTask };
+    if (previous.panelId !== nextPanel || previous.taskId !== nextTask)
+      active = { panelId: nextPanel, taskId: nextTask };
     const lease = leases.get(nextPanel);
     if (lease) {
       if (lastTasks.has(nextPanel) && lastTasks.get(nextPanel) !== nextTask)
@@ -46,6 +47,12 @@ export function createTaskLifecycleOwner({ panelId = '', taskId = null } = {}) {
     return {
       get active() {
         return !released && !destroyed && active.panelId === panel;
+      },
+      // A completed result can survive navigation. Its in-flight actions
+      // belong to just one visit, even when returning to the same task.
+      action() {
+        const visit = active;
+        return () => !released && !destroyed && active === visit && visit.panelId === panel;
       },
       whenActive(action) {
         if (released || destroyed) return false;

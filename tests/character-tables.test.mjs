@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { characterModel, codePoints, exportCharacters } from '../public/character-tables/model.js';
+import {
+  characterModel,
+  codePoints,
+  exportCharacters,
+  filterGlyphs,
+} from '../public/character-tables/model.js';
 import { LANGUAGES, viewsFor } from '../public/character-tables/catalog.js';
 import { EXTRA_REPERTOIRES } from '../public/character-tables/repertoires.js';
 import { GUIDE_SITES, findGuideSites } from '../public/external-guide/catalog.js';
@@ -13,6 +18,39 @@ const data = JSON.parse(
     ),
   ),
   model = characterModel(data);
+
+test('空白字符本身与码位查到相同记录，空查询仍可浏览完整分组', () => {
+  for (const [language, literal, code, count] of [
+    ['ogham', '\u1680', 'U+1680', 29],
+    ['latin', '\u202f', 'U+202F', 1559],
+  ]) {
+    const matches = model.search(language, 'script', literal);
+    assert.deepEqual(
+      matches.map((r) => r.text),
+      [literal],
+    );
+    assert.deepEqual(matches, model.search(language, 'script', ' ' + code + ' '));
+    assert.equal(model.search(language, 'script', '').length, count);
+    const exported = exportCharacters(matches, { language, view: 'script', query: literal });
+    assert.equal(exported.query, literal);
+    assert.deepEqual(
+      exported.records.map((r) => r.text),
+      [literal],
+    );
+  }
+  assert.deepEqual(model.search('ogham', 'script', '\u202f'), []);
+  const glyphs = [0x20, 0x41, 0x42, 0xa0, 0x1b001];
+  for (const literal of [' ', '\u00a0', '\u1680', '\u202f', '𛀁']) {
+    const found = filterGlyphs(glyphs, literal);
+    assert.deepEqual(found, filterGlyphs(glyphs, ' ' + codePoints(literal) + ' '));
+    assert.deepEqual(
+      found,
+      glyphs.filter((point) => point === literal.codePointAt(0)),
+    );
+  }
+  assert.deepEqual(filterGlyphs(glyphs, ''), glyphs);
+  assert.deepEqual(filterGlyphs(glyphs, 'U+004'), [0x41, 0x42]);
+});
 
 test('selected scripts exactly cover UCD Script and Script_Extensions, including supplementary code points', async () => {
   const shorts = {

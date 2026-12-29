@@ -1,5 +1,5 @@
 import { listArchive, extractArchive } from '../round2/archive-engine.js';
-export { ZIP_NAME_ENCODINGS } from '../round2/archive-engine.js';
+export { ZIP_NAME_ENCODINGS, validateArchivePaths } from '../round2/archive-engine.js';
 export const MAX_FILE = 32 * 1024 * 1024;
 export const MAX_TOTAL = 64 * 1024 * 1024;
 export const MAX_COUNT = 500;
@@ -16,7 +16,12 @@ export function safePath(value) {
   return path;
 }
 export function validateFiles(files) {
-  if (!files.length || files.length > MAX_COUNT) throw Error('请选择 1–500 个文件。');
+  if (!files.length) throw Error('请选择 1–500 个文件。');
+  validateSet(files);
+}
+// A selected ZIP is a valid input even when it contains no regular files.
+function validateSet(files) {
+  if (files.length > MAX_COUNT) throw Error('请选择 1–500 个文件。');
   let total = 0;
   const paths = new Set();
   for (const file of files) {
@@ -42,16 +47,20 @@ export async function readSet(files, unpack, progress = () => {}, encoding = 'cp
       const archive = listArchive(bytes, encoding);
       if (archive.type !== 'zip') throw Error('文件集合比较仅展开普通 ZIP。');
       const entries = archive.entries.filter((e) => !e.directory);
-      validateFiles(entries);
+      validateSet(entries);
       for (const e of entries) {
         const item = extractArchive(bytes, e.index, encoding);
         total += item.bytes.length;
         if (total > MAX_TOTAL) throw Error('ZIP 展开合计超过 64 MB。');
-        rows.push({ path: safePath(e.name), bytes: item.bytes });
+        rows.push({
+          path: safePath(e.name),
+          bytes: item.bytes,
+          ...(e.legacy ? { nameEncoding: encoding } : {}),
+        });
       }
     } else rows.push({ path: safePath(file.path || file.name), bytes });
   }
-  validateFiles(rows.map((r) => ({ ...r, size: r.bytes.length })));
+  validateSet(rows.map((r) => ({ ...r, size: r.bytes.length })));
   return rows;
 }
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -66,7 +75,8 @@ function preview(bytes) {
     // cannot misclassify valid text. Binary/control content uses a hex excerpt.
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     if (/[\x00-\x08\x0e-\x1f]/.test(text)) throw Error();
-    return { format: 'UTF-8', text: text.slice(0, 8192), truncated: text.length > 8192 };
+    const end = /[\uD800-\uDBFF]/.test(text.charAt(8191)) ? 8191 : 8192;
+    return { format: 'UTF-8', text: text.slice(0, end), truncated: text.length > end };
   } catch {
     return {
       format: '十六进制',
@@ -75,17 +85,19 @@ function preview(bytes) {
     };
   }
 }
-export async function compareSets(before, after, progress = () => {}) {
-  validateFiles(before);
-  validateFiles(after);
+export async function compareSets(before, after, progress = () => {}, compareSingle = false) {
+  validateSet(before);
+  validateSet(after);
+  if (compareSingle && (before.length !== 1 || after.length !== 1))
+    throw Error('直接比较内容时，两侧各选一个文件。');
   const old = new Map(before.map((f) => [f.path, f])),
     next = new Map(after.map((f) => [f.path, f]));
-  const removed = before.filter((f) => !next.has(f.path)),
-    added = after.filter((f) => !old.has(f.path));
+  const removed = compareSingle ? [] : before.filter((f) => !next.has(f.path)),
+    added = compareSingle ? [] : after.filter((f) => !old.has(f.path));
   const rows = [];
   for (const [index, a] of before.entries()) {
     progress(`比较 ${index + 1} / ${before.length}`);
-    const b = next.get(a.path);
+    const b = compareSingle ? after[0] : next.get(a.path);
     if (!b) continue;
     let differences = Math.abs(a.bytes.length - b.bytes.length),
       first = -1;
@@ -157,14 +169,17 @@ export async function transformFile(bytes, operation, options = {}) {
   }
   if (operation === 'base64-decode') {
     const value = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/[\t\n\r ]/g, '');
-    if (
-      value.length % 4 ||
-      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
-    )
+    // Check the alphabet and padding separately. A repeated four-character
+    // regexp group uses an unbounded backtracking stack on large files.
+    const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+    if (value.length % 4 || /[^A-Za-z0-9+/]/.test(value.slice(0, value.length - padding)))
       throw Error('不是带标准填充的 Base64 文本。');
     const binary = atob(value);
-    if (btoa(binary) !== value) throw Error('Base64 填充位不规范。');
-    return { bytes: Uint8Array.from(binary, (c) => c.charCodeAt(0)), suffix: '.decoded.bin' };
+    if (padding && btoa(binary.slice(padding - 3)) !== value.slice(-4))
+      throw Error('Base64 填充位不规范。');
+    const decoded = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) decoded[i] = binary.charCodeAt(i);
+    return { bytes: decoded, suffix: '.decoded.bin' };
   }
   if (operation === 'text-lf')
     return {
@@ -177,16 +192,10 @@ export async function transformFile(bytes, operation, options = {}) {
     };
   if (['image-png', 'image-jpeg', 'image-webp'].includes(operation)) {
     const max = Number(options.maxEdge),
-      quality = Number(options.quality);
-    if (
-      !Number.isInteger(max) ||
-      max < 1 ||
-      max > 8192 ||
-      !Number.isFinite(quality) ||
-      quality < 0.1 ||
-      quality > 1
-    )
-      throw Error('最长边须为 1–8192，质量须为 0.1–1。');
+      quality = operation === 'image-png' ? undefined : Number(options.quality);
+    if (!Number.isInteger(max) || max < 1 || max > 8192) throw Error('最长边须为 1–8192 的整数。');
+    if (quality !== undefined && (!Number.isFinite(quality) || quality < 0.1 || quality > 1))
+      throw Error('JPEG / WebP 质量须为 0.1–1。');
     const bitmap = await createImageBitmap(new Blob([bytes]));
     try {
       if (bitmap.width * bitmap.height > 40_000_000) throw Error('图片超过 4000 万像素。');

@@ -13,6 +13,14 @@ const pdfExtractionAliases = [
   'PDF 图片提取',
   'PDF 文字提取',
   'PDF 文字层',
+  'PDF 提取文字',
+  'PDF 提取文本',
+  'PDF 提取图片',
+  'PDF 提取附件',
+  '提取 PDF 文字',
+  '提取 PDF 文本',
+  '提取 PDF 图片',
+  '提取 PDF 附件',
 ];
 
 const definitions = [

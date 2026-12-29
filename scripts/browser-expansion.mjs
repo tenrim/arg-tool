@@ -9,12 +9,15 @@ import assert from 'node:assert/strict';
 const require = createRequire(new URL('../test-tools/package.json', import.meta.url));
 const { chromium } = require('playwright');
 const publicRoot = resolve('public');
-const scratch = resolve('.tmp-expansion-tests/browser-expansion');
+const scratch = resolve(
+  process.env.EXPANSION_ARTIFACTS || '.tmp-expansion-tests/browser-expansion',
+);
 await mkdir(scratch, { recursive: true });
 // The managed Windows host's default AppContainer temp ACL blocks downloads.
 // Keep ephemeral browser artifacts in this explicit writable workspace scratch.
 process.env.TEMP = scratch;
 process.env.TMP = scratch;
+process.env.TMPDIR = scratch;
 const executablePath = process.env.CHROMIUM_PATH || undefined;
 const failures = [],
   missing = [],
@@ -561,6 +564,11 @@ try {
         await page.waitForFunction(() =>
           document.getElementById('morse-source-info').textContent.includes('PCM'),
         );
+        assert.equal(await input(page, 'morse-file').inputValue(), '');
+        assert.equal(
+          await page.locator('#morse-file ~ [data-ui=file-name]').textContent(),
+          'local-morse.wav',
+        );
         const result = await run(page, 'morse');
         assert.match(result.replace(/\s/gu, ''), /SOSSOS/);
         assert.ok(await page.locator('#morse-signal-plot').count());
@@ -618,6 +626,9 @@ try {
             "word => word === 'cat' && (typeof fetch + ':' + word)",
           );
           assert.match(await runWords(page), /undefined:cat/);
+          await input(page, 'word-code').fill('word => false');
+          assert.equal(await runWords(page), '');
+          assert.match(await input(page, 'word-status').textContent(), /^找到 0 项/);
           for (const [code, type] of [
             ['word => missingVariable', 'ReferenceError'],
             ['word => tools.isword(word)', 'TypeError'],

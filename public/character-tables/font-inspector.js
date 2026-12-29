@@ -9,6 +9,7 @@ import {
   download,
 } from '../material-tools/panel.js';
 import { Button } from '../ui/index.js';
+import { filterGlyphs } from './model.js';
 function glyphPreview(font, text, size, browserFace) {
   if (browserFace) {
     const span = node('span', text);
@@ -91,14 +92,7 @@ export function fontInspector() {
         });
       let page = 0;
       function draw() {
-        const q = query.value.trim();
-        const filtered = q
-          ? points.filter((n) =>
-              /^U\+/i.test(q)
-                ? n.toString(16).toUpperCase().padStart(4, '0').startsWith(q.slice(2).toUpperCase())
-                : q.includes(String.fromCodePoint(n)),
-            )
-          : points;
+        const filtered = filterGlyphs(points, query.value);
         const pageSize = 36;
         prev.disabled = !page;
         next.disabled = (page + 1) * pageSize >= filtered.length;

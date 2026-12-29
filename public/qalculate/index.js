@@ -217,14 +217,14 @@ export function mountQalculate(main) {
           state();
         }),
         button('memory-recall', 'MR', () => {
-          if (memory) insert(memory);
+          if (memory) insert('(' + memory + ')');
           else message('尚未存储数值。');
         }),
         ...Object.entries({ store: 'MS', add: 'M+', subtract: 'M−' }).map(([action, text]) =>
           button('memory-' + action, text, () => remember(action)),
         ),
         button('answer', 'Ans', () => {
-          if (lastValue) insert(lastValue);
+          if (lastValue) insert('(' + lastValue + ')');
           else message('请先完成一次计算。');
         }),
         memoryStatus,
@@ -345,7 +345,7 @@ export function mountQalculate(main) {
     memory = '',
     lastValue = '',
     memoryRevision = 0,
-    replaceOnDigit = false;
+    justCalculated = false;
   const plotTimers = new Set(),
     plotCompletions = new Set();
   const settingControls = { precision, angle, approximation, syntax, base, mode };
@@ -381,7 +381,7 @@ export function mountQalculate(main) {
       memoryControls.querySelector('#qalculate-' + id).disabled = !lastValue;
   }
   function invalidate(text = '') {
-    replaceOnDigit = false;
+    justCalculated = false;
     revision++;
     memoryRevision++;
     memoryClient.cancel();
@@ -398,12 +398,14 @@ export function mountQalculate(main) {
     state();
   }
   function insert(text) {
-    if (replaceOnDigit) {
+    if (justCalculated) {
       const unary = ['±', 'x²', '1/x'].includes(text) || text.endsWith('(');
-      setTextareaValue(
-        expression,
-        unary ? lastValue : /^[+*/^!%−-]$/.test(text) ? '(' + lastValue + ')' : '',
-      );
+      const operator = /^[+*/^!%−-]$/.test(text);
+      if (!lastValue && (unary || operator)) {
+        message('当前结果无法作为单个数值续算。请输入新算式，或点选原算式编辑。', 'error');
+        return;
+      }
+      setTextareaValue(expression, unary ? lastValue : operator ? '(' + lastValue + ')' : '');
       expression.setSelectionRange(unary ? 0 : expression.value.length, expression.value.length);
     }
     const value = calculatorInsertion(
@@ -428,7 +430,7 @@ export function mountQalculate(main) {
   for (const node of [expression, precision, angle, approximation, syntax, base, options])
     node.addEventListener('input', () => invalidate());
   expression.addEventListener('pointerdown', () => {
-    replaceOnDigit = false;
+    justCalculated = false;
   });
   bindRunShortcut(expression, run);
   expression.addEventListener('keydown', (event) => {
@@ -444,13 +446,13 @@ export function mountQalculate(main) {
         'Delete',
       ].includes(event.key)
     )
-      replaceOnDigit = false;
+      justCalculated = false;
     if (
-      replaceOnDigit &&
+      justCalculated &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.isComposing &&
-      /^[0-9.+*/^%-]$/.test(event.key)
+      /^[0-9.+*/^!%−-]$/.test(event.key)
     ) {
       event.preventDefault();
       insert(event.key);
@@ -477,22 +479,21 @@ export function mountQalculate(main) {
       invalidate('已停止。');
     }
   });
-  const exactValue = (result) =>
-    String(result.values.at(-1)?.output || '')
-      .split(/ = | ≈ /)[0]
-      .trim();
   async function remember(action) {
     const gen = ++memoryRevision;
+    memoryClient.cancel();
     try {
       const expr = memoryExpression(memory, lastValue, action);
       memoryStatus.textContent = '正在保存…';
       const value = await memoryClient.run('calculate', {
         expressions: [expr],
+        worksheet: true,
         options: settingLines(),
         definitions,
       });
       if (gen !== memoryRevision) return;
-      memory = exactValue(value);
+      if (!value.operand) throw Error('当前结果无法存为单个可续算的数值。');
+      memory = value.operand;
       memoryStatus.textContent = 'M：' + memory;
       state();
     } catch (e) {
@@ -500,6 +501,8 @@ export function mountQalculate(main) {
       memoryStatus.textContent = memory ? 'M：' + memory : '';
       state();
       message(e.message, 'error');
+    } finally {
+      if (gen === memoryRevision) memoryClient.cancel();
     }
   }
   function settingLines(
@@ -538,19 +541,14 @@ export function mountQalculate(main) {
       if (expressions.length > 1000) throw Error('一次工作表最多 1,000 行，未执行部分计算。');
       const result = await client.run('calculate', {
         expressions,
+        worksheet: true,
         options: settingLines(),
         definitions,
       });
       if (gen !== revision || panel.hidden) return;
-      if (result.values.some((v) => v.messages.some((m) => m.type === 0)))
-        throw Error(
-          result.values
-            .flatMap((v) => v.messages.filter((m) => m.type === 0).map((m) => m.text))
-            .join('\n'),
-        );
       current = result;
-      lastValue = exactValue(result);
-      replaceOnDigit = true;
+      lastValue = result.operand;
+      justCalculated = true;
       answer.textContent = result.values.at(-1)?.output || '0';
       output.textContent = reportResult(result);
       empty.hidden = true;
@@ -596,13 +594,22 @@ export function mountQalculate(main) {
       drawHistory();
       if (result.plots.length || generated.length || expressions.length > 1)
         auxiliary.select('results');
-      message(
-        plots.some((p) => p?.error) ? '计算完成；部分图形未能渲染，完整原始数据仍可下载。' : '',
-        plots.some((p) => p?.error) ? 'error' : undefined,
+      const notes = result.values.flatMap((v) =>
+        v.messages.map((m) =>
+          /exchange rates last were updated/.test(m.text)
+            ? '使用随包固定汇率，无实时行情。'
+            : m.text,
+        ),
       );
+      if (plots.some((p) => p?.error)) notes.push('部分图形未能渲染，完整原始数据仍可下载。');
+      message([...new Set(notes)].join('\n'), plots.some((p) => p?.error) ? 'error' : undefined);
       state();
     } catch (error) {
-      if (gen === revision) message(error.message, 'error');
+      if (gen === revision) {
+        answer.textContent = '—';
+        lastValue = '';
+        message(error.message, 'error');
+      }
     } finally {
       if (gen === revision) {
         busy = false;

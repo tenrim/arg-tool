@@ -17,6 +17,7 @@ import {
   Table,
   EmptyState,
   onDisconnect,
+  setFilePickerFiles,
   setState,
   setTextareaValue,
   updateStatus,
@@ -45,7 +46,31 @@ const templates = {
   },
 };
 const symbol = (value) =>
-  value === ' ' ? '␣' : value === '\n' ? '↵' : value === '\t' ? '⇥' : value;
+  value === ' ' ? '␣' : value === '\n' ? '↵' : value === '\r' ? '␍' : value === '\t' ? '⇥' : value;
+function readConfiguration(name, text) {
+  const json = /\.json$/i.test(name);
+  if (/\.ya?ml$/i.test(name) || (!json && !/^\s*\{/.test(text))) return { rules: text };
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    if (!json) return { rules: text };
+    throw Error('JSON 配置无效。');
+  }
+  // JSON can also describe YAML rules. Only a configuration envelope can
+  // replace the tape and head when opening an unlabelled file.
+  if (!json && !Object.hasOwn(config, 'format')) return { rules: text };
+  if (
+    config?.format !== 'mist-turing' ||
+    config.version !== 1 ||
+    typeof config.rules !== 'string' ||
+    typeof config.input !== 'string' ||
+    !Number.isSafeInteger(config.head) ||
+    Math.abs(config.head) > 65535
+  )
+    throw Error('不是受支持的图灵机配置。');
+  return config;
+}
 const direction = (value) => ({ L: '左移', R: '右移', S: '停留' })[value];
 const svg = (tag, attrs = {}, text) => {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -337,6 +362,24 @@ export function initTuring() {
     snapshot = null,
     runStart = 0,
     runSteps = 0;
+  // The browser normalizes CR and CRLF in textareas. A head edit or loading
+  // new rules does not change the symbols of an imported tape.
+  const imported = new Map();
+  let sourceName = '';
+  const syncFile = () => setFilePickerFiles(file, null, { sourceName });
+  function adopt(control, text) {
+    setTextareaValue(control, text);
+    imported.set(control, { text, display: control.value });
+  }
+  function original(control) {
+    const source = imported.get(control);
+    return source?.display === control.value ? source.text : control.value;
+  }
+  const configuration = () => ({
+    rules: original(rules),
+    input: original(input),
+    head: Number(head.value),
+  });
   function sync() {
     const busy = Boolean(pending) || reading;
     setState(compile, { disabled: busy || running, busy: busy && !snapshot });
@@ -350,11 +393,7 @@ export function initTuring() {
     graphSelect.disabled = !definition;
     if (snapshot && !busy && !running)
       recording.publish({
-        text: JSON.stringify(
-          { rules: rules.value, input: input.value, head: Number(head.value), snapshot },
-          null,
-          2,
-        ),
+        text: JSON.stringify({ ...configuration(), snapshot }, null, 2),
         name: '图灵机执行记录.json',
       });
     else recording.clear();
@@ -374,12 +413,16 @@ export function initTuring() {
       pending = null;
     }
   }
-  function invalidate(text = '') {
+  function invalidate(text = '', { readingFile = false, edited = false } = {}) {
     recording.clear();
     revision++;
     stopScheduling();
     terminate();
-    reading = false;
+    if (edited && sourceName) {
+      sourceName = '';
+      syncFile();
+    } else if (reading && !readingFile) syncFile();
+    reading = readingFile;
     definition = snapshot = null;
     panel.dataset.phase = 'empty';
     currentState.textContent = position.textContent = read.textContent = '—';
@@ -538,9 +581,7 @@ export function initTuring() {
         sync();
       };
       const result = await send('init', {
-        rules: rules.value,
-        input: input.value,
-        head: Number(head.value),
+        ...configuration(),
         resourceBase: new URL('../', import.meta.url).href,
       });
       if (version !== revision) return;
@@ -639,8 +680,9 @@ export function initTuring() {
   reset.onclick = () => command('reset');
   for (const control of [rules, input, head])
     control.addEventListener('input', () => {
+      imported.delete(control);
       example.value = 'custom';
-      invalidate();
+      invalidate('', { edited: true });
     });
   limit.addEventListener('input', () => {
     if (running) pauseRun('运行上限已修改，已暂停');
@@ -649,7 +691,8 @@ export function initTuring() {
   example.onchange = () => {
     const template = templates[example.value];
     if (!template) return;
-    invalidate();
+    invalidate('', { edited: true });
+    imported.clear();
     setTextareaValue(rules, template.rules);
     setTextareaValue(input, template.input);
     head.value = '0';
@@ -664,9 +707,7 @@ export function initTuring() {
         {
           format: 'mist-turing',
           version: 1,
-          rules: rules.value,
-          input: input.value,
-          head: Number(head.value),
+          ...configuration(),
         },
         null,
         2,
@@ -677,38 +718,26 @@ export function initTuring() {
   };
   file.onchange = async () => {
     const selected = file.files[0];
-    if (!selected) return;
-    invalidate('正在读取配置…');
+    if (!selected) return syncFile();
+    invalidate('正在读取配置…', { readingFile: true });
     const version = revision;
-    reading = true;
-    sync();
     try {
       if (selected.size > 256 * 1024) throw Error('配置文件最多 256 KB。');
       const text = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
       if (version !== revision) return;
-      let config;
-      if (/\.json$/i.test(selected.name) || /^\s*\{/.test(text)) {
-        try {
-          config = JSON.parse(text);
-        } catch {
-          throw Error('JSON 配置无效。');
-        }
-        if (
-          config?.format !== 'mist-turing' ||
-          config.version !== 1 ||
-          typeof config.rules !== 'string' ||
-          typeof config.input !== 'string' ||
-          !Number.isSafeInteger(config.head) ||
-          Math.abs(config.head) > 65535
-        )
-          throw Error('不是受支持的图灵机配置。');
-      } else config = { rules: text, input: '', head: 0 };
-      if (new TextEncoder().encode(config.rules).length > 65536 || [...config.input].length > 8192)
+      const config = readConfiguration(selected.name, text);
+      if (
+        new TextEncoder().encode(config.rules).length > 65536 ||
+        [...(config.input ?? '')].length > 8192
+      )
         throw Error('规则最多 64 KB，纸带输入最多 8192 个符号。');
-      setTextareaValue(rules, config.rules);
-      setTextareaValue(input, config.input);
-      head.value = String(config.head);
+      adopt(rules, config.rules);
+      if (config.input !== undefined) {
+        adopt(input, config.input);
+        head.value = String(config.head);
+      }
       example.value = 'custom';
+      sourceName = selected.name;
       updateStatus(message, '配置已打开，请载入规则。');
     } catch (error) {
       if (version === revision) updateStatus(message, error.message || '文件读取失败。', 'error');
@@ -716,7 +745,7 @@ export function initTuring() {
       if (version === revision) {
         reading = false;
         sync();
-        file.value = '';
+        syncFile();
       }
     }
   };
@@ -726,14 +755,14 @@ export function initTuring() {
     const current = () =>
       version === revision && source === snapshot && !running && !pending && panel.isConnected;
     try {
-      if (!output.value) throw Error('纸带内容为空。');
-      await copy(output.value);
-      if (current()) updateStatus(message, '纸带已复制', 'success');
+      if (!source?.tapeText) throw Error('纸带内容为空。');
+      if ((await copy(source.tapeText, current)) && current())
+        updateStatus(message, '纸带已复制', 'success');
     } catch (error) {
       if (current()) updateStatus(message, error.message || '复制失败，请重试。', 'error');
     }
   };
-  saveOutput.onclick = () => download(output.value, '图灵机纸带.txt');
+  saveOutput.onclick = () => download(snapshot.tapeText, '图灵机纸带.txt');
   const leave = (event) => {
     if (event.detail.name !== 'turing' && (worker || reading)) invalidate();
   };

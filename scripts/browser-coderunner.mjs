@@ -10,7 +10,7 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });
-try {
+async function verify() {
   const context = await browser.newContext({
       viewport: { width: 1365, height: 900 },
       hasTouch: true,
@@ -97,6 +97,130 @@ try {
     return output();
   }
   const ws = '   ' + (65).toString(2).replace(/0/g, ' ').replace(/1/g, '\t') + '\n\t\n  \n\n\n';
+  // Keep the UTF-8 bytes with each unedited language draft. The editor and
+  // interpreter still get ordinary LF text without a leading BOM.
+  const imported = Buffer.from('\uFEFF,\r\n+\r.迷雾\n');
+  const picker = page.locator('#code-file');
+  const openSource = async (buffer) => {
+    await picker.setInputFiles({ name: 'mixed.bf', mimeType: 'text/plain', buffer });
+    await page
+      .locator('#code-status')
+      .filter({ hasText: /代码已打开|无法打开代码/ })
+      .waitFor();
+    assert.equal(await picker.inputValue(), '');
+  };
+  const checkDownload = async (expected, button = '#code-save-source') => {
+    const saved = page.waitForEvent('download');
+    await page.click(button);
+    assert.deepEqual(await readFile(await (await saved).path()), Buffer.from(expected));
+  };
+  await chooseLanguage('brainfuck');
+  await openSource(imported);
+  assert.equal(await page.inputValue('#code-source'), ',\n+\n.迷雾\n');
+  await checkDownload(imported);
+  await page.fill('#code-input', '@');
+  await select('javascript', 'print(7)');
+  await checkDownload('print(7)');
+  await chooseLanguage('brainfuck');
+  assert.equal(await page.inputValue('#code-input'), '@');
+  await checkDownload(imported);
+
+  // Delay a real module load until Pause is requested, then exercise the
+  // actual VM, including its initial instruction pointer and the first step.
+  const moduleReady = Promise.withResolvers();
+  await context.route(
+    '**/vendor/coderunner/esoteric.js',
+    async (route) => {
+      await moduleReady.promise;
+      await route.fallback();
+    },
+    { times: 1 },
+  );
+  try {
+    const loading = context.waitForEvent('request', (request) =>
+      request.url().endsWith('/vendor/coderunner/esoteric.js'),
+    );
+    await page.click('#code-run');
+    await loading;
+    await page.click('#code-pause');
+  } finally {
+    moduleReady.resolve();
+  }
+  const paused = page.locator('#code-status').filter({ hasText: '已暂停' });
+  await paused.waitFor();
+  assert.match(await page.textContent('#code-result-meta'), /^0 步/);
+  assert.match(await page.textContent('#code-next'), /第 1 行，第 1 列/);
+  assert.equal(await output(), '');
+  await page.click('#code-step');
+  await page.locator('#code-result-meta').filter({ hasText: /^1 步/ }).waitFor();
+  await paused.waitFor();
+  assert.equal(await page.textContent('.code-cell.is-current strong'), '64');
+  await page.click('#code-run');
+  await wait();
+  assert.match(await page.textContent('#code-status'), /运行完成/);
+  assert.equal(await output(), 'A');
+  await checkDownload('A', '#code-save-output');
+  await checkDownload(imported);
+
+  // A clipboard permission prompt may complete after another language opens.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: (text) =>
+          new Promise((resolve) => {
+            window.finishCodeCopy = () => {
+              resolve();
+              delete navigator.clipboard;
+              return text;
+            };
+          }),
+      },
+    });
+  });
+  await page.click('#code-copy');
+  await chooseLanguage('javascript');
+  const switchedStatus = await page.textContent('#code-status');
+  assert.equal(await page.evaluate(() => window.finishCodeCopy()), 'A');
+  assert.equal(await page.textContent('#code-status'), switchedStatus);
+  await chooseLanguage('brainfuck');
+
+  // A failed replacement keeps the prior file. A source edit discards its
+  // bytes, including when the user subsequently types the same visible text.
+  await openSource(Buffer.from([0xff]));
+  assert.match(await page.textContent('#code-status'), /无法打开代码/);
+  await checkDownload(imported);
+  await page.fill('#code-source', '++.');
+  await checkDownload('++.');
+  await page.fill('#code-source', ',\n+\n.迷雾\n');
+  await checkDownload(',\n+\n.迷雾\n');
+
+  // Don't save or execute the preceding draft while the new selection is
+  // being read. The picker can be reused as soon as the read is started.
+  await page.evaluate(() => {
+    const read = File.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = function () {
+      File.prototype.arrayBuffer = read;
+      return new Promise((resolve) => {
+        window.finishCodeRead = () => resolve(read.call(this));
+      });
+    };
+  });
+  await picker.setInputFiles({ name: 'pending.bf', mimeType: 'text/plain', buffer: imported });
+  for (const id of ['code-save-source', 'code-run', 'code-step'])
+    assert.ok(await page.locator('#' + id).isDisabled(), id);
+  await page.evaluate(() => window.finishCodeRead());
+  await page.locator('#code-status').filter({ hasText: '代码已打开' }).waitFor();
+  await checkDownload(imported);
+  await openSource(imported);
+  await checkDownload(imported);
+  if (process.argv.includes('--source-files')) {
+    assert.deepEqual({ external, missing, errors }, { external: [], missing: [], errors: [] });
+    console.log(
+      'PASS: code file bytes, drafts, edits, failed imports, initial pause, step, resume and stale copy.',
+    );
+    return;
+  }
   assert.equal(await run('brainfuck', ',+.', '@'), 'A');
   assert.equal(
     await run(
@@ -140,6 +264,7 @@ try {
   await page.waitForFunction(() =>
     document.getElementById('code-db-info').textContent.includes('clue.sqlite'),
   );
+  assert.equal(await page.locator('#code-db-file').inputValue(), '');
   assert.equal(await run('sql', 'UPDATE clue SET x=43; SELECT * FROM clue;'), '[43]\n');
   assert.equal(
     await run('sql', 'SELECT * FROM clue;'),
@@ -188,6 +313,7 @@ try {
     .locator('#code-file')
     .setInputFiles({ name: 'clue.ws', mimeType: 'text/plain', buffer: Buffer.from(ws) });
   await page.waitForFunction(() => document.getElementById('code-source').value.includes('\t'));
+  assert.equal(await page.locator('#code-file').inputValue(), '');
   if (!(await page.locator('#code-whitespace').evaluate((e) => e.open)))
     await page.locator('#code-whitespace summary').click();
   await page.waitForFunction(() =>
@@ -254,6 +380,24 @@ try {
   });
   await page.locator('#code-keypad button').filter({ hasText: /^Tab$/ }).click();
   assert.equal(await page.inputValue('#code-source'), 'abc\t');
+  const codeField = page.locator('#code-source');
+  await codeField.press('Control+z');
+  assert.equal(await codeField.inputValue(), 'abc');
+  await codeField.press('Control+a');
+  await codeField.press('Shift+Tab');
+  assert.equal(await codeField.inputValue(), 'abc');
+  assert.equal(await codeField.evaluate((n) => n === document.activeElement), false);
+  await page.keyboard.press('Control+z');
+  assert.equal(await codeField.inputValue(), 'abc');
+  await codeField.press('Control+a');
+  await codeField.press('Tab');
+  assert.equal(await codeField.inputValue(), '\t');
+  await codeField.press('Control+z');
+  assert.equal(await codeField.inputValue(), 'abc');
+  await codeField.press('Escape');
+  await page.keyboard.press('Tab');
+  assert.equal(await codeField.evaluate((n) => n === document.activeElement), false);
+  assert.equal(await codeField.inputValue(), 'abc');
   for (const width of [320, 390, 768, 1365]) {
     await page.setViewportSize({ width, height: 900 });
     for (const lang of ['python', 'brainfuck', 'whitespace', 'sql']) {
@@ -310,6 +454,9 @@ try {
   console.log(
     'PASS: ten real runtimes, stdin/Unicode, SQL import/export/reset, single steps, preserved whitespace, JS/Python/Lua access restrictions, output/time limits, stop/invalidation, removed chain shortcut, mobile keypad, four viewports and 200% text.',
   );
+}
+try {
+  await verify();
 } finally {
   await browser.close();
 }

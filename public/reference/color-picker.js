@@ -221,7 +221,7 @@ export function mountColorPicker(host, api) {
     syncQuery(value) {
       try {
         const normalized = normalizeColorHex(value);
-        if (normalized === hexValue) return;
+        if (normalized === hexValue && !hex.hasAttribute('aria-invalid')) return;
         state = hexToHsv(normalized);
         display(false, normalized);
       } catch {

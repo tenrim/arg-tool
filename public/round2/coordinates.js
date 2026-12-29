@@ -34,9 +34,14 @@ export function initCoordinates() {
     }),
     time = resultRecording({ id: 'time-result', anchor: $('time-save') });
   $('coord-output').readOnly = $('time-output').readOnly = true;
-  function display(p) {
+  function display(model, p, fill = false) {
+    const [lat, lon] = model.decimalFields(p);
+    if (fill) {
+      $('coord-lat').value = lat;
+      $('coord-lon').value = lon;
+    }
     $('coord-output').value =
-      `纬度：${p.lat.toFixed(8)}\n经度：${p.lon.toFixed(8)}\n度分秒：${dms(p.lat, true)} ${dms(p.lon, false)}\nUTM：${p.utm ? `${p.zone} ${p.hemisphere} ${p.utm[0].toFixed(3)} ${p.utm[1].toFixed(3)} 米` : '超出适用纬度'}\nMGRS：${p.mgrs || '超出适用纬度'}\nGeohash：${p.geohash}`;
+      `纬度：${lat}\n经度：${lon}\n度分秒：${dms(p.lat, true)} ${dms(p.lon, false)}\nUTM：${p.utm ? `${p.zone} ${p.hemisphere} ${p.utm[0].toFixed(3)} ${p.utm[1].toFixed(3)} 米` : '超出适用纬度'}\nMGRS：${p.mgrs || '超出适用纬度'}\nGeohash：${p.geohash}`;
     coords.publish({ text: $('coord-output').value, name: '坐标.txt' });
     setStatus('coord-status', '坐标转换完成。');
   }
@@ -74,6 +79,7 @@ export function initCoordinates() {
     const model = await loadProjection();
     if (!model) return;
     display(
+      model,
       model.convertPoint(
         coordinate($('coord-lat').value, true),
         coordinate($('coord-lon').value, false),
@@ -84,9 +90,7 @@ export function initCoordinates() {
     const model = await loadProjection();
     if (!model) return;
     const p = model.reversePoint($('coord-format').value, $('coord-code').value.trim());
-    $('coord-lat').value = p.lat.toFixed(8);
-    $('coord-lon').value = p.lon.toFixed(8);
-    display(p);
+    display(model, p, true);
   });
   action('coord-save', 'coord-status', () => {
     if (!$('coord-output').value) throw Error('请先转换坐标。');
@@ -113,7 +117,7 @@ export function initCoordinates() {
       $('time-zone').value,
     );
     $('time-output').value =
-      `UTC：${r.iso}\n${$('time-zone').selectedOptions[0].text}：${r.local}\nUnix 秒：${r.seconds}\nUnix 毫秒：${r.milliseconds}\n儒略日 JD：${r.jd.toFixed(8)}\n修正儒略日 MJD：${r.mjd.toFixed(8)}`;
+      `UTC：${r.iso}${r.iso.startsWith('-') || r.iso.startsWith('0000') ? '（天文纪年，0 年对应公元前 1 年）' : ''}\n${$('time-zone').selectedOptions[0].text}：${r.local}\nUnix 秒：${r.seconds}\nUnix 毫秒：${r.milliseconds}\n儒略日 JD：${r.jd.toFixed(8)}\n修正儒略日 MJD：${r.mjd.toFixed(8)}`;
     time.publish({ text: JSON.stringify(r, null, 2), name: '时间换算.json' });
     setStatus('time-status', '时间转换完成。');
   });

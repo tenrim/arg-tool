@@ -74,6 +74,38 @@ test('science: lunar new year, leap-month validation and all 24 solar terms', ()
   assert.throws(() => calendar({ mode: 'lunar', year: 2024, month: 1, day: 30, leap: false }, c));
   assert.equal(calendar({ mode: 'solar', date: '2024-01-01' }, c).rows.length, 34);
 });
+test('science: local eclipse contacts survive new moon and distinguish ongoing events', () => {
+  const local = (date, lat, lon, offset = 0) =>
+    astronomy({ date, lat, lon, offset, event: 'local-eclipse' }, c.Astronomy);
+  for (const [day, lat, lon, early, late, first] of [
+    ['2023-10-14', -8, -35, '17:00', '18:05', '18:31:44'],
+    ['2024-04-08', 47, -52, '18:00', '18:30', '18:40:22'],
+    ['2024-10-02', -25, -55, '18:30', '19:00', '19:44:23'],
+  ]) {
+    const a = local(day + 'T' + early, lat, lon),
+      b = local(day + 'T' + late, lat, lon);
+    for (const label of ['初亏', '食甚', '复圆']) assert.equal(row(a, label), row(b, label));
+    assert.equal(row(b, '初亏').slice(0, 19), day + ' ' + first);
+  }
+  assert.match(row(local('2024-04-09T02:30', 47, -52, 8), '初亏'), /^2024-04-09 02:40:22/);
+  const during = local('2024-04-08T19:50', 47, -52);
+  assert.equal(row(during, '正在发生的日食'), '偏食');
+  assert.match(row(during, '本次食甚'), /^2024-04-08 19:46:38/);
+  assert.match(row(during, '初亏'), /^2025-03-29 /);
+  const after = local('2024-04-08T20:49', 47, -52);
+  assert.equal(row(after, '正在发生的日食'), undefined);
+  assert.equal(row(after, '初亏'), row(during, '初亏'));
+});
+test('science: a next eclipse always has a future maximum', () => {
+  for (const [date, key, day] of [
+    ['2024-04-08T18:20', '下一次全球日食', '2024-10-02'],
+    ['2023-05-05T17:30', '下一次月食', '2023-10-28'],
+    ['2023-10-28T20:20', '下一次月食', '2024-03-25'],
+  ]) {
+    const r = astronomy({ date, lat: 0, lon: 0, offset: 0, body: 'Sun' }, c.Astronomy);
+    assert.equal(row(r, key).slice(0, 10), day);
+  }
+});
 test('science: real April 2024 new moon and explicit timezone equivalence', () => {
   const p = { date: '2024-04-08T18:00', offset: 0, lat: 0, lon: 0, body: 'Sun' };
   const r = astronomy(p, c.Astronomy);

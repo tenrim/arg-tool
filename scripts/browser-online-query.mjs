@@ -243,13 +243,34 @@ async function scenario(scope, width, motion) {
   assert.equal(await page.locator('#oeis-download').isDisabled(), true);
   assert.equal(requests.length, 1);
   await query(page);
+  scope.fail({
+    status: 429,
+    contentType: 'application/json',
+    headers: { 'Retry-After': '10' },
+    body: JSON.stringify({ code: 'RATE_LIMIT', message: '查询过于频繁。' }),
+  });
   await page.locator('#oeis-next').click();
+  await page.locator('#oeis-status').filter({ hasText: '10 秒' }).waitFor();
+  assert.equal(await page.locator('#oeis-run').textContent(), '重试第 2 页');
+  assert.equal(await page.locator('#oeis-download-page').isDisabled(), true);
+  assert.equal(await page.locator('#oeis-record-notebook').isDisabled(), true);
+  await page.locator('#oeis-run').click();
   await ready(page);
+  assert.deepEqual(
+    requests.slice(-2).map((r) => r.start),
+    [10, 10],
+  );
   assert.equal(requests.at(-1).start, 10);
   assert.equal(await page.locator('[data-oeis-record]').count(), 2);
   assert.equal(await page.locator('#oeis-next').isDisabled(), true);
   assert.equal(await page.locator('#oeis-prev').isEnabled(), true);
   assert.equal((await exported(page, '#oeis-download')).record.number, 55);
+  await page.locator('#oeis-prev').click();
+  await ready(page);
+  assert.equal(requests.at(-1).start, 0);
+  await page.locator('#oeis-next').click();
+  await ready(page);
+  assert.equal(requests.at(-1).start, 10);
   await page.locator('#oeis-prev').click();
   await ready(page);
   assert.equal(requests.at(-1).start, 0);

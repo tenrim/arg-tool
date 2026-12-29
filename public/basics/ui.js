@@ -79,6 +79,7 @@ function initFoundation() {
     formatField = field('表示形式', format);
   const view = ConversionWorkbench({
     id: 'basics',
+    inputLimit: { bytes: 65536 },
     settings: [
       field('转换类型', family),
       field('方向', dir),
@@ -151,6 +152,14 @@ function initFoundation() {
         );
     },
   });
+  function describeInput() {
+    const bytes = family.value === 'characters' && format.value !== 'codepoint';
+    const label = bytes ? format.selectedOptions[0]?.label : '';
+    const title = label && dir.value === 'decode' ? '输入 · ' + label : '输入';
+    view.inputCard.querySelector('[data-ui=card-title]').textContent = title;
+    view.input.setAttribute('aria-label', title);
+    view.input.placeholder = label && dir.value === 'decode' ? '输入' + label + '，用空格分隔' : '';
+  }
   function configure(event) {
     if (event?.detail?.uiSource === 'navigation' && event.detail.unchanged) return;
     session.invalidate();
@@ -185,10 +194,15 @@ function initFoundation() {
       (type === 'characters' && format.value !== 'codepoint');
     ascii.hidden = type !== 'ascii';
     letter.hidden = type !== 'letters';
+    describeInput();
   }
   family.onchange = configure;
+  dir.onchange = describeInput;
   format.onchange = () => {
     baseField.hidden = family.value === 'characters' && format.value !== 'codepoint';
+    if (family.value === 'characters' && format.value !== 'codepoint')
+      format.dataset.byteFormat = format.value;
+    describeInput();
   };
   configure();
   mount(
@@ -221,7 +235,11 @@ function initRoman() {
     ['encode', '整数 → 罗马数字'],
     ['decode', '罗马数字 → 整数'],
   ]);
-  const view = ConversionWorkbench({ id: 'roman', settings: [field('方向', dir)] });
+  const view = ConversionWorkbench({
+    id: 'roman',
+    inputLimit: { bytes: 65536 },
+    settings: [field('方向', dir)],
+  });
   conversionSession(view, {
     id: 'roman',
     options: () => ({ direction: dir.value }),
@@ -252,6 +270,7 @@ function initTap() {
     keyField = field('关键词', keyword);
   const view = ConversionWorkbench({
       id: 'tapcode',
+      inputLimit: { bytes: 65536 },
       settings: [field('类型', mode), field('方向', dir), sizeField, keyField],
     }),
     grid = Box({ id: 'tapcode-grid', className: 'basics-square' });
@@ -331,6 +350,7 @@ function initInvisible() {
   });
   const view = ConversionWorkbench({
     id: 'invisible',
+    inputLimit: { bytes: 65536 },
     settings: [
       field('操作', action),
       field('保留连接符、变体选择符与 Emoji 标签', preserve),
@@ -407,6 +427,7 @@ function initBaudot() {
     ]);
   const view = ConversionWorkbench({
       id: 'baudot',
+      inputLimit: { bytes: 65536 },
       settings: [field('方向', dir), field('字母表', alphabet), field('码字形式', format)],
     }),
     tape = Box({

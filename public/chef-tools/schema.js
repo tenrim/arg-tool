@@ -114,10 +114,18 @@ export function renderParameters(fields, definition, step, onChange) {
       if (arg.type.startsWith('editable')) {
         const choices = elem('select');
         choices.setAttribute('aria-label', `${parameterName(arg.name)}预设`);
-        choices.append(uiOption('选择预设…', ''));
-        for (const option of arg.value)
-          choices.append(uiOption(optionName(option.name), option.value));
+        const placeholder = uiOption('选择预设…', '');
+        placeholder.disabled = true;
+        choices.append(placeholder);
+        for (const option of arg.value) {
+          const item = uiOption(optionName(option.name), option.value);
+          // Older presets stored '' for both custom text and a real empty delimiter.
+          // Only a newly saved, explicit empty option is safe to restore.
+          if (option.value === '') item.dataset.presetValue = 'empty:' + option.name;
+          choices.append(item);
+        }
         choices.onchange = () => {
+          if (choices.selectedIndex <= 0) return;
           control.value = choices.value;
           change(control.value);
         };
@@ -135,9 +143,7 @@ export function renderParameters(fields, definition, step, onChange) {
     if (arg.type.startsWith('editable')) {
       const choices = field.querySelector('select');
       const syncPreset = () => {
-        choices.value = [...choices.options].some((option) => option.value === control.value)
-          ? control.value
-          : '';
+        choices.selectedIndex = 1 + arg.value.findIndex((option) => option.value === control.value);
       };
       control.addEventListener('input', syncPreset);
       syncPreset();

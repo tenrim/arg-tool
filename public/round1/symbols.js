@@ -43,12 +43,20 @@ export function initSymbols() {
         `<div class="symbol-cell"><b>${letter}</b><code>${morseMap.get(letter)}</code><span>${brailleEncode(letter)}</span></div>`,
     ).join(''),
   );
+  let transcriptRevision = 0;
   const recording = resultRecording({
     id: 'symbols-result',
     anchor: $('symbols-copy').parentElement,
     panel,
+    // The original editable transcript belongs to all symbol entry modes.
+    // After the old request is invalidated, publish a new lease for this mode.
+    onLeave: (reason) => {
+      transcriptRevision++;
+      if (reason === 'task-change') publish();
+    },
   });
   const publish = () => {
+    transcriptRevision++;
     const text = $('symbols-output').value;
     recording.publish(text ? { text, name: '符号识读.txt' } : null);
   };
@@ -268,8 +276,10 @@ export function initSymbols() {
     publish();
   };
   action('symbols-copy', 'symbols-status', async () => {
-    await copy($('symbols-output').value);
-    setStatus('symbols-status', '结果已复制。');
+    const version = transcriptRevision;
+    const current = () => version === transcriptRevision && recording.visible();
+    if ((await copy($('symbols-output').value, current)) && current())
+      setStatus('symbols-status', '结果已复制。');
   });
   $('symbols-extract').onclick = () =>
     sendTo('extract-input', $('symbols-output').value, 'extract');

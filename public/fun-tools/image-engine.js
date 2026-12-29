@@ -39,7 +39,8 @@ export function scramble(image, reverse = false) {
   const count = width * height,
     curve = gilbert2d(width, height);
   const offset = Math.round(((Math.sqrt(5) - 1) / 2) * count);
-  const output = new Uint8ClampedArray(data.length);
+  const output =
+    data instanceof Uint16Array ? new Uint16Array(data.length) : new Uint8ClampedArray(data.length);
   for (let i = 0; i < count; i++) {
     const a = curve[i],
       b = curve[(i + offset) % count];

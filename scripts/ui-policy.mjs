@@ -1,4 +1,21 @@
-import { UI_STYLE_PARTS, startupStylePath, startupStylePart } from './ui-style-source.mjs';
+import {
+  generateStartupEntry,
+  UI_STYLE_PARTS,
+  startupStylePath,
+  startupStylePart,
+} from './ui-style-source.mjs';
+
+export function validateUIEntry(entry) {
+  if (entry !== generateStartupEntry(entry))
+    throw new Error('启动重试组件已过期，请运行 npm run build:ui。');
+  const retry =
+    /<form method="get" target="_blank" rel="noopener"><button id="startup-retry" type="submit">[^<]+<\/button><\/form>/;
+  if (
+    !retry.test(entry) ||
+    /<(?:form|button|input|select|textarea|dialog|section)\b/i.test(entry.replace(retry, ''))
+  )
+    throw new Error('HTML 入口只允许由共享 UI 生成的启动重试组件。');
+}
 // Dependency-free source boundary checks, not a JavaScript parser or sanitizer.
 // Runtime instance, focus, safety and geometry contracts are tested in Chromium.
 const member = (name) => `(?:\\.\\s*${name}\\b|\\[\\s*['\"]${name}['\"]\\s*\\])`;

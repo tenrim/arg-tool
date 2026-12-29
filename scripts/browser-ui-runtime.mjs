@@ -90,11 +90,17 @@ try {
           ok(!panel.inert && trigger.getAttribute('aria-expanded') === 'true', 'open semantics');
           const shell = panel.closest('[data-animate-ui=collapsible]');
           ok(shell, 'actual Animate UI Collapsible shell');
-          const samples = [];
-          for (let i = 0; i < 32; i++) {
-            await frame();
-            samples.push(shell.getBoundingClientRect().height);
-          }
+          // A 144 Hz display gets many more frames per transition than a 60 Hz display.
+          // Sample until the real end state, still bounded by the frame deadline in until().
+          const sampleUntil = async (finished) => {
+            const heights = [];
+            await until(() => {
+              heights.push(shell.getBoundingClientRect().height);
+              return finished();
+            });
+            return heights;
+          };
+          const samples = await sampleUntil(() => !shell.hidden && shell.style.height === 'auto');
           ok(samples.at(-1) > 50, 'visible natural content');
           if (!reduce)
             ok(new Set(samples.map(Math.round)).size > 2, 'real upstream height interpolation');
@@ -103,11 +109,7 @@ try {
             panel.inert && trigger.getAttribute('aria-expanded') === 'false',
             'close immediately removes focusability',
           );
-          const exit = [];
-          for (let i = 0; i < 32; i++) {
-            await frame();
-            exit.push(shell.getBoundingClientRect().height);
-          }
+          const exit = await sampleUntil(() => shell.hidden);
           ok(shell.hidden && shell.getBoundingClientRect().height === 0, 'close releases layout');
           if (!reduce)
             ok(new Set(exit.map(Math.round)).size > 2, 'real upstream exit interpolation');
@@ -296,6 +298,27 @@ try {
     1,
     'closed select keyboard typeahead remains one native change after dynamic label edits',
   );
+  await page.evaluate(async () => {
+    const ui = await import('/ui/index.js');
+    const node = document.querySelector('#modal-select-probe');
+    node.options[0].hidden = true;
+    node.append(
+      ui.OptionGroup({
+        hidden: true,
+        attrs: { label: '附加组' },
+        children: [ui.Option('Gamma', 'c')],
+      }),
+    );
+  });
+  const popup = page.locator('#select-modal-probe .ui-select-popup');
+  await page.locator('#select-modal-probe .ui-select-trigger').click();
+  await popup.getByText('Beta', { exact: true }).waitFor();
+  assert.equal(await popup.getByRole('option').count(), 1);
+  assert.equal(await popup.getByText('附加组').count(), 0);
+  await page.locator('#modal-select-probe optgroup').evaluate((node) => (node.hidden = false));
+  await popup.getByText('Gamma', { exact: true }).click();
+  assert.equal(await page.locator('#modal-select-probe').inputValue(), 'c');
+  assert.equal(await page.evaluate(() => window.__typeaheadChanges), 2);
   await page.evaluate(() => {
     window.selectModal.destroy();
     document.querySelector('#select-modal-probe').remove();

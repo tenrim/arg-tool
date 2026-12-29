@@ -16,8 +16,16 @@ test('RLE bounds, count and supported rule are enforced', () => {
     'x = 3, y = 1\n3o',
     'x = 3, y = 1, rule = B36/S23\n3o!',
     'x = 3, y = 1\n3o!o',
+    'x = 3, y = 1\n3o8!',
+    'x = 3, y = 1\n3o4$!',
+    'x = 3, y = 1\n3o$o!',
   ])
     assert.throws(() => parseRLE(text));
+  assert.equal(parseRLE('x=3,y=1\n3o$!').cells.length, 3);
+  assert.deepEqual(parseRLE('x=3,y=3\no2$o!').cells, [
+    [0, 0],
+    [0, 2],
+  ]);
 });
 test('Actual Hashlife preserves a blinker and translates a glider after four generations', () => {
   const b = new LifeUniverse();

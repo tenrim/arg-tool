@@ -54,7 +54,17 @@ test('行程能耗：燃油和电耗单位、额外费用、人数与零单价',
       extra: 30,
       people: 2,
     }),
-    { amount: 14, energyCost: 112, total: 142, perPerson: 71, perKm: 0.71, unit: 'L' },
+    {
+      amount: 14,
+      energyCost: 112,
+      total: 142,
+      perPerson: 71,
+      perKm: 0.71,
+      unit: 'L',
+      energyCostCents: 11200n,
+      totalCents: 14200n,
+      perPersonCents: 7100n,
+    },
   );
   const r = calc('trip-cost', {
     mode: 'electric',
@@ -89,6 +99,51 @@ test('行程能耗：燃油和电耗单位、额外费用、人数与零单价',
       people: 1.5,
     }),
   );
+});
+test('行程费用按十进制计算，在能源、合计和人均各自的最后一步舍入到分', () => {
+  assert.throws(
+    () =>
+      calc('trip-cost', {
+        mode: 'fuel',
+        distance: 100,
+        consumption: 5,
+        price: 7,
+        extra: 0,
+        people: '2.000000000000000001',
+      }),
+    /整数/,
+  );
+  for (const [distance, consumption, price, cents] of [
+    [31, 25, 1.38, 1070n],
+    [46, 25, 0.93, 1070n],
+    [20, 5.7, 6.75, 770n],
+    [35, 5.8, 6.5, 1320n],
+    [30, 25, '1.39E0', 1043n],
+    [30, 25, '1.38999999999999999', 1042n],
+    [30, 25, '1.39000000000000001', 1043n],
+  ]) {
+    const result = calc('trip-cost', {
+      mode: 'electric',
+      distance,
+      consumption,
+      price,
+      extra: 0,
+      people: 1,
+    });
+    assert.equal(result.energyCostCents, cents);
+    assert.equal(result.totalCents, cents);
+    assert.equal(result.perPersonCents, cents);
+  }
+  const split = calc('trip-cost', {
+    mode: 'fuel',
+    distance: 100,
+    consumption: 1,
+    price: '0.004',
+    extra: '0.005',
+    people: 2,
+  });
+  assert.equal(split.totalCents, 1n);
+  assert.equal(split.perPersonCents, 0n);
 });
 test('反应与制动：OpenStax 2.12 算例，零速度与平方规律', () => {
   const r = calc('stopping-distance', { speed: 108, reaction: 0.5, deceleration: 7 });
@@ -172,6 +227,50 @@ test('本息：教材 6.41、单利、零利率、完整周期及范围', () => 
       periods: 100,
     }),
   );
+});
+test('本息：单利和复利到期后统一按分舍入，本息与本金、利息相加一致', () => {
+  const simple = (years) =>
+    calc('interest-growth', {
+      mode: 'simple',
+      principal: '10',
+      rate: '2.05',
+      years,
+    });
+  assert.equal(simple('0.99999999999999999').interestCents, 20n);
+  assert.equal(simple('0.99999999999999999').balanceCents, 1020n);
+  assert.equal(simple('1.00000000000000001').interestCents, 21n);
+  assert.throws(() => simple('100.00000000000000001'), /年数/);
+  assert.throws(() => simple('-1e-400'), /年数/);
+  for (const conditions of [
+    { mode: 'simple', years: 1 },
+    { mode: 'compound', frequency: 1, periods: 1 },
+  ]) {
+    for (const [rate, cents] of [
+      ['2.049999', 20n],
+      ['2.05', 21n],
+      ['2.050001', 21n],
+    ]) {
+      const r = calc('interest-growth', { principal: '10', rate, ...conditions });
+      assert.equal(r.interestCents, cents);
+      assert.equal(r.balanceCents, 1000n + cents);
+      assert.equal(r.balanceCents, r.principalCents + r.interestCents);
+    }
+  }
+  const r = calc('interest-growth', {
+    mode: 'simple',
+    principal: '10000',
+    rate: '50',
+    years: '1e-6',
+  });
+  assert.equal(r.interestCents, 1n);
+  const daily = calc('interest-growth', {
+    mode: 'compound',
+    principal: '1',
+    rate: '100',
+    periods: 365,
+    frequency: 365,
+  });
+  assert.equal(daily.balanceCents, 271n);
 });
 function balanceChecks(r) {
   assert.equal(r.schedule.at(-1).balance, 0n);

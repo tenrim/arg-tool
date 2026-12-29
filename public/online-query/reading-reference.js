@@ -1,15 +1,26 @@
+import { readingExcerpt } from './reading-text.js';
+
 // Read-only projections of the current response. Original records stay in their
 // result owner; these bounded views neither translate prose nor fetch details.
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const LIMIT = Object.freeze({ text: 2400, paragraphs: 8, terms: 80, rows: 80, depth: 12 });
 const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// OEIS mathematical text and source code are literal text, including operators,
+// entity spellings and leading spaces. Only marked-up fields use plain().
+function literal(value, max = LIMIT.text) {
+  const text =
+    typeof value === 'string' || Number.isFinite(value) || typeof value === 'boolean'
+      ? String(value)
+      : '';
+  return readingExcerpt(text, max, '…（节选；完整内容保留在下载文件中）');
+}
 function plain(value, max = LIMIT.text) {
   if (
     !['string', 'number', 'boolean'].includes(typeof value) ||
     (typeof value === 'number' && !Number.isFinite(value))
   )
     return '';
-  let text = String(value)
+  const text = String(value)
     .replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, '')
     .replace(
       /<\/?(?:a|br|p|span|div|strong|b|em|i|u|sub|sup|code|pre|table|tr|td|th|ul|ol|li|img|script|style)\b[^>]*>/gi,
@@ -27,25 +38,25 @@ function plain(value, max = LIMIT.text) {
     })
     .replace(/\r\n?/g, '\n')
     .trim();
-  return text.length > max ? text.slice(0, max) + '…（节选；完整内容保留在下载文件中）' : text;
+  return literal(text, max);
 }
 function field(list, label, value) {
   const text = plain(value);
   if (text !== '') list.push([label, text]);
 }
-function paragraphs(value, max = LIMIT.paragraphs) {
+function paragraphs(value, max = LIMIT.paragraphs, format = plain) {
   const input = Array.isArray(value) ? value : [value],
     out = [];
   for (const item of input) {
-    const text = plain(item);
+    const text = format(item);
     if (text) out.push(text);
     if (out.length === max) break;
   }
   if (input.length > max) out.push(`此处展示前 ${max} 条；其余内容可在原文或下载文件查看。`);
   return out;
 }
-function addText(sections, title, value, max) {
-  const lines = paragraphs(value, max);
+function addText(sections, title, value, max, format = plain) {
+  const lines = paragraphs(value, max, format);
   if (lines.length) sections.push({ title, paragraphs: lines });
 }
 
@@ -80,7 +91,7 @@ function oeis(record) {
       Number.isSafeInteger(record.number) && record.number > 0
         ? 'A' + String(record.number).padStart(6, '0')
         : '';
-  const name = plain(record.name),
+  const name = literal(record.name),
     terms =
       typeof record.data === 'string'
         ? record.data
@@ -93,7 +104,7 @@ function oeis(record) {
     sections.push({
       title: '数列项',
       paragraphs: [
-        plain(shown.join(', '), 6000),
+        literal(shown.join(', '), 6000),
         ...(terms.length > shown.length
           ? [
               `当前记录返回 ${terms.length} 项，此处展示前 ${shown.length} 项；完整项值保留在下载文件中。`,
@@ -119,10 +130,10 @@ function oeis(record) {
     );
   }
   if (fields.length) sections.push({ title: '数列信息', fields });
-  addText(sections, '公式／递推关系（原文）', record.formula, 6);
-  addText(sections, '计算示例（原文）', record.example, 12);
-  addText(sections, '说明与数学含义（原文）', record.comment, 6);
-  addText(sections, '相关数列（原文）', record.xref, 6);
+  addText(sections, '公式／递推关系（原文）', record.formula, 6, literal);
+  addText(sections, '计算示例（原文）', record.example, 12, literal);
+  addText(sections, '说明与数学含义（原文）', record.comment, 6, literal);
+  addText(sections, '相关数列（原文）', record.xref, 6, literal);
   // Keep consecutive source lines together: a program's first line is often only
   // its language name. This is a literal excerpt, never executable UI markup.
   for (const [key, label] of [
@@ -131,15 +142,12 @@ function oeis(record) {
     ['mathematica', 'Mathematica 示例（原文）'],
   ]) {
     const values = Array.isArray(record[key]) ? record[key] : [record[key]],
-      lines = values
-        .slice(0, 18)
-        .map((value) => plain(value))
-        .filter(Boolean);
-    if (lines.length)
+      lines = values.slice(0, 18).map((value) => literal(value, 6000));
+    if (lines.some((line) => line.trim()))
       sections.push({
         title: label,
         paragraphs: [
-          plain(lines.join('\n'), 6000),
+          literal(lines.join('\n'), 6000),
           ...(values.length > 18 ? ['此处展示程序前 18 行；完整示例见原文或下载文件。'] : []),
         ],
       });
@@ -261,7 +269,7 @@ function places(record, result) {
       label = byType ? '地名类别' : '行政区划',
       name = plain(byType ? row.type : row.name),
       code = plain(byType ? row.typeCode : row.code);
-    const count = plain(row.count),
+    const count = plain(row.count) || '原站未提供',
       fields = [];
     field(fields, mode.includes('pinyin') ? '检索拼写' : '检索地名', result?.parameters?.name);
     field(fields, '统计范围行政区划代码', result?.parameters?.distCode);
@@ -270,12 +278,12 @@ function places(record, result) {
       title: mode.includes('pinyin') ? '同音地名分布' : '同名地名分布',
       table: {
         columns: [label, label + '代码', '地名数量'],
-        rows: [[name || '原站未标明', code, count || '原站未提供']],
+        rows: [[name || '原站未标明', code, count]],
       },
     });
     return {
       title: name || plain(record.title),
-      summary: count !== '' ? `地名数量：${count}` : '',
+      summary: `地名数量：${count}`,
       sections,
     };
   }

@@ -10,6 +10,8 @@
 
 公共样式修改 `public/ui/styles/` 中登记的源文件，运行 `npm run build:ui` 生成 `public/ui/components.css`。网页仍只加载一个公共样式文件。内部顺序见 `scripts/ui-style-source.mjs`；`audit:ui` 同时检查所有权和生成物过期，不能手改产物。
 
+启动屏的重试按钮由 `public/ui/startup-retry.js` 定义，`npm run build:ui` 将它写入 `public/index.html` 的唯一标记区。两个启动脚本都未能下载时，按钮仍能在新标签页重新请求原工具页面。任一脚本可用时沿用当前标签页重试。不要在入口文件手写控件，`audit:ui` 会检查标记位置、生成内容和入口其余部分。
+
 ## 文件职责
 
 | 文件                                                            | 职责                                                                                                                                                          |
@@ -29,7 +31,7 @@
 | `SearchHighlight`／`SearchMatchDetails`                         | 搜索标题及命中片段共享组件；只按模型给出的原文区间组合文本和 mark，不解析 HTML                                                                                |
 | `public/ui/components.css`                                      | 公共控件的外观、状态、触控尺寸与响应式规则                                                                                                                    |
 | `public/navigation.js`                                          | 稳定五类／能力组定义、旧工具路由与网站页登记                                                                                                                  |
-| `public/capabilities/registry.js`                               | 真实能力／专题归属、重新导出真实配对、旧操作／变体／方向别名、完整来源覆盖、代表入口、科普与统一搜索数据                                                      |
+| `public/capabilities/registry.js`                               | 统一读取真实能力、专题、配对、别名及发现数据。原生声明位置和内部接口见[能力架构](CAPABILITY_ARCHITECTURE.md)                                                  |
 | `public/capabilities/topics.js`／`topic-model.js`               | 纯静态成员和合并投影，专题 `actions`／原生及混合 `variants`，不拥有控制器或算法                                                                               |
 | `public/capabilities/operation-pairs.js`／`operation-policy.js` | 唯一真实逆向对；新增 78 项配方专用操作的发现边界与原因                                                                                                        |
 | `public/capabilities/search.js`                                 | 精确匹配优先的公开元数据搜索及本地 Fuse.js 模糊补充，不读取解谜输入／结果                                                                                     |
@@ -45,6 +47,8 @@
 ## 全局悬浮操作
 
 `mountFloatingAction(button, {primary:false})` 接收已有共享 Button 原节点，挂入当前文档唯一的右下角浮动操作栈。主要入口使用 `primary:true` 排在底部，其他入口在上方；隐藏按钮不占位，沿用节点监听、原有弹窗控制器与销毁逻辑。公共组件层负责安全区、间距、触屏尺寸、层级和配色，功能控制器只拥有点击行为。笔记本和输入键盘使用这个接口，不各自添加固定坐标。
+
+浮动操作栈按实际高度设置页面底部滚动留白。Tab 移动焦点后，正文控件若与浮动操作栈重叠，页面会在页头下方的可用空间内滚动到可见位置。移动端工具栏按抽屉实际高度决定整栏滚动，缩放后仍能访问底部操作。
 
 ## 组件组成
 
@@ -87,10 +91,13 @@ render(container, `<div class="surface">
 
 文件拖入由 `mountPageFileDrop` 统一分发给当前工作区可见的文件入口，与文件选择共用原输入的 `change` 处理。多个入口均可接收时由玩家选择，也可直接拖到指定文件按钮。保留原控制器的验证和显式上传步骤。仅在切换输入模式后才显示的选择器，可以通过 `registerFileDropAnchor` 关联可见的模式控件。目录使用原文件夹选择器。实现对照 IT-Tools 固定提交 `d505845f918e946ec300af7b36efc107e2f66e9e` 的 `src/ui/c-file-upload/c-file-upload.vue` 第 63 行。
 
+`FilePicker` 初始化时显示原输入已有的文件名。控制器回滚选择时调用 `setFilePickerFiles(input, fileList)`，清空时传 `null`。导入完成且后续使用已读入的内容时，调用 `setFilePickerFiles(input, null, { sourceName })` 释放原生选择，保留已采用的来源名，允许再次选择同一文件。仍需从原输入读取文件的截图等入口保留真实选择。更改内容、重置、恢复草稿或拒收新文件时，原控制器按实际保留的内容同步来源，已失效的读取不得回填或清除新选择。该接口只按纯文本更新文件名，不触发 `input` 或 `change`，不会重复读取文件。
+
 - `tabsController` 管理标签与面板的 ARIA 关联、选择、焦点、方向键、Home / End、禁用项和动态增加标签。图片与音频共用它；CyberChef 使用 `visibility: false`，由原响应式布局决定多栏或单栏显示。
 - `dialogController` 管理原生模态框、初始焦点、关闭按钮、外部点击、Esc 和焦点恢复。打开时同步测量可见视口，键盘缩小视口或浏览器平移时更新高度及顶部偏移，关闭／销毁时解除监听。旧 close 事件不能清除重新打开的状态。页面仍负责弹层互斥与导航目的地；手机目录先聚焦关闭按钮，搜索按需唤起键盘。
 - `disclosureController` 同步说明面板的可见状态、按钮名称及 `aria-expanded`，展开不导航也不清除输入。可选 `responsiveQuery` 由共用控制器在初始化和视口改变时读取当前媒体查询状态，不使用可能过期的事件快照；只在可折叠视口启用 collapse 高度动画，桌面常开容器不保留裁切，内部浮层可完整展开；卸载或销毁解除媒体监听。能力组完整列表和必要任务选择使用共用控制器，不自行维护开关时序。
 - `updateStatus` 同时更新安全文字、错误样式和 `data-state`。`setState` 更新 disabled / hidden / busy / selected / expanded / pressed；原生属性直接修改也可被生命周期订阅观察。
+- `await copyText(text, isCurrent, failure)` 只在当前请求成功时返回 `true`。控制器用 `isCurrent()` 核对结果与当前页面，过期返回 `false` 时不再显示成功提示。浏览器拒绝直接复制后，只允许最新且仍有效的请求尝试选区复制。两种方式都失败时抛出错误，临时选区随即释放。
 - 控制器返回 `destroy()`，销毁可重复调用，旧控制接口不能再激活界面；弹窗销毁时同步关闭并恢复焦点。说明按钮／面板任一端卸载即自动销毁。`onDisconnect` 注册组件确实离开文档后的资源清理；同一批次内搬动组件不视为卸载。
 
 ## 表单密度与可用空间
@@ -151,13 +158,17 @@ npm run verify -- --files public/ui/controls.js
 
 ## 转换工作台
 
-`ConversionWorkbench({id, settings, inputLabel, resultLabel})` 返回 `{root, parameters, input, output, run, stop, use, copy, save, status, details}` 等原生节点。参数使用 Field／FormGrid，输入和结果使用有界自适应 Textarea，桌面双栏、窄屏自然单栏。控制器管理输入版本、停止、超时、清理和真实结果；算法不放入组件。方向使用原表单的 Select，不在任务外壳再造一套方向按钮；结果由“作为输入”显式采纳。输出使用 setTextareaValue，禁止直接复制一套页面表单或增加独立动效。
+`ConversionWorkbench({id, settings, inputLabel, resultLabel, inputLimit})` 返回 `{root, parameters, input, output, run, stop, use, copy, save, status, details}` 等节点和 `validateInput(text)`。参数使用 Field／FormGrid，输入和结果使用有界自适应 Textarea，桌面双栏、窄屏自然单栏。控制器管理输入版本、停止、超时、清理和真实结果。方向使用原表单的 Select，结果由“作为输入”显式采纳。输出使用 setTextareaValue，禁止直接复制一套页面表单或增加独立动效。
 
-转换控制器将程序回填的原始字符串与 textarea 的显示快照分开保存；原生文本框会将 CR／CRLF 显示为 LF。追加／读取使用 `adopt`／`getInput`，手动编辑清除原始快照；结果采纳和导出读取真实结果。不能从显示值重新构造引擎数据。
+`inputLimit` 与实际引擎的计量单位一致。`{ bytes: n }` 计算 UTF-8 字节，`{ codeUnits: n }` 计算 UTF-16 码元，默认上限为 65,536 个码元。由工具自行检查容量时传 `null`。不要给工作台另加原生 `maxlength`。粘贴、结果回用、草稿回填和运行都校验原始完整内容。超限时保留全文并提示缩短，输入法组合完成后再校验。
 
-工具元数据由 `capabilities/registry.js` 登记并使用 `tool-search.js` 的公共词汇，全部 `searchEntries` 调用委托 `capabilities/search.js` 的同一模型，首页顶栏、分类总览和完整目录共享别名与匹配规则。固定本地 Fuse.js 7.5.0 在无直接匹配时提供近似拼写候选，只索引公开名称、别名和操作字段，不索引玩家内容；普通构建不安装 npm 依赖、不联网取库。全局搜索默认排除科普，可通过设置中的“搜索中显示科普”启用；显式科普分类搜索始终可用，代表入口、完整列表和搜索匹配相同稳定能力 ID。已有转换仍调用原算法；旧单向入口通过 `resolveCapability` 保留原方向，原表单方向下拉框保留源输入、立即取消并作废结果；“作为输入”显式采纳真实输出字节，再按需切换方向。保留具名兼容参数、各方向草稿及明确路由状态，不给哈希等操作推测逆向或承诺无损往返。
+`basics/session.js` 和 `expansion/session.js` 通过 [createConversionSession](../public/conversion-session.js) 绑定原有表单。转换控制器将程序回填的原始字符串与 textarea 的显示快照分开保存；原生文本框会将 CR／CRLF 显示为 LF。追加／读取使用 `adopt`／`getInput`，手动编辑清除原始快照；结果采纳和导出读取真实结果。不能从显示值重新构造引擎数据。
+
+工具元数据统一从 `capabilities/registry.js` 读取，搜索使用 `tool-search.js` 的公共词汇，全部 `searchEntries` 调用委托 `capabilities/search.js` 的同一模型，首页顶栏、分类总览和完整目录共享别名与匹配规则。固定本地 Fuse.js 7.5.0 在无直接匹配时提供近似拼写候选，只索引公开名称、别名和操作字段，不索引玩家内容；普通构建不安装 npm 依赖、不联网取库。全局搜索默认排除科普，可通过设置中的“搜索中显示科普”启用；显式科普分类搜索始终可用，代表入口、完整列表和搜索匹配相同稳定能力 ID。已有转换仍调用原算法；旧单向入口通过 `resolveCapability` 保留原方向，原表单方向下拉框保留源输入、立即取消并作废结果；“作为输入”显式采纳真实输出字节，再按需切换方向。保留具名兼容参数、各方向草稿及明确路由状态，不给哈希等操作推测逆向或承诺无损往返。
 
 顶端 `SearchField` 持有唯一的 `Input(role=combobox)`，结果用非模态浮层和 `listbox`／`option` 语义组成，实际焦点保留在输入框，通过 `aria-activedescendant` 表示键盘候选。Ctrl／⌘+K 聚焦原输入，上下键选择、Enter 打开、Escape 关闭；组合输入期间不抢占中文输入法，外部点击、焦点离开和任务切换关闭浮层。卸载清理所有监听和候选引用，不复制第二个输入或借用模态对话框实现顶端查找。
+
+全局查找尊重编辑器已处理的快捷键，笔记中的 Ctrl／⌘+K 由链接编辑器处理。转换工具统一使用 `bindRunShortcut` 接收执行快捷键，避免在父节点重复执行。公共 Select 只列出原生表单中可见的选项，选项自身或所在组的 `hidden` 状态变化时同步更新，提交选择前重新校验当前节点。
 
 ## 能力工作区组成
 
@@ -293,7 +304,7 @@ resultRecording 的笔记／图稿按钮归入传入锚点所属的 Toolbar，�
 
 ### 2026-11-03 输入与结果操作补充
 
-- `ConversionLayout.setResultReady(boolean)` 由原结果控制器调用，控制“查看结果”定位按钮；输入变更、取消与离页失效时同步关闭。不观察 DOM 猜测运算完成。Magic 候选可把 `panes.dataset.layout` 设置为 `stacked`，其他任务使用 `responsive`。
+- `ConversionLayout.setResultReady(boolean)` 由原结果控制器调用，让“查看结果”定位按钮随真实结果同步更新。输入变化、取消或任务切换导致结果失效时关闭，离页保留完整结果的工作区按原结果状态恢复。不观察 DOM 猜测运算完成。Magic 候选可把 `panes.dataset.layout` 设置为 `stacked`，其他任务使用 `responsive`。
 - CyberChef 输入预处理与目标操作分开说明。Base 编码参数、Magic 分析参数和 AES 附加设置使用原控件的 Disclosure，不改引擎默认值、参数索引或草稿。摘要只在实际修改时显示调整数量；关键输入要求保留在共用说明区。
 - 共享输入节点（含分析文本）由 `native-workspaces` 搬入真实输入卡片并在离页恢复；输入控制器按来源选择显示当前唯一编辑入口，不复制文本状态。
 - 图片输入使用 `ImageInputPreview()`。文件控制器在选图、换图、恢复草稿和跨工具接收原图时调用 `show(file)`，清空时调用 `show(null)`。已有可见原图画布的页面直接复用画布。预览在本机生成，执行仍使用原始文件。参考本仓库 `7657f180fb7156c8c074ad3ee54c26dd09ff66e7` 的 `public/chef-tools/source-preview.js:6–31`，沿用对象 URL 与选择变更时释放的做法。

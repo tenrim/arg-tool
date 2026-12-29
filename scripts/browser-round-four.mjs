@@ -83,6 +83,40 @@ try {
   await page.waitForSelector('#chess-load');
   assert.match(await page.locator('[data-square=e2]').textContent(), /♙\uFE0E/);
   assert.match(await page.locator('[data-square=e7]').textContent(), /♟\uFE0E/);
+  const downloaded = async (id) => {
+    const event = page.waitForEvent('download');
+    await click(id);
+    return readFile(await (await event).path(), 'utf8');
+  };
+  const pgn =
+    '\ufeff[Event "ROUND TRIP"]\r\n[White "Alpha"]\r\n[Black "Beta"]\r\n[Result "1-0"]\r\n\r\n1. e4 {CLUE42} e5 (1... c5 {BETA}) 2. Nf3 Nc6 1-0\r\n';
+  await page.locator('#chess-file').setInputFiles({
+    name: 'annotations.pgn',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(pgn),
+  });
+  await status('chess-status', '4 半回合');
+  const chessSource = page.locator('#chess-file ~ [data-ui=file-name]');
+  assert.equal(await chessSource.textContent(), 'annotations.pgn');
+  assert.equal(await value('chess-file'), '');
+  await click('chess-last');
+  assert.equal(await downloaded('chess-pgn'), pgn);
+  await click('chess-first');
+  await page.locator('[data-square=d2]').tap();
+  await page.locator('[data-square=d4]').tap();
+  assert.equal(await downloaded('chess-original'), pgn);
+  assert.match(await downloaded('chess-pgn'), /1\. d4/);
+  await fill('chess-input', '1. e4 e5 2. Zzzz *');
+  assert.equal(await chessSource.textContent(), '尚未选择文件');
+  assert.equal(await page.locator('#chess-pgn').isEnabled(), false);
+  await click('chess-load');
+  await status('chess-status', '棋谱无效');
+  for (const id of ['chess-save', 'chess-pgn', 'chess-original'])
+    assert.equal(await page.locator('#' + id).isEnabled(), false);
+  await click('chess-resume');
+  assert.equal(await chessSource.textContent(), 'annotations.pgn');
+  assert.equal(await downloaded('chess-original'), pgn);
+  assert.match(await downloaded('chess-pgn'), /1\. d4/);
   await fill('chess-input', '1. e4 e5 2. Nf3 Nc6');
   await click('chess-load');
   await status('chess-status', '4 半回合');
@@ -99,7 +133,63 @@ try {
   await click('chess-load');
   await status('chess-status', '棋谱无效');
   assert.equal(await value('chess-fen'), fen);
+  // FEN §16.1.4 includes e3 after 1.e4 and c6 after 1...c5 even though
+  // neither position allows an immediate en passant capture.
+  const afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
+  assert.equal(fen, afterE4);
+  await page.locator('#chess-file').setInputFiles({
+    name: 'e4.fen',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(afterE4),
+  });
+  await status('chess-status', '已载入 0 半回合');
+  assert.equal(await downloaded('chess-save'), afterE4);
+  await page.locator('[data-square=c7]').tap();
+  await page.locator('[data-square=c5]').tap();
+  assert.equal(
+    await value('chess-fen'),
+    'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2',
+  );
+  assert.ok((await downloaded('chess-pgn')).includes('[FEN "' + afterE4 + '"]'));
+  await select('chess-format', 'pgn');
+  await fill(
+    'chess-input',
+    '[SetUp "1"]\n[FEN "' + afterE4 + '"]\n\n1... Nf6 2. Nf3 Ng8 3. Ng1 Nf6 4. Nf3 Ng8 5. Ng1 *',
+  );
+  await click('chess-load');
+  await status('chess-status', '已载入 8 半回合');
+  await click('chess-last');
+  assert.match(await page.locator('#chess-turn').textContent(), /和棋/);
+  await click('chess-first');
+  assert.equal(await value('chess-fen'), afterE4);
   await go('life');
+  await fill('life-size', '16');
+  await click('life-resize');
+  const lifeCanvas = page.locator('#life-canvas');
+  for (const [from, to, firstRow] of [
+    [0, 15, '16o'],
+    [15, 0, '16b'],
+  ]) {
+    await lifeCanvas.scrollIntoViewIfNeeded();
+    const grid = await lifeCanvas.boundingBox(),
+      pitch = Math.min(grid.width, grid.height) / 16,
+      left = grid.x + grid.width / 2 - 7.5 * pitch,
+      top = grid.y + grid.height / 2 - 7.5 * pitch;
+    await page.mouse.move(left + from * pitch, top);
+    await page.mouse.down();
+    await page.mouse.move(left + to * pitch, top);
+    await page.mouse.up();
+    const exported = await downloaded('life-export');
+    assert.equal(exported.split('\n')[1], [firstRow, ...Array(15).fill('16b')].join('$') + '!');
+  }
+  for (const [bad, reason] of [
+    ['3o8!', '计数'],
+    ['3o4$!', '超出声明尺寸'],
+  ]) {
+    await fill('life-rle', 'x = 3, y = 1\n' + bad);
+    await click('life-load');
+    await status('life-status', reason);
+  }
   await fill('life-rle', 'x = 3, y = 1, rule = B3/S23\n3o!');
   await click('life-load');
   await click('life-step');
@@ -127,6 +217,29 @@ try {
   });
   await status('model-status', '模型已载入');
   assert.match(await page.locator('#model-info').textContent(), /顶点 3 · 三角面 1/);
+  const square = {
+    name: 'square.obj',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 2 4 3\n'),
+  };
+  await fill('model-offset', '');
+  await page.locator('#model-file').setInputFiles(square);
+  await status('model-status', '模型已载入');
+  assert.match(await page.locator('#model-info').textContent(), /square\.obj[\s\S]*三角面 2/);
+  await select('model-clip', 'x');
+  await status('model-status', '剖切位置');
+  await page.locator('#model-file').setInputFiles({ ...square, name: 'blocked.obj' });
+  await status('model-status', '剖切位置');
+  assert.match(await page.locator('#model-info').textContent(), /square\.obj/);
+  assert.equal(await page.locator('#model-file').evaluate((el) => el.files[0]?.name), 'square.obj');
+  assert.equal(await page.locator('#r4-model [data-ui="file-name"]').textContent(), 'square.obj');
+  assert.doesNotMatch(await page.locator('#model-status').textContent(), /无法读取模型/);
+  await fill('model-offset', '0');
+  await status('model-status', '设置已更新');
+  await select('model-clip', 'none');
+  await page.locator('#model-file').setInputFiles({ ...square, name: 'blocked.obj' });
+  await status('model-status', '模型已载入');
+  assert.match(await page.locator('#model-info').textContent(), /blocked\.obj/);
   const gltfJSON = {
     asset: { version: '2.0' },
     scene: 0,
@@ -166,6 +279,26 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#model-info').textContent.includes('triangle.glb'),
   );
+  const halfAngle = Math.PI / 8;
+  const rotated = {
+    ...gltfJSON,
+    nodes: [{ mesh: 0, rotation: [0, 0, Math.sin(halfAngle), Math.cos(halfAngle)] }],
+    buffers: [
+      {
+        byteLength: bin.length,
+        uri: 'data:application/octet-stream;base64,' + bin.toString('base64'),
+      },
+    ],
+  };
+  await page.locator('#model-file').setInputFiles({
+    name: 'rotated.gltf',
+    mimeType: 'model/gltf+json',
+    buffer: Buffer.from(JSON.stringify(rotated)),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector('#model-info').textContent.includes('rotated.gltf'),
+  );
+  assert.match(await page.locator('#model-info').textContent(), /1\.4142 × 0\.70711 × 0\.0000/);
   const stl = Buffer.alloc(134);
   stl.writeUInt32LE(1, 80);
   [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0].forEach((n, i) => stl.writeFloatLE(n, 84 + i * 4));
@@ -215,6 +348,10 @@ try {
     await page.locator('#model-file').setInputFiles(file);
     await status('model-status', file.name === 'large.cif' ? '1 MB' : '无法读取模型');
     assert.equal(await page.locator('#model-info').textContent(), retainedCrystal);
+    assert.match(
+      await page.locator('#model-file').evaluate((el) => el.files[0]?.name),
+      /diamond\.cif/,
+    );
     assert.equal(await page.locator('#model-stop').isDisabled(), true);
   }
   // Gate the real worker script: cancellation, navigation, a newer file and
@@ -329,6 +466,9 @@ try {
     })),
   );
   await status('fragments-status', '共 2 张');
+  const fragmentsSource = page.locator('#frag-files ~ [data-ui=file-name]');
+  assert.equal(await fragmentsSource.textContent(), '0.png、1.png');
+  assert.equal(await value('frag-files'), '');
   await page.locator('.frag-adjust').filter({ hasText: '精确变换' }).locator('summary').click();
   await fill('frag-x', '0');
   await fill('frag-y', '0');
@@ -353,6 +493,70 @@ try {
   await click('frag-remove');
   await status('fragments-status', '共 1 张');
   assert.equal(await page.locator('#frag-select option').count(), 1);
+  assert.equal(await fragmentsSource.textContent(), '0.png');
+  await click('frag-undo');
+  assert.equal(await fragmentsSource.textContent(), '0.png、1.png');
+  await click('frag-redo');
+  assert.equal(await fragmentsSource.textContent(), '0.png');
+  await page.locator('#frag-files').setInputFiles({
+    name: 'unreadable.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('not an image'),
+  });
+  await page.waitForFunction(() => document.getElementById('frag-files').files.length === 0);
+  assert.equal(await fragmentsSource.textContent(), '0.png');
+  assert.ok(await page.locator('#fragments-result-notebook').isEnabled());
+  const slider = page.locator('#frag-opacity-slider');
+  await slider.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  const bounds = await slider.boundingBox(),
+    y = bounds.y + bounds.height / 2,
+    thumb = bounds.x + bounds.width - 7;
+  assert.ok(
+    await slider.evaluate((el, [x, y]) => document.elementFromPoint(x, y) === el, [thumb, y]),
+  );
+  await page.mouse.move(thumb, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2, y);
+  assert.ok(Number(await value('frag-opacity')) < 1);
+  await page.mouse.move(thumb, y);
+  await page.mouse.up();
+  assert.equal(await value('frag-opacity'), '1');
+  assert.ok(await page.locator('#fragments-result-notebook').isEnabled());
+  const cutter = page.locator('#r4-fragments .material-workspace');
+  await cutter.locator('input[type=file]').setInputFiles({
+    name: 'small.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(pngs[0], 'base64'),
+  });
+  await cutter.getByText('预览并切分', { exact: true }).click();
+  await cutter.getByText('下载网格碎片 ZIP').waitFor();
+  assert.deepEqual(
+    await cutter.locator('canvas').evaluate((canvas) => {
+      const g = canvas.getContext('2d');
+      return [...g.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data];
+    }),
+    [255, 0, 0, 255],
+    'small source image remains visible underneath the grid labels',
+  );
+  await page.evaluate(() => {
+    const decode = window.createImageBitmap;
+    window.createImageBitmap = async (...args) => {
+      window.createImageBitmap = decode;
+      const bitmap = await decode(...args);
+      return new Promise((resolve) => {
+        window.finishTileRead = () => resolve(bitmap);
+      });
+    };
+  });
+  await cutter.getByText('添加到当前拼接台').click();
+  await page.waitForFunction(() => Boolean(window.finishTileRead));
+  await go('chess');
+  await page.evaluate(() => window.finishTileRead());
+  await go('fragments');
+  assert.match(await page.locator('#fragments-status').textContent(), /已取消添加图片/);
+  assert.deepEqual(await page.locator('#frag-select option').allTextContents(), ['0.png']);
+  await cutter.locator('input[type=number]').first().fill('4');
+  assert.equal(await cutter.locator('canvas').count(), 0);
   const ids = ['fragments', 'chess', 'life', 'model'];
   for (const width of [320, 390, 768, 1365]) {
     await page.setViewportSize({ width, height: 900 });
@@ -393,6 +597,29 @@ try {
     await go(id);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 391), '200% ' + id);
   }
+  await go('fragments');
+  await page.locator('.frag-canvas-settings > summary').click();
+  // Hold only the callback of a real PNG encode across reset.
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, ...args) {
+      HTMLCanvasElement.prototype.toBlob = original;
+      original.call(
+        this,
+        (blob) => {
+          window.finishFragmentExport = () => callback(blob);
+        },
+        ...args,
+      );
+    };
+  });
+  await click('frag-export');
+  await page.waitForFunction(() => Boolean(window.finishFragmentExport));
+  await click('frag-clear');
+  await page.evaluate(() => window.finishFragmentExport());
+  assert.match(await page.locator('#fragments-status').textContent(), /已重置/);
+  assert.equal(await fragmentsSource.textContent(), '尚未选择文件');
+  assert.equal(await page.locator('#frag-export').isDisabled(), true);
   assert.equal(appPages(context).length, 1);
   assert.equal(await page.locator('iframe').count(), 0);
   assert.deepEqual({ errors, external, missing }, { errors: [], external: [], missing: [] });

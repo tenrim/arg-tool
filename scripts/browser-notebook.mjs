@@ -201,6 +201,18 @@ try {
       document.querySelector('#notebook-status').textContent.includes('已导入'),
     );
     assert.equal(await page.locator('#notebook-list [data-note-id]').count(), 2);
+    for (const bad of ['c4e3bac3c3d4ceedb9a4bedfcfe4', '41818585']) {
+      await page.locator('#notebook-import').setInputFiles([
+        { name: 'valid.md', mimeType: 'text/markdown', buffer: Buffer.from('正常正文') },
+        { name: 'mixed.md', mimeType: 'text/markdown', buffer: Buffer.from(bad, 'hex') },
+      ]);
+      await page.waitForFunction(() =>
+        document
+          .querySelector('#notebook-status')
+          .textContent.includes('mixed.md”不是有效的 UTF-8'),
+      );
+      assert.equal(await page.locator('#notebook-list [data-note-id]').count(), 2);
+    }
     // Invalid backup never partially imports. Markdown HTML and external images
     // never execute or request remote resources, including imported documents.
     await page.locator('#notebook-import').setInputFiles({
@@ -451,8 +463,16 @@ try {
         const value = editor.get(),
           doc = await editor.document(note.title);
         editor.set(newNote('切换后的笔记'));
-        const html = editor.portableHTML(doc, note);
-        return { value, html };
+        const html = editor.portableHTML(doc, note),
+          exported = new DOMParser().parseFromString(html, 'text/html');
+        return {
+          value,
+          html,
+          heading: exported.querySelector('h1')?.textContent,
+          hidden: !!exported.querySelector('h1')?.closest('[aria-hidden=true]'),
+          literal: exported.querySelector('pre')?.textContent,
+          files: [...exported.querySelectorAll('a')].map((a) => [a.download, a.href]),
+        };
       } finally {
         editor.destroy();
         host.remove();
@@ -463,7 +483,14 @@ try {
     assert(!attachmentReview.value.includes('blob:'));
     assert.match(attachmentReview.html, /href="data:text\/plain;base64,Qg=="/);
     assert.match(attachmentReview.html, /\[原文\]\(notebook-asset:a\)/);
-    assert(!attachmentReview.html.includes('QQ=='));
+    assert.match(attachmentReview.literal, /\[原文\]\(notebook-asset:a\)/);
+    assert(!attachmentReview.literal.includes('QQ=='));
+    assert.equal(attachmentReview.heading, '附件检查');
+    assert.equal(attachmentReview.hidden, false);
+    assert.deepEqual(attachmentReview.files, [
+      ['B', 'data:text/plain;base64,Qg=='],
+      ['A', 'data:text/plain;base64,QQ=='],
+    ]);
     const recorderReview = await page.evaluate(async () => {
       const { createNoteRecorder } = await import('./notebook/recorder.js');
       const originalRecorder = window.MediaRecorder,

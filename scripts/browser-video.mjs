@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { chromium } from '../test-tools/node_modules/playwright/index.mjs';
 import { startBrowserTestSite } from './browser-test-site.mjs';
 import { chooseNativeTask } from './browser-navigation.mjs';
 const selected = process.argv.find((v) => v.startsWith('--case='))?.slice(7) || 'runtime,ui';
-const output = 'outputs/ffmpeg-review';
-await mkdir(output, { recursive: true });
+const output = await mkdtemp(join(tmpdir(), 'ffmpeg-review-'));
+console.log('FFmpeg review', output);
 await writeFile(output + '/input.srt', '1\n00:00:01,000 --> 00:00:03,000\nPuzzle subtitle\n');
 execFileSync('ffmpeg', [
   '-hide_banner',
@@ -129,9 +131,133 @@ async function probe(file, prefix) {
     }),
   );
 }
+async function verifyPrecision() {
+  // Native FFmpeg decodes the actual files produced by the browser's WASM core.
+  const ff = (args, input) =>
+    execFileSync('ffmpeg', ['-v', 'error', '-threads', '1', ...args], { input });
+  const delayed = output + '/delayed.mkv';
+  ff([
+    '-f',
+    'lavfi',
+    '-i',
+    'color=red:s=64x48:r=10:d=3',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=blue:s=64x48:r=10:d=3',
+    '-itsoffset',
+    '2',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=1100:duration=2:sample_rate=16000',
+    '-filter_complex',
+    '[0:v][1:v]concat=n=2:v=1:a=0[v]',
+    '-map',
+    '[v]',
+    '-map',
+    '2:a',
+    '-c:v',
+    'libx264',
+    '-preset',
+    'ultrafast',
+    '-g',
+    '120',
+    '-sc_threshold',
+    '0',
+    '-c:a',
+    'pcm_s16le',
+    delayed,
+  ]);
+  const input = (await readFile(delayed)).toString('base64');
+  const samples = (file) =>
+    ff(
+      ['-i', 'pipe:0', '-map', '0:a:0', '-ar', '16000', '-f', 's16le', 'pipe:1'],
+      Buffer.from(file.data, 'base64'),
+    );
+  for (const mode of ['mute', 'native']) {
+    const result = await run({ mode, range: 'clip', format: 'mkv', start: 3, duration: 1 }, input);
+    assert(!result.error, result.error);
+    const file = result.files[0];
+    const info = await probe(file, mode + '-precise');
+    const rgb = ff(
+      [
+        '-i',
+        'pipe:0',
+        '-map',
+        '0:v:0',
+        '-vf',
+        'scale=1:1',
+        '-pix_fmt',
+        'rgb24',
+        '-fps_mode',
+        'passthrough',
+        '-f',
+        'rawvideo',
+        'pipe:1',
+      ],
+      Buffer.from(file.data, 'base64'),
+    );
+    assert.equal(rgb.length, 30);
+    for (let i = 0; i < rgb.length; i += 3) assert(rgb[i] < 10 && rgb[i + 2] > 220);
+    if (mode === 'native') assert.equal(samples(file).length, 32000);
+    else assert(!info.streams.some((s) => s.codec_type === 'audio'));
+  }
+  for (const offset of [0, 500, -500]) {
+    const result = await run({ mode: 'sync', offset }, input);
+    assert(!result.error, result.error);
+    const file = result.files[0];
+    const info = await probe(file, 'shift-' + offset);
+    const start = Number(info.streams.find((s) => s.codec_type === 'audio').start_time);
+    const bytes = samples(file);
+    let first, last;
+    for (let i = 0; i < bytes.length; i += 2) {
+      if (Math.abs(bytes.readInt16LE(i)) < 800) continue;
+      first ??= start + i / 32000;
+      last = start + i / 32000;
+    }
+    assert(Math.abs(first - (2 + offset / 1000)) < 0.001);
+    assert(Math.abs(last - (4 + offset / 1000)) < 0.001);
+  }
+  const raw = Buffer.alloc(16000 * 6);
+  for (let i = 0; i < raw.length; i++) raw[i] = i & 255;
+  const wav = output + '/stereo-24.wav';
+  ff(['-f', 's24le', '-ar', '16000', '-ac', '2', '-i', 'pipe:0', '-c:a', 'pcm_s24le', wav], raw);
+  for (const mode of ['native', 'audio']) {
+    const result = await run({ mode, format: 'wav' }, (await readFile(wav)).toString('base64'));
+    assert(!result.error, result.error);
+    const file = result.files[0];
+    assert.equal((await probe(file, mode + '-24bit')).streams[0].bits_per_sample, 24);
+    const pcm = ff(['-i', 'pipe:0', '-f', 's24le', 'pipe:1'], Buffer.from(file.data, 'base64'));
+    assert(pcm.equals(raw));
+  }
+  for (const codec of ['pcm_alaw', 'pcm_mulaw', 'adpcm_ima_wav']) {
+    const name = output + '/' + codec + '.wav';
+    ff([
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=1000:duration=0.2:sample_rate=16000',
+      '-c:a',
+      codec,
+      name,
+    ]);
+    const source = await readFile(name);
+    const result = await run({ mode: 'audio' }, source.toString('base64'));
+    assert(!result.error, result.error);
+    const file = result.files[0];
+    assert.equal((await probe(file, codec)).streams[0].bits_per_sample, 16);
+    const decoded = ff(['-i', 'pipe:0', '-f', 's16le', 'pipe:1'], source);
+    assert(samples(file).equals(decoded), codec);
+  }
+  console.log(
+    'PASS exact non-keyframe clips, source timeline offsets, bit-exact PCM24 and decoded A-law, mu-law and ADPCM',
+  );
+}
 try {
   await page.goto(site.base + '/__video-test');
   if (selected.includes('runtime')) {
+    await verifyPrecision();
     let r = await run({ mode: 'audio', track: 'all' });
     assert(!r.error, JSON.stringify(r));
     assert.equal(r.files.length, 2);
@@ -158,6 +284,11 @@ try {
     const frame = await probe(r.files[0], 'frames');
     assert.equal(frame.streams[0].width, 64);
     assert.equal(frame.streams[0].height, 48);
+    // The AAC audio can start at -64 ms while video starts at 0. The
+    // default single-frame export must show the first actual source frame.
+    const atZero = await run({ mode: 'frame', start: 0 });
+    assert(!atZero.error, atZero.error);
+    assert.equal(atZero.files[0].data, r.files[0].data);
     r = await run({ mode: 'frames', maxFrames: 30 });
     assert.match(r.error, /不会静默截断/);
     r = await run({ mode: 'audio', track: '3' });
@@ -279,6 +410,8 @@ try {
     await page.locator('#video-track').selectOption('index');
     await page.locator('#video-track-index').fill('2');
     assert.equal(await page.locator('#video-results a').count(), 0);
+    await chooseNativeTask(page, 'native:video-reverse');
+    assert(await page.locator('#video-keep-audio').isChecked());
     for (const id of [
       'clip',
       'mute',
@@ -308,6 +441,45 @@ try {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.screenshot({ path: output + '/mobile.png', fullPage: true });
     console.log('PASS real UI full audio, routes, invalidation, cancel, mobile width');
+    const adts = execFileSync('ffmpeg', [
+      '-v',
+      'error',
+      '-i',
+      'tests/fixtures/hunt-video.mp4',
+      '-map',
+      '0:a:0',
+      '-c:a',
+      'copy',
+      '-f',
+      'adts',
+      'pipe:1',
+    ]);
+    await chooseNativeTask(page, 'native:audio-spectrum');
+    await page
+      .locator('#audio-input')
+      .setInputFiles({ name: 'track.aac', mimeType: 'audio/aac', buffer: adts });
+    await page.waitForFunction(() =>
+      document.getElementById('audio-info').textContent.startsWith('track.aac'),
+    );
+    const [wav] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#audio-export').click(),
+    ]);
+    assert.equal((await readFile(await wav.path())).readUInt32LE(24), 44100);
+    console.log('PASS native ADTS probe and original 44.1 kHz AAC audio');
+    await page.evaluate(() => {
+      window.AudioDecoder = undefined;
+    });
+    await page.locator('#audio-input').setInputFiles({
+      name: 'without-decoder.aac',
+      mimeType: 'audio/aac',
+      buffer: adts,
+    });
+    await page.waitForFunction(() =>
+      document.getElementById('audio-info').textContent.startsWith('without-decoder.aac'),
+    );
+    assert.match(await page.locator('#audio-info').innerText(), /48000 Hz.*未确认源采样率/);
+    console.log('PASS explicit rate fallback when the native ADTS probe is unavailable');
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, []);

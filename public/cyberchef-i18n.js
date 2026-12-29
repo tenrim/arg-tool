@@ -1608,6 +1608,10 @@ export function operationDescription(name, definition) {
 export function localizedError(message) {
   const raw = String(message);
   const replacements = [
+    [
+      /Incorrect number of samples, perhaps you need to modify the sample delimiter or add more samples\?/gi,
+      '请把两份文本放在同一个输入框，用“样本分隔符”分开。默认中间空一行，分隔符只出现一次。',
+    ],
     [/Could not remove EXIF data from image:/gi, '无法移除图片的 EXIF：'],
     [/Given data (?:is not|isn’t|isn't) jpeg\./gi, '输入不是 JPEG 图片。'],
     [/Wrong JPEG data\./gi, 'JPEG 数据已损坏。'],

@@ -17,6 +17,12 @@ import {
   variantDrafts,
 } from './common.js';
 import { ReferenceList } from '../ui/index.js';
+import { rgbaPreview } from '../image-png.js';
+import { rasterFormat } from '../forensics/image-format.js';
+
+function preview(image) {
+  return { ...image, data: rgbaPreview(image.data) };
+}
 export function mountImage(host, meta) {
   const ui = workspace(host, meta);
   if (meta.id === 'visual-crypto')
@@ -107,22 +113,28 @@ export function mountImage(host, meta) {
         };
         if (meta.id === 'pic-scramble') {
           if (lastFile !== upload.file) {
-            const file = upload.file,
-              image = await readImage(file);
+            const file = upload.file;
+            if (!file) throw Error('请先选择图片。');
+            if (file.size > 50 * 1024 * 1024) throw Error('图片文件最多 50 MB。');
+            const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+            const format = rasterFormat(header);
+            const image = ['png', 'webp'].includes(format)
+              ? await run({ kind: 'scramble-read', file, format })
+              : await readImage(file);
             if (!live()) return;
             current = original = image;
             lastFile = file;
           }
           if (!current) throw Error('请先选择图片。');
-          const result = await run({
+          const { blob, ...image } = await run({
             kind: 'scramble',
             image: current,
             reverse: direction.control.value === 'decode',
           });
           return {
-            image: result,
-            blob: await png(result),
-            jpeg: await png(result, 'image/jpeg', Number(quality.control.value)),
+            image,
+            blob,
+            jpeg: await png(preview(image), 'image/jpeg', Number(quality.control.value)),
           };
         }
         if (meta.id === 'file-image') {
@@ -232,7 +244,7 @@ export function mountImage(host, meta) {
             ),
           });
         } else {
-          if (result.image) ui.output.append(canvas(result.image));
+          if (result.image) ui.output.append(canvas(preview(result.image)));
           else
             ui.output.append(
               Box({ text: `已恢复 ${result.bytes.length.toLocaleString()} 字节。` }),
@@ -258,7 +270,7 @@ export function mountImage(host, meta) {
                   click: () => {
                     current = original;
                     ui.invalidate();
-                    ui.output.replaceChildren(canvas(original));
+                    ui.output.replaceChildren(canvas(preview(original)));
                   },
                 },
               }),

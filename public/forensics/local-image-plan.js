@@ -1,3 +1,5 @@
+import { pngFeatures } from './image-format.js';
+
 const barcode = { engine: 'barcode', title: '二维码与条形码识别', target: 'native:image-barcode' };
 const animation = {
   engine: 'animation',
@@ -22,26 +24,6 @@ export function isSvg(bytes) {
   // Recognition only. The actual inspector requires a well-formed SVG namespace and no DTD.
   const head = new TextDecoder().decode(bytes.subarray(0, 8192));
   return /^\s*(?:<\?[^>]*\?>\s*|<!--[\s\S]*?-->\s*)*<(?:[\w.-]+:)?svg(?=[\s/>])/i.test(head);
-}
-
-function pngFeatures(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const features = { end: bytes.byteLength };
-  for (let i = 8; i + 12 <= bytes.length;) {
-    const size = view.getUint32(i);
-    if (size > bytes.length - i - 12) break;
-    const type = view.getUint32(i + 4);
-    if (type === 0x6163544c && size === 8 && !features.pixels) features.animation = true;
-    if (type === 0x504c5445) features.palette = true;
-    if (type === 0x74524e53) features.transparency = true;
-    if (type === 0x49444154) features.pixels = true;
-    i += size + 12;
-    if (type === 0x49454e44) {
-      features.end = i;
-      break;
-    }
-  }
-  return features;
 }
 
 export function localImagePlan(format, bytes) {

@@ -1,12 +1,72 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createRegistry, searchEntries } from '../public/capabilities/registry.js';
+import {
+  createRegistry,
+  resolveCapability,
+  searchEntries,
+} from '../public/capabilities/registry.js';
+import { capabilityRoute } from '../public/capabilities/routes.js';
+import { createPreferenceTargets } from '../public/capabilities/preference-targets.js';
+import { BYTE_CODEC_OPTIONS } from '../public/completion/catalog.js';
 import { rankCapabilities, literalSearchEvidence } from '../public/capabilities/search.js';
 const registry = createRegistry(
   JSON.parse(await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url))),
 );
 const marked = (text, ranges) => ranges.map(([start, end]) => text.slice(start, end)).join('|');
+
+test('字节编码搜索命中原有操作及双下拉选择，收藏保留方向，近似数字不能改写编码名', () => {
+  const targets = createPreferenceTargets(registry);
+  const original = 'byte-codecs?task=native%3Abyte-codecs';
+  assert.equal(targets.resolve(original).route, original);
+  assert.equal(BYTE_CODEC_OPTIONS.length, 17);
+  for (const [codec] of BYTE_CODEC_OPTIONS) {
+    for (const [verb, label] of [
+      ['encode', '编码'],
+      ['decode', '解码'],
+    ]) {
+      const id = codec + '-' + verb;
+      for (const query of [verb + ' ' + codec, codec + ' ' + verb, codec + label, label + codec]) {
+        const [found] = searchEntries(registry, query);
+        assert.equal(found?.id, 'native:byte-codecs', query);
+        assert.equal(found.preferredDirection, id, query);
+        assert.equal(found.searchMatch.approximate, false);
+        const route = capabilityRoute(found);
+        assert.equal(route, original + '&dir=' + id);
+        assert.equal(targets.resolve(route)?.route, route);
+      }
+      const { entry, direction } = resolveCapability(registry, 'native:byte-codecs', undefined, id);
+      const choice = entry.open.nativeDirections.find((item) => item.id === direction);
+      assert.deepEqual(
+        choice.controls.map((c) => [c.selector, c.value]),
+        [
+          ['#byte-codecs-codec', codec],
+          ['#byte-codecs-direction', verb],
+        ],
+      );
+    }
+  }
+  for (const [query, id, direction] of [
+    ['Base65536', 'native:byte-codecs', 'base65536-encode'],
+    ['From Base 65536', 'native:byte-codecs', 'base65536-decode'],
+    ['解码Ｂａｓｅ６５５３６', 'native:byte-codecs', 'base65536-decode'],
+    ['Base128 decode', 'native:base128', 'decode'],
+    ['Decode Base 16384', 'native:base16384', 'decode'],
+    ['Base256Emoji decode', 'native:base256emoji', 'decode'],
+    ['编码Base36', 'native:base36-bytes', 'encode'],
+  ]) {
+    const [hit] = searchEntries(registry, query);
+    assert.equal(hit?.id, id, query);
+    assert.equal(hit.preferredDirection, direction, query);
+  }
+  for (const term of ['Base16', 'To Base16', 'Base16 编码', 'encode Base 16'])
+    assert.equal(searchEntries(registry, term)[0]?.preferredOperation, 'To Hex', term);
+  for (const term of ['Base16 decode', 'From Base16', 'Base16解码', '解码Base16'])
+    assert.equal(searchEntries(registry, term)[0]?.preferredOperation, 'From Hex', term);
+  assert.deepEqual(searchEntries(registry, 'Base65537解码'), []);
+  assert.equal(searchEntries(registry, '扩展字节编码')[0].preferredDirection, undefined);
+  assert.equal(registry.byId.get('native:byte-codecs').preferredDirection, undefined);
+});
 
 test('search: knowledge preference filters before exact/fuzzy matching without changing browsing or explicit knowledge searches', () => {
   assert(

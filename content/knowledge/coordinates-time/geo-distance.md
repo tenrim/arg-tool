@@ -22,7 +22,7 @@ sources:
   - id: coords
     title: 球面距离和方位计算
     publisher: 迷雾工具箱
-    url: /round2/coordinates-engine.js
+    url: /round2/coordinate-values.js
     language: zh-CN
     kind: implementation
     locator: distanceBearing
@@ -35,6 +35,8 @@ sources:
 ## 由经纬差求圆心角
 <!-- sources: geo, coords -->
 纬度记作 φ，经度记作 λ，先把角度换为弧度。计算 h＝sin²(Δφ/2)＋cosφ₁ cosφ₂ sin²(Δλ/2)。圆心角为 2 atan2(√h, √(1−h))，乘半径得到弧长。
+
+两点接近对跖位置时，h 会非常接近 1。为保留这时的微小差别，计算中取从球心指向两点的单位向量，以它们的点积求夹角余弦，再取终点向量在起点正东、正北方向的分量，求两分量的平方和开方得到夹角正弦。对正弦和余弦取 atan2，可直接得到同一圆心角。
 
 :::example 沿赤道向东一度
 [输入]
@@ -79,7 +81,7 @@ sources:
 [输入]
 起点 (0°, 0°)，终点 (0°, 180°)
 [结果]
-约 20015.114442 km，方向留空
+约 20015.114442 km，初始、终到和反向出发方位均显示“方向不唯一”
 [说明]
 弧长为 π×6371.0088 km。任一通过两点的大圆均有可等长到达的半圆。
 :::

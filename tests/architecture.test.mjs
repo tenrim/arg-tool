@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { moduleGraph, closure, cyclesOf } from '../scripts/module-graph.mjs';
-import { boundaryViolations } from '../scripts/architecture-policy.mjs';
+import { boundaryViolations, bridges, bridgeViolations } from '../scripts/architecture-policy.mjs';
 import { capabilityRoute } from '../public/capabilities/routes.js';
 import { LANGUAGES } from '../public/coderunner/catalog.js';
 import { SERVER_LANGUAGES } from '../public/coderunner/server-catalog.js';
@@ -13,6 +13,7 @@ test('discovery dependencies remain data-only; real application imports have no 
   const graph = await moduleGraph();
   assert.deepEqual(cyclesOf(graph), []);
   assert.deepEqual(boundaryViolations(graph, closure), []);
+  assert.deepEqual(bridgeViolations(graph, bridges), []);
   const dependencies = closure(graph, 'public/capabilities/registry.js');
   assert(
     !dependencies.has('public/forensics/image-plan.js'),
@@ -33,6 +34,48 @@ test('discovery dependencies remain data-only; real application imports have no 
     assert(!/\/ui\/|\/model\.js$|board-model|workspace\.js$|worker\.js$/.test(file), file);
   assert(!closure(graph, 'public/capabilities/sidebar.js').has('public/capabilities/workspace.js'));
 });
+test('完整依赖图拒绝重复或失效具名桥，模块相对 Worker URL 不算同步导入', () => {
+  const from = 'public/forms/time.js';
+  const data = 'public/units/catalog.js';
+  const worker = 'public/zones/worker.js';
+  const graph = new Map([
+    [
+      from,
+      {
+        imports: [data],
+        source: "lookupWorker(new URL('../zones/worker.js', import.meta.url));",
+      },
+    ],
+    [data, { imports: [] }],
+    [worker, { imports: [] }],
+  ]);
+  const contracts = [
+    [from, data],
+    [from, worker],
+  ];
+  assert.deepEqual(bridgeViolations(graph, contracts), []);
+  assert.equal(closure(graph, from).has(worker), false);
+  const issues = bridgeViolations(graph, [
+    ...contracts,
+    [from, data, '另一条理由仍是同一对路径'],
+    [data, from],
+    ['public/removed.js', worker],
+  ]);
+  assert.equal(issues.length, 3);
+  assert.match(issues[0], /time\.js -> public\/units\/catalog\.js: duplicate bridge/);
+  assert.match(issues[1], /catalog\.js -> public\/forms\/time\.js: stale bridge/);
+  assert.match(issues[2], /removed\.js.*stale bridge/);
+  for (const source of [
+    "new URL('../zones/worker.js', document.baseURI)",
+    "new URL('../zones/' + file, import.meta.url)",
+    "new URL('../other/worker.js', import.meta.url)",
+    "const oldPath = '../zones/worker.js'",
+  ]) {
+    graph.get(from).source = source;
+    assert.match(bridgeViolations(graph, contracts).join('\n'), /worker\.js: stale bridge/, source);
+  }
+});
+
 test('boundaries reject UI back-imports, worker-to-UI and accidental cross-feature imports', () => {
   const graph = new Map([
     ['public/ui/core.js', { imports: ['public/turing/ui.js'] }],

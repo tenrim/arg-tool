@@ -353,6 +353,7 @@ export function attachAnimateSelect(node) {
       .trim() ||
     node.title ||
     '选择';
+  const visibleOption = (option) => !option.hidden && !option.parentElement.hidden;
   function content() {
     const options = [...node.options],
       selectedOption = options[node.selectedIndex];
@@ -388,6 +389,7 @@ export function attachAnimateSelect(node) {
           if (
             node.options[node.selectedIndex] !== selectedOption ||
             index < 0 ||
+            !visibleOption(option) ||
             option.disabled ||
             option.parentElement.disabled ||
             node.disabled
@@ -446,16 +448,21 @@ export function attachAnimateSelect(node) {
             h(
               AnimateSelect.List,
               { className: 'ui-select-list' },
-              [...node.children].map((child, i) =>
-                child.tagName === 'OPTGROUP'
+              [...node.children].map((child) => {
+                if (child.tagName === 'OPTION') return visibleOption(child) ? item(child) : null;
+                if (child.tagName !== 'OPTGROUP' || child.hidden) return null;
+                const members = [...child.children].filter(
+                  (option) => option.tagName === 'OPTION' && visibleOption(option),
+                );
+                return members.length
                   ? h(
                       AnimateSelect.Group,
-                      { key: 'g' + i },
+                      { key: 'g' + optionId(child) },
                       h(AnimateSelect.GroupLabel, { className: 'ui-select-group' }, child.label),
-                      [...child.children].map(item),
+                      members.map(item),
                     )
-                  : item(child),
-              ),
+                  : null;
+              }),
             ),
           ),
         ),
@@ -487,6 +494,7 @@ export function attachAnimateSelect(node) {
     attributes: true,
     attributeFilter: [
       'disabled',
+      'hidden',
       'selected',
       'label',
       'value',

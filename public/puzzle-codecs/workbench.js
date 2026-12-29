@@ -10,9 +10,9 @@ import {
   updateStatus,
   setTextareaValue,
   Status,
-  onDisconnect,
 } from '../ui/index.js';
-import { resultRecording } from '../result-recording.js';
+import { bindResultSession } from '../result-recording.js';
+import { sameInput } from '../capabilities/input-session.js';
 import { createJob } from '../fun-tools/client.js';
 import { makeField, parameterForm } from './form.js';
 import { sortOrder, codecDefaults } from './options.js';
@@ -23,6 +23,7 @@ import { sourceBytes } from './byte-io.js';
 import { hexOf } from './bits.js';
 
 function sample(id, options) {
+  const shortText = options.charset === 'latin1' ? 'Aé' : '迷雾';
   switch (id) {
     case 'base-padding':
       return options.format === 'base32'
@@ -52,7 +53,7 @@ function sample(id, options) {
     case 'noita-runes':
       return 'NOITA 2026';
     case 'ccc-cipher':
-      return options.cccMode === 'digits' ? 'JVFVGVA' : '迷雾';
+      return options.cccMode === 'digits' ? 'JVFVGVA' : shortText;
     case 'multibase':
       return options.prefix === 'p' ? 'MIST' : 'MISTARG';
     case 'family-names':
@@ -68,7 +69,7 @@ function sample(id, options) {
     case 'galactic':
       return 'MISTARG';
     default:
-      return '迷雾';
+      return shortText;
   }
 }
 export async function mountWorkbench({ panel, body, task }) {
@@ -102,8 +103,11 @@ export async function mountWorkbench({ panel, body, task }) {
     choices: sources,
     value: 'text',
   });
-  const view = ConversionWorkbench({ id, settings: [direction.field, source.field] });
-  view.input.removeAttribute('maxlength');
+  const view = ConversionWorkbench({
+    id,
+    settings: [direction.field, source.field],
+    inputLimit: null,
+  });
   const file = Input({ type: 'file', id: id + '-file', attrs: { 'aria-label': '选择本机文件' } });
   const image = ImageInputPreview(),
     fileInfo = Status();
@@ -128,9 +132,7 @@ export async function mountWorkbench({ panel, body, task }) {
   if (id === 'noita-eyes' || id === 'custom-base') view.inputCard.append(extras);
   body.replaceChildren(view.root);
   const job = createJob(new URL('./worker.js', import.meta.url), 'module');
-  let busy = false,
-    revision = 0,
-    form,
+  let form,
     upload,
     draftBytes,
     inputSnapshot,
@@ -138,21 +140,31 @@ export async function mountWorkbench({ panel, body, task }) {
     stored = {},
     decoded = false,
     forgetExtraction;
-  const recording = resultRecording({
+  const { recording, session } = bindResultSession({
     id: id + '-record',
     panel,
     anchor: view.save,
-    onLeave: (reason) => {
-      if (busy || reason === 'task-change') invalidate();
-      result.stopMedia();
+    onLeave: () => result.stopMedia(),
+    setBusy(value) {
+      example.disabled = value;
+      view.run.disabled = value;
+      view.stop.disabled = !value;
     },
+    reset() {
+      job.cancel();
+      result.clear();
+      updateStatus(view.status, '');
+    },
+    onError: (e) => error(e.message),
   });
+  const { invalidate } = session;
   const error = (message) => updateStatus(view.status, message, 'error');
   const result = resultPanel({
     view,
     id,
     drawing: pictures?.drawing,
     recording,
+    action: session.action,
     error,
     choose: (variant, chunk) => {
       setOption('variant', variant);
@@ -161,19 +173,6 @@ export async function mountWorkbench({ panel, body, task }) {
     },
     continueWith,
   });
-  function setBusy(value) {
-    busy = value;
-    example.disabled = value;
-    view.run.disabled = value;
-    view.stop.disabled = !value;
-  }
-  function invalidate() {
-    revision++;
-    job.cancel();
-    setBusy(false);
-    result.clear();
-    updateStatus(view.status, '');
-  }
   function protect(fn) {
     try {
       return fn();
@@ -181,14 +180,11 @@ export async function mountWorkbench({ panel, body, task }) {
       error(e.message);
     }
   }
-  async function act(payload, success) {
-    invalidate();
-    const ticket = revision;
-    setBusy(true);
-    updateStatus(view.status, '正在本地处理…');
-    try {
+  function act(payload, success) {
+    return session.run(async ({ isRunning }) => {
+      updateStatus(view.status, '正在本地处理…');
       const output = await job.run(payload);
-      if (ticket !== revision || panel.hidden) return;
+      if (!isRunning()) return;
       if (output.midi) {
         try {
           output.wav = await job.run({
@@ -197,20 +193,13 @@ export async function mountWorkbench({ panel, body, task }) {
             tempo: payload.options.tempo,
           });
         } catch (e) {
-          if (ticket === revision) output.note += ' 未生成试听。' + e.message;
+          if (isRunning()) output.note += ' 未生成试听。' + e.message;
         }
       }
-      if (ticket !== revision || panel.hidden) return;
+      if (!isRunning()) return;
       updateStatus(view.status, '处理完成。', 'success');
       success(output);
-    } catch (e) {
-      if (ticket === revision) {
-        result.clear();
-        error(e.message);
-      }
-    } finally {
-      if (ticket === revision) setBusy(false);
-    }
+    });
   }
   function read() {
     // A textarea normalizes CRLF and CR to LF. Keep the adopted input
@@ -242,8 +231,24 @@ export async function mountWorkbench({ panel, body, task }) {
     eye?.sync(selected === 'text' && decoded && stored.eyeFormat === 'rows');
     if (id === 'custom-base') extras.hidden = selected !== 'text';
   }
-  function change(text, format = 'text', bytes, inputFile) {
-    invalidate();
+  function invalidateInput() {
+    // A format inferred from our own encoded result belongs only to that
+    // input. Replacing the input (including a handoff from another tool)
+    // restores automatic detection unless the user picked a format.
+    if (
+      decoded &&
+      !explicitProfile &&
+      ((id === 'base128' && stored.variant !== 'auto') ||
+        (id === 'ecoji' && stored.version !== 'auto'))
+    )
+      configure();
+    else invalidate();
+  }
+  function change(text, format, bytes, inputFile) {
+    invalidateInput();
+    writeInput(text, format, bytes, inputFile);
+  }
+  function writeInput(text, format = 'text', bytes, inputFile) {
     forgetExtraction?.();
     if (!inputFile || inputFile !== file.files[0]) file.value = '';
     upload = inputFile;
@@ -272,7 +277,7 @@ export async function mountWorkbench({ panel, body, task }) {
       if (read().trim()) return error('输入区还有十进制数字。请先转换或清空，再点选 D’ni 符号。');
       setDirection('decode');
     }
-    append('[' + n + ']', ' ');
+    append(n, ' ');
   }
   const context = { id, read, change, append, addDigit, act, error, reset: invalidate, protect };
   function refreshPad() {
@@ -295,19 +300,25 @@ export async function mountWorkbench({ panel, body, task }) {
     else item.control.value = value;
     item.control.dispatchEvent(new Event('change', { bubbles: true }));
   }
-  function setDirection(value) {
+  function setDirection(value, result) {
     if (direction.read() === value) return;
     direction.control.value = value;
+    if (result) configure(result);
     direction.control.dispatchEvent(new Event('change', { bubbles: true }));
   }
   let explicitProfile = false;
-  function configure() {
+  function configure(adopted) {
     invalidate();
     decoded = direction.read() === 'decode';
     if (decoded && !explicitProfile) {
       if (id === 'base128') delete stored.variant;
       if (id === 'ecoji') delete stored.version;
     }
+    // An explicit reversal knows the actual profile even if it was the
+    // untouched default. A later manual direction switch still uses Auto.
+    if (adopted?.variant) stored.variant = adopted.variant;
+    if (adopted?.chunk) stored.chunk = adopted.chunk;
+    if (adopted?.version) stored.version = adopted.version;
     if (!decoded && (stored.variant === 'auto' || stored.version === 'auto')) {
       if (stored.variant === 'auto') delete stored.variant;
       if (stored.version === 'auto') delete stored.version;
@@ -319,7 +330,7 @@ export async function mountWorkbench({ panel, body, task }) {
       decode: decoded,
       values: stored,
       onChange: (name) => {
-        if (name === 'variant' || name === 'version') explicitProfile = true;
+        if (name === 'variant' || name === 'version') explicitProfile = stored[name] !== 'auto';
         invalidate();
         if (
           [
@@ -354,7 +365,14 @@ export async function mountWorkbench({ panel, body, task }) {
     const apply = Button({
       text: '采用提取字表',
       disabled: true,
-      on: { click: () => setOption('alphabet', extracted) },
+      on: {
+        click: () => {
+          // Each change clears the extraction report. Capture both fields first.
+          const { unit, alphabet } = extracted;
+          if (unit !== stored.unit) setOption('unit', unit);
+          setOption('alphabet', alphabet);
+        },
+      },
     });
     const extract = Button({
       id: id + '-extract',
@@ -366,13 +384,29 @@ export async function mountWorkbench({ panel, body, task }) {
             {
               kind: 'extract',
               text: read(),
-              options: { unit: stored.unit, separator: stored.separator, order: order.read() },
+              options: {
+                unit: stored.unit,
+                separator: stored.separator,
+                mode: stored.mode,
+                padType: stored.padType,
+                padding: stored.padding,
+                order: order.read(),
+              },
             },
             (data) => {
-              extracted = data.alphabet;
-              apply.disabled = false;
+              extracted = data;
+              apply.disabled = data.list.length < 2 || !data.unit;
               report.textContent =
-                '共 ' +
+                (!data.unit
+                  ? '符号本身含有换行，按行填写字表会拆开符号。请核对原文的换行位置。\n'
+                  : data.unit === stored.unit
+                    ? ''
+                    : '为保留字素边界，采用时切换为' +
+                      (data.unit === 'words' ? '每行一项的词组' : '单字符') +
+                      '。\n') +
+                '提取字表：' +
+                data.alphabet +
+                '\n共 ' +
                 data.count +
                 ' 项，' +
                 data.list.length +
@@ -404,8 +438,6 @@ export async function mountWorkbench({ panel, body, task }) {
       return;
     }
     if (eye && r.diagram) eye.use(r.diagram.rows);
-    if (r.variant) stored.variant = r.variant;
-    if (r.chunk) stored.chunk = r.chunk;
     if (r.prefix) stored.prefix = r.prefix;
     if (r.inputLength) stored.byteLength = r.inputLength;
     const takeBytes =
@@ -414,9 +446,11 @@ export async function mountWorkbench({ panel, body, task }) {
       (r.binary || (stored.charset && stored.charset !== 'utf-8') || r.text.includes('\r')) &&
       !(id === 'proquint' && stored.quantity !== 'bytes');
     const keepRaw = !decoded && r.bytes && r.text.includes('\r');
-    setDirection(decoded ? 'encode' : 'decode');
-    if (takeBytes || keepRaw) change(hexOf(r.bytes), 'hex', r.bytes);
-    else change(r.text);
+    setDirection(decoded ? 'encode' : 'decode', r);
+    // setDirection already invalidated the old result and configured its
+    // reverse format. Commit the matching material without resetting it.
+    if (takeBytes || keepRaw) writeInput(hexOf(r.bytes), 'hex', r.bytes);
+    else writeInput(r.text);
     view.input.focus();
   }
   configure();
@@ -425,7 +459,7 @@ export async function mountWorkbench({ panel, body, task }) {
   });
   source.control.addEventListener('change', () => {
     forgetExtraction?.();
-    invalidate();
+    invalidateInput();
     draftBytes = null;
     if (source.read() !== 'file') {
       file.value = '';
@@ -453,7 +487,7 @@ export async function mountWorkbench({ panel, body, task }) {
     change('', 'file', undefined, selected);
   });
   view.input.addEventListener('input', () => {
-    invalidate();
+    invalidateInput();
     inputSnapshot = null;
     draftBytes = null;
     if (!eye?.box.hidden) eye?.sync(true);
@@ -505,9 +539,6 @@ export async function mountWorkbench({ panel, body, task }) {
         else change(value.text);
       });
     });
-  onDisconnect(view.root, () => {
-    invalidate();
-  });
   function getInputModel() {
     if (source.read() === 'file')
       return upload ? { kind: 'file', source: 'file', file: upload } : null;
@@ -522,21 +553,9 @@ export async function mountWorkbench({ panel, body, task }) {
     }
     return { kind: 'text', source: source.read(), text: read() };
   }
-  // Passing through a compatible tool without editing returns the same source.
-  // Keep the completed result and its lease only for that exact input.
-  function sameInput(value) {
-    if (value.kind === 'text')
-      return !draftBytes && source.read() === value.source && read() === value.text;
-    if (value.kind === 'file') return source.read() === 'file' && upload === value.file;
-    if (value.kind !== 'bytes') return false;
-    const bytes = getInputModel()?.bytes;
-    if (!bytes || bytes.length !== value.bytes.length) return false;
-    for (let i = 0; i < bytes.length; i++) if (bytes[i] !== value.bytes[i]) return false;
-    return true;
-  }
   function adoptInput(value) {
     if (game) return false;
-    if (sameInput(value)) return true;
+    if (sameInput(getInputModel(), value)) return true;
     if (value.kind === 'text') change(value.text, value.source);
     else if (value.kind === 'file') change('', 'file', undefined, value.file);
     else if (value.kind === 'bytes') change(hexOf(value.bytes), 'hex', value.bytes);
@@ -549,7 +568,8 @@ export async function mountWorkbench({ panel, body, task }) {
     loadClue(text, options) {
       eye?.clear();
       setDirection('decode');
-      explicitProfile = Boolean(options?.variant || options?.version);
+      const profile = options?.variant || options?.version;
+      explicitProfile = Boolean(profile && profile !== 'auto');
       stored = { ...codecDefaults(id, true), ...options };
       configure();
       change(text);

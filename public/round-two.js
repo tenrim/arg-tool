@@ -5,7 +5,7 @@ import { initMusic, initMidi } from './round2/music.js';
 import { initComparisons } from './round2/images.js';
 import { initArchive } from './round2/archive.js';
 import { initCoordinates } from './round2/coordinates.js';
-export function initRoundTwo({ getAudio, getImage, getFile }) {
+export function initRoundTwo({ getAudio, getImage, getFile, decodeImage, openCapability }) {
   const audio = $('panel-audio'),
     audioSurface = audio.querySelector('.surface'),
     signal = uiElement('div'),
@@ -24,10 +24,9 @@ export function initRoundTwo({ getAudio, getImage, getFile }) {
       signal.append(child);
     }
   const play = absorb('instruments', audio);
-  let selectAudio;
-  const music = initMusic(audio, getAudio, (id) => selectAudio(id));
+  const music = initMusic(audio, getAudio, openCapability);
   initMidi(audio, play);
-  selectAudio = tabs(audio, 'audio', [
+  const selectAudio = tabs(audio, 'audio', [
     ['signal', '信号分析', signal],
     ['music', '音高与乐理', music],
     ['play', '弹奏与 MIDI', play],
@@ -65,7 +64,7 @@ export function initRoundTwo({ getAudio, getImage, getFile }) {
       setStatus('qr-status', e.message, true);
     }
   };
-  const comparison = initComparisons(image, getImage),
+  const comparison = initComparisons(image, getImage, decodeImage),
     selectImage = tabs(image, 'image', [
       ['analysis', '图像与隐写', analysis],
       ['compare', '比较与取色', comparison],

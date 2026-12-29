@@ -124,7 +124,7 @@ export const PROJECT_LICENSES = [
     name: 'UPNG.js',
     url: 'https://github.com/photopea/UPNG.js',
     license: 'MIT',
-    role: '2.1.0；PNG/APNG 原始帧像素解码；本站负责按原始矩形、Alpha 和处置规则合成，16 位原始 PNG 字节保持。',
+    role: '2.1.0 用于图片和动画工作台的 PNG 逐行去滤波。本站按 Adam7 顺序还原样本并按矩形、透明度和处置规则合成 APNG，保留原始 16 位图像。',
     notices: ['vendor/animation/upng-js-LICENSE', 'vendor/animation/NOTICE.txt'],
   },
   {
@@ -1008,7 +1008,7 @@ export const PROJECT_LICENSES = [
     url: 'https://github.com/Ge0rg3/StegOnline',
     license: 'StegOnline：WTFPL；PngToy：MIT',
     notices: ['vendor/stegonline/LICENSE.txt'],
-    role: '图片位平面与隐写提取；随包 PngToy 另用于共享 PNG 原始像素解码，遵循其 MIT 许可。',
+    role: '图片位平面与隐写提取。随上游归档的 PngToy 保留 MIT 许可，当前图片解码使用 UPNG.js 和 pako。',
   },
   {
     name: 'cipher-machine',

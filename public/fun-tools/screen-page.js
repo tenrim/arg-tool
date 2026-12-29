@@ -45,8 +45,10 @@ export function mountScreen(host, meta) {
     text: '刷新摄像头列表',
     on: {
       click: async () => {
+        const current = ui.action();
         try {
           const devices = await navigator.mediaDevices.enumerateDevices();
+          if (!current()) return;
           camera.control.replaceChildren(
             Option('默认后置摄像头', ''),
             ...devices
@@ -54,7 +56,7 @@ export function mountScreen(host, meta) {
               .map((d, i) => Option(d.label || `摄像头 ${i + 1}`, d.deviceId)),
           );
         } catch (e) {
-          updateStatus(ui.status, e.message, 'error');
+          if (current()) updateStatus(ui.status, e.message, 'error');
         }
       },
     },
@@ -72,17 +74,23 @@ export function mountScreen(host, meta) {
     attrs: { readonly: true, 'aria-label': '接收端地址', 'data-preview-control': true },
   });
   async function copy(value) {
+    const current = ui.action();
     try {
       await navigator.clipboard.writeText(value);
-      updateStatus(ui.status, '已复制。', 'success');
+      if (current()) updateStatus(ui.status, '已复制。', 'success');
     } catch {
-      updateStatus(ui.status, '复制失败，请选择文字后手动复制。', 'error');
+      if (current()) updateStatus(ui.status, '复制失败，请选择文字后手动复制。', 'error');
     }
   }
   const entry = Box(),
     entryQr = Box();
   const entryJob = createJob();
   let entryRevision = 0;
+  const stopEntry = () => {
+    entryRevision++;
+    entryJob.cancel();
+  };
+  const clearEntry = () => entryQr.replaceChildren();
   entry.append(
     Field({ label: '在接收设备浏览器打开', control: address }),
     Toolbar({
@@ -93,11 +101,8 @@ export function mountScreen(host, meta) {
           on: {
             click: async () => {
               const revision = ++entryRevision;
-              ui.cleanup.add(() => {
-                entryRevision++;
-                entryJob.cancel();
-                entryQr.replaceChildren();
-              });
+              ui.pause.add(stopEntry);
+              ui.cleanup.add(clearEntry);
               try {
                 const image = await entryJob.run({ kind: 'qr', packet: address.value });
                 if (revision !== entryRevision || ui.panel.hidden) return;
@@ -154,11 +159,10 @@ export function mountScreen(host, meta) {
   kind.control.onchange = sync;
   sync();
   async function renderSend(value, live) {
-    let index = 0,
+    let frame = { index: 0, loop: 1, selected: Array.from(value.chunks.keys()) },
       timer,
       playing = false,
-      drawing = false,
-      loop = 1;
+      drawing;
     const qrBox = Box(),
       info = element('p'),
       stats = element('p'),
@@ -170,42 +174,49 @@ export function mountScreen(host, meta) {
       attrs: { 'aria-label': '只补传这些帧（逗号分隔）', placeholder: '例如 1,3,8；留空传全部' },
     });
     const pause = Button({ text: '开始循环' });
-    let selected = Array.from({ length: value.chunks.length }, (_, i) => i),
-      currentImage;
     function pausePlayback() {
       playing = false;
       clearTimeout(timer);
       pause.textContent = '开始循环';
     }
     function statistics() {
+      const { selected } = frame;
       const ms = Number(speed.control.value);
       stats.textContent = `设定速度 ${(1000 / ms).toFixed(2)} 帧/秒 · 当前范围 ${selected.length} 帧 · 每轮预计 ${((selected.length * ms) / 1000).toFixed(1)} 秒（不含绘制耗时与补传）`;
     }
     speed.control.oninput = statistics;
-    async function show() {
-      if (!live() || drawing) return;
-      drawing = true;
+    async function show(index = frame.index, selected = frame.selected, loop = frame.loop) {
+      if (!live()) return;
+      const current = ui.action(),
+        request = ui.job.run({ kind: 'qr', packet: value.chunks[index] });
+      // A new retransmission range may supersede a pending draw. Keep the
+      // visible frame and its download together until the replacement is ready.
+      drawing = request;
       try {
-        currentImage = await ui.job.run({ kind: 'qr', packet: value.chunks[index] });
-        if (!live()) return;
-        qrBox.replaceChildren(canvas(currentImage, `传输二维码，第 ${index + 1} 帧`));
+        const image = await request;
+        if (drawing !== request || !current()) return;
+        qrBox.replaceChildren(canvas(image, `传输二维码，第 ${index + 1} 帧`));
+        frame = { index, selected, loop, image };
         info.textContent = `${value.name} · ${value.size} 字节 · 第 ${index + 1}/${value.chunks.length} 帧 · 第 ${loop} 轮`;
         jump.control.value = String(index + 1);
         statistics();
       } catch (e) {
-        if (live()) {
-          pausePlayback();
-          updateStatus(ui.status, e.message, 'error');
-        }
+        if (drawing !== request || !current()) return;
+        if (!frame.image) throw e;
+        pausePlayback();
+        jump.control.value = String(frame.index + 1);
+        updateStatus(ui.status, e.message, 'error');
       } finally {
-        drawing = false;
+        if (drawing === request) drawing = null;
       }
-      if (playing && live())
+      if (playing && current())
         timer = setTimeout(() => {
-          const at = selected.indexOf(index);
-          if (at === selected.length - 1) loop++;
-          index = selected[(at + 1) % selected.length];
-          void show();
+          const next = selected.indexOf(index) + 1;
+          void show(
+            selected[next % selected.length],
+            selected,
+            next === selected.length ? loop + 1 : loop,
+          );
         }, Number(speed.control.value));
     }
     pause.onclick = () => {
@@ -213,14 +224,13 @@ export function mountScreen(host, meta) {
       else if (speed.control.validity.valid) {
         playing = true;
         pause.textContent = '暂停';
-        void show();
+        if (!drawing) void show();
       }
     };
     const step = (delta) => {
       if (drawing) return;
       pausePlayback();
-      index = (index + delta + value.chunks.length) % value.chunks.length;
-      void show();
+      void show((frame.index + delta + value.chunks.length) % value.chunks.length);
     };
     controls.append(
       pause,
@@ -234,8 +244,7 @@ export function mountScreen(host, meta) {
           click: () => {
             if (!drawing && jump.control.validity.valid) {
               pausePlayback();
-              index = Number(jump.control.value) - 1;
-              void show();
+              void show(Number(jump.control.value) - 1);
             }
           },
         },
@@ -253,9 +262,8 @@ export function mountScreen(host, meta) {
               updateStatus(ui.status, '补传帧号无效。', 'error');
               return;
             }
-            selected = [...new Set(values.map((x) => x - 1))];
-            index = selected[0];
-            void show();
+            const selected = [...new Set(values.map((x) => x - 1))];
+            void show(selected[0], selected);
           },
         },
       }),
@@ -263,7 +271,16 @@ export function mountScreen(host, meta) {
         text: '下载当前二维码',
         on: {
           click: async () => {
-            if (currentImage) save(await png(currentImage), `screendrop-${index + 1}.png`);
+            const { image, index } = frame;
+            if (!image) return;
+            const current = ui.action(),
+              name = `screendrop-${index + 1}.png`;
+            try {
+              const blob = await png(image);
+              if (current()) save(blob, name);
+            } catch (e) {
+              if (current()) updateStatus(ui.status, e.message, 'error');
+            }
           },
         },
       }),
@@ -278,13 +295,16 @@ export function mountScreen(host, meta) {
         },
       }),
     );
-    ui.cleanup.add(pausePlayback);
-    ui.output.append(info, stats, qrBox, controls, hash);
     await show();
-    if (live())
-      ui.recording.publish({
-        text: `ScreenDrop：${value.name}\n${value.size} 字节，${value.chunks.length} 帧\nSHA-256 ${value.hash}`,
-      });
+    if (!live()) return;
+    ui.pause.add(() => {
+      pausePlayback();
+      if (drawing) jump.control.value = String(frame.index + 1);
+    });
+    ui.output.append(info, stats, qrBox, controls, hash);
+    ui.recording.publish({
+      text: `ScreenDrop：${value.name}\n${value.size} 字节，${value.chunks.length} 帧\nSHA-256 ${value.hash}`,
+    });
   }
   async function renderReceive(_, live) {
     let state = receiver(),
@@ -317,7 +337,10 @@ export function mountScreen(host, meta) {
       video.srcObject = null;
       scanJob.cancel();
     };
-    ui.cleanup.add(stopCamera);
+    ui.pause.add(() => {
+      receiveRevision++;
+      stopCamera();
+    });
     async function accept(raw) {
       if (!raw || finished) return;
       const revision = receiveRevision;
@@ -325,6 +348,8 @@ export function mountScreen(host, meta) {
       if (!live()) return;
       info.textContent = `已收到 ${progress.received}/${progress.total} 帧`;
       missing.value = state.missing().join(',');
+      if (progress.complete) updateStatus(ui.status, '正在校验文件…');
+      else if (ui.status.dataset.state !== 'info') updateStatus(ui.status, '正在接收文件…');
       if (progress.complete) {
         const value = await state.finish();
         if (!live() || revision !== receiveRevision) return;
@@ -340,10 +365,12 @@ export function mountScreen(host, meta) {
           Button({ text: '复制完整 SHA-256', on: { click: () => copy(value.hash) } }),
         );
         ui.recording.publish({ files: [file] });
+        updateStatus(ui.status, '接收完成，文件校验通过。', 'success');
       }
     }
     async function scan() {
       if (!live() || !stream || finished) return;
+      const revision = cameraRevision;
       if (video.readyState >= 2 && !scanning) {
         scanning = true;
         try {
@@ -357,14 +384,16 @@ export function mountScreen(host, meta) {
             kind: 'scan',
             image: { width: w, height: h, data: ctx.getImageData(0, 0, w, h).data },
           });
-          if (live()) await accept(raw);
+          if (live() && revision === cameraRevision) await accept(raw);
         } catch (e) {
-          if (live() && e.name !== 'AbortError') updateStatus(ui.status, e.message, 'error');
+          if (live() && revision === cameraRevision && e.name !== 'AbortError')
+            updateStatus(ui.status, e.message, 'error');
         } finally {
           scanning = false;
         }
       }
-      if (live() && stream && !finished) timer = setTimeout(scan, 120);
+      if (live() && revision === cameraRevision && stream && !finished)
+        timer = setTimeout(scan, 120);
     }
     const startCamera = Button({
       text: '打开摄像头',
@@ -388,9 +417,12 @@ export function mountScreen(host, meta) {
             stream = acquired;
             video.srcObject = stream;
             await video.play();
-            void scan();
+            if (live() && revision === cameraRevision) void scan();
           } catch (e) {
-            if (live()) updateStatus(ui.status, `摄像头未打开：${e.message}`, 'error');
+            if (live() && revision === cameraRevision) {
+              stopCamera();
+              updateStatus(ui.status, `摄像头未打开：${e.message}`, 'error');
+            }
           }
         },
       },
@@ -415,7 +447,7 @@ export function mountScreen(host, meta) {
           if (!raw) throw Error('图片中未找到二维码。');
           await accept(raw);
         } catch (e) {
-          if (live()) updateStatus(ui.status, e.message, 'error');
+          if (live() && revision === receiveRevision) updateStatus(ui.status, e.message, 'error');
         }
       }
     };
@@ -438,6 +470,7 @@ export function mountScreen(host, meta) {
             result.replaceChildren();
             info.textContent = '已清空，等待新的传输。';
             ui.recording.clear();
+            updateStatus(ui.status, '');
           },
         },
       }),

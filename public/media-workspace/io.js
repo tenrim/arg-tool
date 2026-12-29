@@ -15,14 +15,15 @@ export function createActions(generation) {
     $(id).addEventListener('click', async () => {
       const current = ++actionRevision,
         version = generation();
+      const isCurrent = () => current === actionRevision && version === generation();
       let pending = false;
       try {
-        const result = fn();
+        const result = fn(isCurrent);
         pending = Boolean(result?.then);
         if (pending) setState($(id), { busy: true });
         await result;
       } catch (error) {
-        if (version === generation()) setStatus(status, error?.message || String(error), true);
+        if (isCurrent()) setStatus(status, error?.message || String(error), true);
       } finally {
         if (pending && current === actionRevision) setState($(id), { busy: false });
       }
@@ -40,29 +41,10 @@ export function download(data, filename, type = 'text/plain;charset=utf-8') {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
-export async function copy(text) {
-  if (!text) throw new Error('还没有可复制的结果。');
-  try {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-  } catch {
-    /* Try the selection fallback. */
-  }
-  const box = uiElement('textarea');
-  box.value = text;
-  box.style.position = 'fixed';
-  box.style.opacity = '0';
-  document.body.append(box);
-  box.select();
-  const success = document.execCommand('copy');
-  box.remove();
-  if (!success) throw new Error('复制失败，请选择结果后手动复制。');
-}
-export function canvasDownload(canvas, filename) {
+export function canvasDownload(canvas, filename, isCurrent) {
   return new Promise((resolve, reject) =>
     canvas.toBlob((blob) => {
+      if (!isCurrent()) return resolve();
       if (!blob) {
         reject(new Error('图片导出失败。'));
         return;

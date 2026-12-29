@@ -195,11 +195,12 @@ export function mountUnits(main) {
       state();
     },
     run: async ({ expressions, category }) => {
+      const target = findUnit(groups, to.value);
       const result = await calc.run('calculate', {
         expressions,
         options: ['precision 20'],
       });
-      return checkedConversion(result, category);
+      return checkedConversion(result, category, target);
     },
     publish: (result) => {
       if (panel.hidden || disposed) return;
@@ -273,7 +274,7 @@ export function mountUnits(main) {
     }
     note.textContent =
       group.id === 'Currency'
-        ? '使用随包固定汇率，不是实时汇率。'
+        ? '仅支持列表中的货币，使用随包固定汇率，无实时行情。当前不含美元（USD）和人民币（CNY）。'
         : group.id === 'Ratio'
           ? '引擎按普通单位换算对数比值，请核对功率比和幅度比的定义。'
           : group.id === 'Information'

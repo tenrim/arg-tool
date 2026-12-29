@@ -70,6 +70,21 @@ test('Gilbert 原坐标与黄金位移：矩形、单行、单列、重复反向
     assert.deepEqual(scramble(scramble(out), true).data, out.data);
   }
 });
+test('Gilbert 置换和 PNG 回读保留 8/16 位透明像素的所有样本', async () => {
+  const { encodePNG, expandPngSamples, pngSamples } = await import('../public/animation/core.js');
+  for (const Samples of [Uint8ClampedArray, Uint16Array]) {
+    const data = Samples.from([
+      69, 92, 35, 0, 74, 95, 54, 1, 230, 30, 50, 128, 41321, 307, 98, 65535,
+    ]);
+    const roundTrip = (image) => {
+      const bytes = encodePNG(image.data, image.width, image.height);
+      return { ...image, data: expandPngSamples(pngSamples(bytes), { preserveDepth: true }) };
+    };
+    const mixed = roundTrip(scramble({ width: 2, height: 2, data }));
+    assert.notDeepEqual(mixed.data, data);
+    assert.deepEqual(roundTrip(scramble(mixed, true)).data, data);
+  }
+});
 test('视觉密码分片各半黑，黑秘密互补、白秘密相同，透明与放大', () => {
   for (const scale of [1, 2, 8]) {
     const [a, b] = visualShares(
@@ -248,5 +263,21 @@ test('ScreenDrop 原协议乱序重复、缺块、CRC、SHA、长中文文件名
       rr = receiver();
     empty.chunks.forEach((x) => rr.add(x));
     assert.equal((await rr.finish()).fileSize, 0);
+  }
+});
+test('ScreenDrop 跨帧的 UTF-8 文件名保留首字符与完整的多字节字符', async () => {
+  // 255 bytes. The first 128-byte frame ends in the middle of a Han character.
+  const name = '\ufeff' + '雾'.repeat(80) + '🦊𠮷.bin';
+  assert.equal(new TextEncoder().encode(name).length, 255);
+  for (const capacity of [128, 256, 400, 600, 900, 1240]) {
+    for (const size of [0, capacity - 1, capacity, capacity + 1]) {
+      const bytes = Uint8Array.from({ length: size }, (_, i) => i & 255);
+      const transfer = await prepareTransfer(bytes, name, capacity);
+      const receiving = receiver();
+      for (const packet of transfer.chunks.toReversed()) receiving.add(packet);
+      const result = await receiving.finish();
+      assert.equal(result.fileName, name);
+      assert.deepEqual(result.fileData, bytes);
+    }
   }
 });

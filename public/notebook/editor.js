@@ -4,6 +4,18 @@ import { mapAttachmentURLs } from './references.js';
 import { toBase64 } from './model.js';
 const base = new URL('../vendor/notebook/', import.meta.url);
 const pending = new Map();
+// Lute treats U+200B as a caret marker and Vditor replaces NBSP with space on
+// getValue(). Quote user-authored characters at the editor boundary only. The
+// stand-ins have matching widths, and literal occurrences are escaped too.
+const quoteClues = (value) =>
+  value.replace(/[\u2062\u2063\u2007\u200b\u00a0]/g, (c) =>
+    c === '\u200b' ? '\u2063' : c === '\u00a0' ? '\u2007' : '\u2062' + c,
+  );
+const unquoteClues = (value) =>
+  value.replace(
+    /\u2062([\u2062\u2063\u2007])|[\u2063\u2007]/g,
+    (c, literal) => literal || (c === '\u2063' ? '\u200b' : '\u00a0'),
+  );
 function load(path, id, style = false) {
   if (document.getElementById(id)?.dataset.loaded) return Promise.resolve();
   if (pending.has(id)) return pending.get(id);
@@ -213,7 +225,7 @@ export async function createNoteEditor(
           style: syntax(mode),
           lineNumber: true,
           renderMenu: (_code, menu) => {
-            const text = menu.querySelector('textarea').value;
+            const text = unquoteClues(menu.querySelector('textarea').value);
             menu.replaceChildren(
               Button({
                 text: '复制代码',
@@ -288,6 +300,23 @@ export async function createNoteEditor(
     lute[name] = (...args) => prepare(original.apply(lute, args), name === 'Md2HTML');
   }
   // Rich paste converts sanitized, detached HTML into Markdown before insertion.
+  let inserting = false;
+  function insertText(value) {
+    inserting = true;
+    try {
+      // Use the browser's text editing operation (selection, undo and input
+      // events included). Vditor.insertValue parses HTML in rich modes.
+      if (!document.execCommand('insertText', false, value)) {
+        instance.insertValue(
+          instance.getCurrentMode() === 'sv'
+            ? value
+            : value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+        );
+      }
+    } finally {
+      inserting = false;
+    }
+  }
   const paste = (e) => {
     if (!e.clipboardData) return;
     const files = Array.from(e.clipboardData.files);
@@ -296,9 +325,10 @@ export async function createNoteEditor(
     if (files.length) attach(files);
     else {
       const html = e.clipboardData.getData('text/html');
-      instance.insertValue(
-        html ? lute.HTML2Md(sanitize(html)) : e.clipboardData.getData('text/plain'),
-      );
+      if (html) {
+        const safe = quoteClues(sanitize(html)).replaceAll('&nbsp;', '\u2007');
+        insertText(lute.HTML2Md(safe));
+      } else insertText(quoteClues(e.clipboardData.getData('text/plain')));
     }
     dirty();
     change();
@@ -314,12 +344,32 @@ export async function createNoteEditor(
   let seededMode = instance.getCurrentMode();
   // Mode switching defers the upstream initial undo snapshot. Seed it before
   // the first keystroke so fast typing cannot cancel and replace that baseline.
-  const beforeInput = () => {
+  const beforeInput = (event) => {
     const mode = instance.getCurrentMode();
     if (mode !== seededMode) {
       instance.vditor.undo.addToUndoStack(instance.vditor);
       seededMode = mode;
     }
+    if (inserting || !event.cancelable || event.inputType !== 'insertText' || !event.data) return;
+    const value = quoteClues(event.data);
+    if (value !== event.data) {
+      event.preventDefault();
+      insertText(value);
+    }
+  };
+  const copy = (event) => {
+    const node = event.target;
+    if (!event.clipboardData || (!node.isContentEditable && !node.closest('.vditor-sv'))) return;
+    const selection =
+      node.tagName === 'TEXTAREA'
+        ? node.value.slice(node.selectionStart, node.selectionEnd)
+        : document.getSelection()?.toString() || '';
+    const value = unquoteClues(selection);
+    if (value === selection) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', value);
+    if (event.type === 'cut') document.execCommand('delete');
   };
   const theme = () =>
     queueMicrotask(() => {
@@ -361,6 +411,8 @@ export async function createNoteEditor(
   };
   host.addEventListener('click', visitAsset, true);
   host.addEventListener('paste', paste, true);
+  host.addEventListener('copy', copy, true);
+  host.addEventListener('cut', copy, true);
   host.addEventListener('input', input);
   host.addEventListener('beforeinput', beforeInput, true);
   host.addEventListener('click', theme, true);
@@ -374,10 +426,16 @@ export async function createNoteEditor(
     for (const url of urls.keys()) URL.revokeObjectURL(url);
     urls.clear();
   }
+  let original = '',
+    projection = '';
   const api = {
     get() {
+      const value = instance.getValue();
+      // A title edit, attachment operation or download must never serialize
+      // away Markdown whitespace/CRLF just because the rich view is normalized.
+      if (value === projection) return original;
       return mapAttachmentURLs(
-        instance.getValue(),
+        unquoteClues(value),
         new Map(Array.from(urls, ([url, id]) => [url, 'notebook-asset:' + id])),
       );
     },
@@ -394,7 +452,9 @@ export async function createNoteEditor(
           urls.set(url, a.id);
           mapping.set('notebook-asset:' + a.id, url);
         }
-        instance.setValue(mapAttachmentURLs(note.markdown, mapping), true);
+        original = note.markdown;
+        instance.setValue(quoteClues(mapAttachmentURLs(original, mapping)), true);
+        projection = instance.getValue();
         seededMode = instance.getCurrentMode();
       } finally {
         muted = false;
@@ -420,7 +480,7 @@ export async function createNoteEditor(
         attrs: { 'aria-hidden': 'true' },
         children: [
           Box({ tag: 'h1', text: title }),
-          purifier.sanitize(prepare(instance.getHTML(), true), {
+          purifier.sanitize(prepare(unquoteClues(instance.getHTML()), true), {
             ...config,
             RETURN_DOM_FRAGMENT: true,
           }),
@@ -457,21 +517,39 @@ export async function createNoteEditor(
     portableHTML(node, note) {
       const copy = node.cloneNode(true),
         mapping = documentURLs.get(node) || urls,
-        assets = new Map(note.assets.map((asset) => [asset.id, asset]));
+        assets = new Map(note.assets.map((asset) => [asset.id, asset])),
+        embedded = new Set();
+      copy.removeAttribute('aria-hidden');
+      copy.classList.remove('notebook-export-staging');
+      const dataURL = (asset) => 'data:' + asset.mime + ';base64,' + toBase64(asset.bytes);
       for (const element of copy.querySelectorAll('[href],[src]'))
         for (const key of ['href', 'src']) {
           const url = element.getAttribute(key),
             id = mapping.get(url) || (/^notebook-asset:([a-z0-9-]+)$/i.exec(url || '') || [])[1],
             asset = assets.get(id);
-          if (asset)
-            element.setAttribute(key, 'data:' + asset.mime + ';base64,' + toBase64(asset.bytes));
+          if (asset) {
+            element.setAttribute(key, dataURL(asset));
+            if (key === 'href') element.setAttribute('download', asset.name);
+            embedded.add(id);
+          }
         }
+      for (const asset of assets.values()) {
+        if (embedded.has(asset.id)) continue;
+        const link = Box({
+          tag: 'a',
+          text: asset.name,
+          attrs: { href: dataURL(asset), download: asset.name },
+        });
+        copy.append(Box({ tag: 'p', children: [link] }));
+      }
       return copy.outerHTML;
     },
     destroy() {
       if (disposed) return;
       disposed = true;
       host.removeEventListener('paste', paste, true);
+      host.removeEventListener('copy', copy, true);
+      host.removeEventListener('cut', copy, true);
       host.removeEventListener('input', input);
       host.removeEventListener('beforeinput', beforeInput, true);
       document.removeEventListener('arg:preferenceschange', syncTheme);

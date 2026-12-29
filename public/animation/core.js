@@ -1,5 +1,6 @@
 import { parseGIF, decompressFrames, UPNG, pako } from '../vendor/animation/engines.js';
 import { zipSync, strToU8 } from '../vendor/round2/fflate.js';
+import { rgbaBytes } from '../image-png.js';
 
 export const LIMITS = Object.freeze({
   file: 32 * 1024 * 1024,
@@ -325,7 +326,7 @@ export function pngContainer(b) {
   if (header[9] === 3 && !globals.some((c) => c.type === 'PLTE')) fail('索引 PNG 缺少调色板。');
   if (animation && (frames.length !== animation.count || frames.some((f) => !f.parts.length)))
     fail('APNG 声明帧数与完整帧不一致。');
-  const rawPNG = (f, withProfile = true) => {
+  const rawPNG = (f) => {
     const h = Uint8Array.from(header),
       v = new DataView(h.buffer);
     v.setUint32(0, f.width);
@@ -333,7 +334,7 @@ export function pngContainer(b) {
     return join([
       signature,
       chunk('IHDR', h),
-      ...(withProfile ? colorChunks : []).map((c) => chunk(c.type, c.data)),
+      ...colorChunks.map((c) => chunk(c.type, c.data)),
       ...globals.map((c) => chunk(c.type, c.data)),
       ...f.parts.map((b) => chunk('IDAT', b)),
       chunk('IEND', new Uint8Array()),
@@ -363,8 +364,6 @@ export function pngContainer(b) {
   for (const f of frames) {
     validateInflate(f, header);
     f.raw = rawPNG(f);
-    f.decodeRaw = colorChunks.length ? rawPNG(f, false) : f.raw;
-    delete f.parts;
   }
   return {
     format: animation ? 'APNG' : 'PNG',
@@ -429,21 +428,28 @@ function validateInflate(f, header) {
   if (total !== expected || !decoder.ended) fail('PNG 解压像素不完整。');
 }
 // Share the original, unpremultiplied IDAT samples with image forensics.
-export function pngSamples(bytes, columns = 1, rows = 1) {
-  if (bytes.byteLength > LIMITS.file) fail('图片最多 32 MB。');
+export function pngSamples(
+  bytes,
+  columns = 1,
+  rows = 1,
+  { maxFile = LIMITS.file, maxPixels = 8_000_000 } = {},
+) {
+  if (bytes.byteLength > maxFile) fail('图片最多 ' + maxFile / (1024 * 1024) + ' MB。');
   const b = new Uint8Array(bytes);
   const { width, height, depth, colorType, chunks, colorChunks, globals } = pngContainer(b);
-  if (width * height > 8000000) fail('原始 PNG 像素检查最多 800 万像素。');
+  if (width * height > maxPixels) fail('原始 PNG 像素检查最多 ' + maxPixels / 10_000 + ' 万像素。');
   if (width < columns || height < rows) fail('网格不能超过原图尺寸。');
-  const header = b.slice(16, 29);
+  const parts = chunks
+    .filter((c) => c.type === 'IDAT')
+    .map((c) => b.subarray(c.offset + 8, c.offset + 8 + c.length));
+  return pngRows({ width, height, depth, colorType, globals, colorChunks }, b.slice(16, 29), parts);
+}
+// Decode validated IDAT data and each APNG frame on its own scanline grid.
+// Callers enforce their own pixel budgets before allocating any rows.
+function pngRows({ width, height, depth, colorType, globals, colorChunks }, header, parts) {
   const bits = depth * [1, 0, 3, 1, 2, 0, 4][colorType];
   const stride = Math.ceil((width * bits) / 8);
-  const packed = join(
-    chunks
-      .filter((c) => c.type === 'IDAT')
-      .map((c) => b.subarray(c.offset + 8, c.offset + 8 + c.length)),
-  );
-  const inflated = pako.inflate(packed);
+  const inflated = pako.inflate(join(parts));
   const raw = new Uint8Array(stride * height);
   const copy = (source, from, target, to) => {
     if (bits >= 8) for (let i = 0; i < bits / 8; i++) target[to / 8 + i] = source[from / 8 + i];
@@ -522,27 +528,76 @@ export function pngGrid(bytes, columns, rows) {
     }
   return { width, height, tiles };
 }
-function pngPixels(raw) {
-  const decoded = UPNG.decode(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
-  // UPNG 2.1.0's low-bit grayscale converter assumes no row padding.
-  // Keep upstream bytes intact and adapt its already-unfiltered samples by row.
-  if (decoded.ctype === 0 && decoded.depth < 8) {
-    const rgba = new Uint8Array(decoded.width * decoded.height * 4),
-      depth = decoded.depth,
-      stride = Math.ceil((decoded.width * depth) / 8),
-      mask = (1 << depth) - 1;
-    for (let y = 0; y < decoded.height; y++)
-      for (let x = 0; x < decoded.width; x++) {
-        const value =
-            (decoded.data[y * stride + ((x * depth) >> 3)] >> (8 - depth - ((x * depth) % 8))) &
-            mask,
-          i = (y * decoded.width + x) * 4;
-        rgba.fill(Math.round((value * 255) / mask), i, i + 3);
-        rgba[i + 3] = decoded.tabs.tRNS === value ? 0 : 255;
+// The validated pngSamples() model contains unfiltered rows, with per-row
+// padding and the Adam7 passes already reconstructed. Compare tRNS values
+// before expanding samples to RGBA8, including the low byte of 16-bit RGB.
+export function expandPngSamples(
+  { width, height, depth, colorType, stride, raw, globals },
+  { preserveDepth = false } = {},
+) {
+  const palette = globals.find((c) => c.type === 'PLTE')?.data;
+  const alpha = globals.find((c) => c.type === 'tRNS')?.data;
+  const wide = preserveDepth && depth === 16,
+    opaque = wide ? 65535 : 255,
+    pixels = wide ? new Uint16Array(width * height * 4) : new Uint8ClampedArray(width * height * 4);
+  const mask = (1 << depth) - 1;
+  const sample = (offset) => (depth === 16 ? raw[offset] * 256 + raw[offset + 1] : raw[offset]);
+  const channel = (value) => (wide ? value : depth === 16 ? value >>> 8 : (value * 255) / mask);
+  if (![0, 2, 3, 4, 6].includes(colorType)) throw Error('PNG 颜色类型不适用。');
+  if (alpha && (colorType === 4 || colorType === 6)) fail('带 Alpha 通道的 PNG 不应含 tRNS。');
+  if (
+    alpha &&
+    (colorType === 3
+      ? alpha.length > palette.length / 3
+      : alpha.length !== (colorType === 0 ? 2 : 6))
+  )
+    throw Error('PNG 透明度表长度无效。');
+  const transparent = (i) => (alpha ? alpha[2 * i] * 256 + alpha[2 * i + 1] : -1);
+  const tr = transparent(0),
+    tg = transparent(1),
+    tb = transparent(2);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      if (colorType === 4 || colorType === 6) {
+        const step = depth / 8,
+          channels = colorType === 4 ? 2 : 4,
+          pos = y * stride + x * channels * step;
+        // Read straight alpha, including the original color under zero opacity.
+        pixels[at] = channel(sample(pos));
+        pixels[at + 1] = channels === 2 ? pixels[at] : channel(sample(pos + step));
+        pixels[at + 2] = channels === 2 ? pixels[at] : channel(sample(pos + 2 * step));
+        pixels[at + 3] = channel(sample(pos + (channels - 1) * step));
+        continue;
       }
-    return rgba;
+      if (colorType === 2) {
+        const step = depth / 8,
+          pos = y * stride + x * 3 * step;
+        const r = sample(pos),
+          g = sample(pos + step),
+          b = sample(pos + 2 * step);
+        pixels[at] = channel(r);
+        pixels[at + 1] = channel(g);
+        pixels[at + 2] = channel(b);
+        pixels[at + 3] = r === tr && g === tg && b === tb ? 0 : opaque;
+        continue;
+      }
+      const bit = x * depth,
+        pos = y * stride + (bit >> 3);
+      const value = depth < 8 ? (raw[pos] >> (8 - depth - (bit & 7))) & mask : sample(pos);
+      if (colorType === 3) {
+        if (value * 3 + 2 >= palette.length) throw Error('PNG 调色板索引越界。');
+        pixels[at] = palette[value * 3];
+        pixels[at + 1] = palette[value * 3 + 1];
+        pixels[at + 2] = palette[value * 3 + 2];
+        pixels[at + 3] = alpha?.[value] ?? 255;
+      } else {
+        pixels[at] = pixels[at + 1] = pixels[at + 2] = channel(value);
+        pixels[at + 3] = value === tr ? 0 : opaque;
+      }
+    }
   }
-  return UPNG.toRGBA8(decoded).map((b) => new Uint8Array(b))[0];
+  return pixels;
 }
 export function decodeAnimation(input) {
   const b = input instanceof Uint8Array ? input : new Uint8Array(input);
@@ -569,8 +624,19 @@ export function decodeAnimation(input) {
     });
   } else
     patches = model.frames.map((f) => {
-      const patch = pngPixels(f.decodeRaw);
-      delete f.decodeRaw;
+      const rows = pngRows(
+        {
+          width: f.width,
+          height: f.height,
+          depth: model.depth,
+          colorType: model.colorType,
+          globals: model.globals,
+        },
+        f.raw.subarray(16, 29),
+        f.parts,
+      );
+      delete f.parts;
+      const patch = expandPngSamples(rows);
       return { patch };
     });
   const { width: w, height: h } = model,
@@ -651,7 +717,7 @@ export function framePixels(model, index, view = 'composite') {
   }
   return { pixels, width: model.width, height: model.height };
 }
-// Exact RGBA8 output, no quantization, color reduction or premultiplied canvas.
+// Exact RGBA8/16 output, no quantization, color reduction or premultiplied canvas.
 export function encodePNG(pixels, width, height) {
   dimensions(width, height);
   if (pixels.length !== width * height * 4) fail('导出像素尺寸不一致。');
@@ -659,11 +725,13 @@ export function encodePNG(pixels, width, height) {
     v = new DataView(header.buffer);
   v.setUint32(0, width);
   v.setUint32(4, height);
-  header[8] = 8;
+  header[8] = pixels instanceof Uint16Array ? 16 : 8;
   header[9] = 6;
-  const rows = new Uint8Array((width * 4 + 1) * height);
+  const bytes = rgbaBytes(pixels),
+    stride = width * 4 * (header[8] / 8),
+    rows = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y++)
-    rows.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
+    rows.set(bytes.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
   return join([
     signature,
     chunk('IHDR', header),
@@ -691,14 +759,16 @@ export function spriteSheet(model, columns = 8) {
 }
 export function sliceSheet(model, { width, height, gap = 0, margin = 0 }) {
   for (const n of [width, height, gap, margin])
-    if (!Number.isInteger(n) || n < 0) fail('切片尺寸、间距和边距须为非负整数。');
+    if (!Number.isSafeInteger(n) || n < 0) fail('切片尺寸、间距和边距须为非负整数，数值不能过大。');
   if (!width || !height) fail('切片宽高须大于零。');
-  const cw = model.width - 2 * margin,
-    ch = model.height - 2 * margin,
-    columns = (cw + gap) / (width + gap),
-    rows = (ch + gap) / (height + gap);
-  if (columns < 1 || rows < 1 || !Number.isInteger(columns) || !Number.isInteger(rows))
+  // Subtract the first tile before testing the repeats. Adding a large
+  // gap to both sides can otherwise round away a leftover row or column.
+  const xRest = model.width - 2 * margin - width,
+    yRest = model.height - 2 * margin - height;
+  if (xRest < 0 || yRest < 0 || xRest % (width + gap) || yRest % (height + gap))
     fail('切片网格不能完整覆盖图片，请检查宽高、间距和边距；不会丢弃剩余像素。');
+  const columns = 1 + xRest / (width + gap),
+    rows = 1 + yRest / (height + gap);
   if (columns * rows > LIMITS.frames) fail('切片超过 4096 帧，已拒绝整个网格。');
   const frames = [];
   for (let y = 0; y < rows; y++)

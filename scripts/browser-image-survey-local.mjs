@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chooseNativeTask } from './browser-navigation.mjs';
 import { startBrowserTestSite } from './browser-test-site.mjs';
@@ -12,7 +11,6 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const site = await startBrowserTestSite();
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
-  downloadsPath: resolve('.tmp-expansion-tests/image-survey'),
 });
 try {
   const page = await browser.newPage();
@@ -26,6 +24,16 @@ try {
       constructor(url, opts) {
         super(url, opts);
         this.path = new URL(url, location.href).pathname;
+        if (this.path.endsWith('/cyberchef-worker.js')) {
+          this.addEventListener('message', (event) => {
+            if (window.pauseSurvey !== 'tiff' || event.data.action !== 'dishReturned') return;
+            event.stopImmediatePropagation();
+            this.held = window.pendingSurvey = {
+              terminated: false,
+              deliver: () => this.onmessage(event),
+            };
+          });
+        }
       }
       postMessage(data, ...transfer) {
         if (
@@ -72,7 +80,11 @@ try {
     await picker.setInputFiles({
       name,
       buffer,
-      mimeType: name.endsWith('gif') ? 'image/gif' : 'image/png',
+      mimeType: name.endsWith('gif')
+        ? 'image/gif'
+        : name.endsWith('tiff')
+          ? 'image/tiff'
+          : 'image/png',
     });
     await panel.locator('select').selectOption(depth);
   };
@@ -110,17 +122,25 @@ try {
   });
   await page.addScriptTag({ url: site.base + '/vendor/fun-tools/qrcode.js' });
   const message = 'MIST 原文\n代码 0042';
-  for (const inverted of [false, true]) {
+  for (const [inverted, transparent] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
     const qr = await page.evaluate(
-      async ({ message, inverted }) => {
+      async ({ message, inverted, transparent }) => {
         return (
           await window.QRCode.toDataURL(
             message,
-            inverted ? { color: { dark: '#ffffff', light: '#000000' } } : {},
+            inverted
+              ? { color: { dark: '#ffffff', light: '#000000' } }
+              : transparent
+                ? { color: { dark: '#000000ff', light: '#00000000' } }
+                : {},
           )
         ).split(',')[1];
       },
-      { message, inverted },
+      { message, inverted, transparent },
     );
     await select('clue.png', Buffer.from(qr, 'base64'), inverted ? 'deep' : 'standard');
     await run();
@@ -141,6 +161,11 @@ try {
   await page.waitForFunction(() =>
     document.querySelector('#image-info')?.textContent.includes('clue.png'),
   );
+  await page.locator('#barcode-read').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('识别完成'),
+  );
+  assert.match(await page.locator('#image-output').inputValue(), /MIST 原文\n代码 0042/);
   assert.equal(await page.evaluate(() => surveyTicket.isCurrent()), false);
   await target('forensics-image-survey');
   assert.equal((await report(barcode)).symbols[0].text, message);
@@ -162,6 +187,55 @@ try {
   await run();
   await done();
   assert.deepEqual((await report(barcode)).symbols, [{ format: 'Code128', text: 'MIST-128' }]);
+
+  const tiff = await page.evaluate(async (bytes) => {
+    const { CyberChefClient } = await import('/cyberchef-client.js');
+    const client = new CyberChefClient();
+    try {
+      const value = await client.bake(new Uint8Array(bytes).buffer, [
+        { op: 'Convert Image Format', args: ['TIFF', 80, 'Auto', 1] },
+      ]);
+      return Array.from(value.bytes);
+    } finally {
+      client.close();
+    }
+  }, linear);
+  const local = () => panel.locator('#forensics-image-survey-run').click();
+  await select('linear.tiff', Buffer.from(tiff), 'local');
+  await local();
+  await barcode.getByText('MIST-128', { exact: false }).first().waitFor();
+  assert.deepEqual((await report(barcode)).symbols, [{ format: 'Code128', text: 'MIST-128' }]);
+  await open(barcode);
+  await page.waitForFunction(() =>
+    document.getElementById('image-info').textContent.includes('TIFF 首图'),
+  );
+  assert.match(await page.locator('#image-info').textContent(), /linear\.tiff/);
+  await page.locator('#barcode-read').click();
+  await page.waitForFunction(() =>
+    document.querySelector('#image-status').textContent.includes('识别完成'),
+  );
+  assert.match(await page.locator('#image-output').inputValue(), /MIST-128/);
+
+  // Hold a real TIFF result across replacement. Its termination and late
+  // delivery must leave the replacement's results empty.
+  await select('slow.tiff', Buffer.from(tiff), 'local');
+  await page.evaluate(() => {
+    window.pauseSurvey = 'tiff';
+    window.pendingSurvey = null;
+  });
+  await local();
+  await page.waitForFunction(() => !!window.pendingSurvey);
+  await picker.setInputFiles({
+    name: 'changed.png',
+    buffer: Buffer.from(linear),
+    mimeType: 'image/png',
+  });
+  assert.equal(await page.evaluate(() => window.pendingSurvey.terminated), true);
+  await page.evaluate(() => {
+    window.pauseSurvey = null;
+    window.pendingSurvey.deliver();
+  });
+  assert.equal(await panel.locator('.image-survey-results > *').count(), 0);
 
   const gifs = gif({ frames: [{ delay: 2 }, { delay: 7 }], loops: 2 });
   const apng = png({
@@ -308,7 +382,7 @@ try {
     assert.ok(mixed.some((n) => n.endsWith('-' + item + '/report.json')));
   assert.deepEqual(errors, []);
   console.log(
-    '正反色二维码、GIF/APNG 全部帧、HideInfo 正反例、ZIP、笔记、三个入口和四种失效操作通过。',
+    '正反色和透明二维码、TIFF 解码与换图失效、GIF/APNG 全部帧、HideInfo 正反例、ZIP、笔记、三个入口和四种失效操作通过。',
   );
 } finally {
   await browser.close();

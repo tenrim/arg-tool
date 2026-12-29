@@ -6,6 +6,19 @@ import {
   bytesToHex,
 } from '../vendor/fun-tools/screendrop.js';
 const MAX_BYTES = 32 * 1024 * 1024;
+// A file name is a length-prefixed UTF-8 field, not a standalone text file.
+// ScreenDrop's default decoder strips an initial U+FEFF. Read this short field
+// across chunk boundaries after the upstream parser has checked its extent.
+function transferName(chunks, capacity) {
+  const bytes = new Uint8Array(chunks.get(0)[0]);
+  for (let i = 1; i <= bytes.length; i++)
+    bytes[i - 1] = chunks.get(Math.floor(i / capacity))[i % capacity];
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw Error('接收到的文件名不是有效的 UTF-8 文本，请清空并重新接收。');
+  }
+}
 export async function prepareTransfer(bytes, name, capacity = 400) {
   if (!(bytes instanceof Uint8Array) || bytes.length > MAX_BYTES) throw Error('文件最多 32 MB。');
   const nameLength = new TextEncoder().encode(name).length;
@@ -58,10 +71,11 @@ export function receiver() {
   async function finish() {
     const value = mergeChunksWithMetadata(chunks, total);
     if (!value || value.fileSize > MAX_BYTES) throw Error('分块不足或文件头损坏。');
+    const fileName = transferName(chunks, length);
     const hash = bytesToHex(await sha256Bytes(value.fileData));
     if (hash !== bytesToHex(value.sha256))
       throw Error('SHA-256 不一致，可能混入其他文件，请清空并重新接收。');
-    return { ...value, hash };
+    return { ...value, fileName, hash };
   }
   return { add, missing, finish };
 }

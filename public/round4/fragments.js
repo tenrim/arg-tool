@@ -1,4 +1,4 @@
-import { render as uiRender } from '../ui/index.js';
+import { render as uiRender, setFilePickerFiles } from '../ui/index.js';
 import Konva from '../vendor/round4/konva.js';
 import {
   $,
@@ -35,12 +35,15 @@ export function init(root) {
  <div class="frag-quick">${button('frag-up', '置于顶层')}${button('frag-down', '置于底层')}${button('frag-remove', '移除碎片')}</div></div>
  <details class="frag-card frag-canvas-settings"><summary>画布设置</summary><div class="frag-fields">${field('画布宽', number('frag-width', 1000, 100, 4096, 1))}${field('画布高', number('frag-height', 700, 100, 4096, 1))}${button('frag-resize', '调整画布')}</div>${button('frag-clear', '重置拼接台')}</details></aside></div>`,
   );
+  const picker = $('frag-files');
   const recording = resultRecording({
     id: 'fragments-result',
     anchor: $('frag-export').parentElement,
     source: 'image',
     onLeave: () => {
+      if (decoding === version) setStatus('fragments-status', '已取消添加图片。');
       version++;
+      if (picker.files.length) syncPicker();
     },
   });
   const host = $('frag-view'),
@@ -63,14 +66,14 @@ export function init(root) {
     selected = null,
     serial = 0,
     version = 0,
+    decoding = null,
     mode = 'edit',
     space = false,
     fitScale = 1,
     isFit = true,
     history = [],
     cursor = -1,
-    gesture = null,
-    sliderStart = null;
+    gesture = null;
   const assets = new Map(),
     pointers = new Map();
   const changedIds = [
@@ -102,6 +105,9 @@ export function init(root) {
   function snapshot() {
     return { width, height, selected: selected?.id() || null, nodes: nodes.map(attrs) };
   }
+  function sameLayout(a, b) {
+    return JSON.stringify({ ...a, selected: null }) === JSON.stringify({ ...b, selected: null });
+  }
   function collect() {
     const live = new Set(history.flatMap((s) => s.nodes.map((n) => n.asset)));
     nodes.forEach((n) => live.add(n.getAttr('asset')));
@@ -113,12 +119,7 @@ export function init(root) {
   }
   function remember() {
     const state = snapshot();
-    if (
-      cursor >= 0 &&
-      JSON.stringify({ ...state, selected: null }) ===
-        JSON.stringify({ ...history[cursor], selected: null })
-    )
-      return;
+    if (cursor >= 0 && sameLayout(state, history[cursor])) return;
     history = history.slice(0, cursor + 1);
     history.push(state);
     if (history.length > 41) history.shift();
@@ -186,6 +187,19 @@ export function init(root) {
     );
     choose(selected);
   }
+  function syncPicker() {
+    // The picker describes the last visible upload, not grid cuts or assets
+    // kept only for undo. Use the original selection order after reordering.
+    const active = new Set(nodes.map((n) => assets.get(n.getAttr('asset'))));
+    const batch = Math.max(0, ...[...active].map((a) => a.batch));
+    const sourceName = batch
+      ? [...assets.values()]
+          .filter((a) => a.batch === batch && active.has(a))
+          .map((a) => a.name)
+          .join('、')
+      : '';
+    setFilePickerFiles(picker, null, { sourceName });
+  }
   function makeNode(a) {
     const n = new Konva.Image({ ...a, image: assets.get(a.asset).image, draggable: false });
     layer.add(n);
@@ -201,6 +215,7 @@ export function init(root) {
     nodes = state.nodes.map(makeNode);
     selected = nodes.find((n) => n.id() === state.selected) || nodes.at(-1);
     list();
+    syncPicker();
     if (resized) fit();
   }
   const view = () => ({ x: stage.x(), y: stage.y(), scale: stage.scaleX() });
@@ -312,6 +327,7 @@ export function init(root) {
         nodes = nodes.filter((x) => x !== n);
         n.destroy();
         selected = nodes.at(-1) || null;
+        if (!picker.files.length) syncPicker();
       },
     ],
   ])
@@ -341,19 +357,15 @@ export function init(root) {
       n.setAttrs({ x, y, rotation: r, scaleX: s * Math.sign(n.scaleX()), scaleY: s, opacity });
     });
   $('frag-opacity-slider').oninput = () => {
-    recording.clear();
     if (!selected || selected.getAttr('locked')) return;
-    sliderStart ??= snapshot();
     selected.opacity(Number($('frag-opacity-slider').value));
     $('frag-opacity').value = selected.opacity();
     layer.batchDraw();
+    // Returning to the original value may not fire change. Expose the
+    // current board on input and only commit an undo step on change.
+    updateHistory();
   };
-  $('frag-opacity-slider').onchange = () => {
-    if (sliderStart) {
-      remember();
-      sliderStart = null;
-    }
-  };
+  $('frag-opacity-slider').onchange = remember;
   function setMode(value) {
     mode = value;
     $('frag-edit').setAttribute('aria-pressed', String(mode === 'edit'));
@@ -482,23 +494,25 @@ export function init(root) {
   host.onblur = () => (space = false);
   const cutter = gridCutter(addFragments);
   root.querySelector('.frag-toolbar').after(cutter.root);
-  $('frag-files').onchange = () => addFragments([...$('frag-files').files]);
-  async function addFragments(files) {
+  picker.onchange = () => addFragments([...picker.files], true);
+  async function addFragments(files, fromPicker = false) {
+    if (!files.length) return syncPicker();
     recording.clear();
     const token = ++version,
       pending = [];
+    if (!fromPicker && picker.files.length) syncPicker();
     try {
-      if (!files.length) return;
       if (nodes.length + files.length > 40) throw Error('最多添加 40 张碎片。');
       if (files.reduce((n, f) => n + f.size, 0) > 32 * 1024 * 1024)
         throw Error('单批图片合计最多 32 MB。');
       let pixels = [...assets.values()].reduce((sum, a) => sum + a.image.width * a.image.height, 0);
+      decoding = token;
       setStatus('fragments-status', '正在解码图片…');
       for (const f of files) {
         if (!/^image\/(png|jpeg|webp|gif)$/.test(f.type))
           throw Error('仅支持 PNG、JPEG、WebP、GIF 图片。');
         const image = await createImageBitmap(f);
-        pending.push({ image, name: f.name });
+        pending.push({ image, name: f.name, batch: fromPicker ? token : 0 });
         if (token !== version) return;
         pixels += image.width * image.height;
         if (image.width * image.height > 8000000 || pixels > 24000000)
@@ -529,10 +543,15 @@ export function init(root) {
       list();
       setStatus('fragments-status', `已添加 ${files.length} 张图片，共 ${nodes.length} 张。`);
     } catch (e) {
-      if (token === version) setStatus('fragments-status', e.message, true);
+      if (token === version) {
+        // The rejected batch never became part of the active board.
+        updateHistory();
+        setStatus('fragments-status', e.message, true);
+      }
     } finally {
+      if (decoding === token) decoding = null;
       pending.forEach((a) => a.image.close());
-      if (token === version) $('frag-files').value = '';
+      if (token === version && fromPicker) syncPicker();
     }
   }
   $('frag-resize').onclick = () => {
@@ -551,14 +570,17 @@ export function init(root) {
   $('frag-export').onclick = () => {
     if (!nodes.length) return;
     outline.hide();
-    const old = view();
+    const old = view(),
+      token = version,
+      state = snapshot();
     try {
       setView({ x: 0, y: 0, scale: 1 });
       const canvas = layer.toCanvas({ x: 0, y: 0, width, height, pixelRatio: 1 });
       canvas.toBlob((blob) => {
+        if (token !== version || !recording.visible() || !sameLayout(state, snapshot())) return;
         if (blob) {
           download(blob, '碎片拼接.png', 'image/png');
-          setStatus('fragments-status', `已导出 ${width} × ${height} PNG。`);
+          setStatus('fragments-status', `已导出 ${canvas.width} × ${canvas.height} PNG。`);
         } else setStatus('fragments-status', '导出失败，请缩小画布重试。', true);
       });
     } catch (e) {
@@ -580,6 +602,7 @@ export function init(root) {
     cursor = -1;
     assets.forEach((a) => a.image.close());
     assets.clear();
+    syncPicker();
     remember();
     list();
     fit();

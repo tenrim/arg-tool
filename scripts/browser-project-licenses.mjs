@@ -191,6 +191,16 @@ try {
   );
   await page.locator('.about-credits > summary').click();
   assert.equal(await page.locator('.resource-card').count(), PROJECT_LICENSES.length);
+  assert.deepEqual(
+    await page
+      .locator('#panel-audio .sstv-references a')
+      .evaluateAll((links) => links.map((link) => link.href)),
+    [
+      'https://www.sstv-handbook.com/download/sstv-handbook.pdf',
+      'https://jbdubbs.github.io/QSSTV-Experimental/pages/sstv-modes.html',
+    ],
+    '制式资料仍在 SSTV 面板，独立于运行依赖及其许可',
+  );
   const footers = await page.locator('.tool-provenance a').evaluateAll((links) =>
     links.map((link) => ({
       url: link.href,
@@ -283,6 +293,7 @@ try {
     setProjectSources(dynamic, []);
     check(!dynamic.querySelector('.tool-provenance'), '无实际依赖时删除整个来源栏');
   });
+  await checkNoticeViewer(page);
   for (const project of PROJECT_LICENSES) {
     const card = page.locator(`.resource-card[data-project="${project.url}"]`);
     assert.ok((await card.locator('.project-license').textContent()).includes(project.license));
@@ -310,9 +321,9 @@ try {
       );
     }
     await card.locator('summary').click();
-    // Each notice is checked in full. Start a fresh document after large ones so
-    // the suite does not accumulate many copies of the shared 17 MB SDK notice.
+    // Exercise a full reload after closing each large notice.
     if (largeNotice) {
+      await card.locator('pre').first().waitFor({ state: 'detached' });
       await page.reload();
       await page.waitForSelector('html[data-startup-state=ready]');
       await page.locator('.about-credits > summary').click();
@@ -401,4 +412,79 @@ try {
 } finally {
   await browser.close();
   await closeDevServer(server);
+}
+
+async function checkNoticeViewer(page) {
+  const path = 'licenses/CODE-RUNNER-NOTICE.txt',
+    urls = PROJECT_LICENSES.filter((project) => project.notices.includes(path)).map((p) => p.url);
+  assert(urls.length >= 2, 'two real projects share this large notice');
+  const lifecycle = await page.evaluate(
+    async ({ urls, path }) => {
+      const cards = urls.map((url) =>
+        document.querySelector(`.resource-card[data-project="${url}"] .project-notices`),
+      );
+      const toggle = (card) =>
+        new Promise((resolve) => {
+          card.addEventListener('toggle', resolve, { once: true });
+          card.querySelector('summary').click();
+        });
+      // Hold a pending request while two viewers open and close in turn.
+      // Reopening must start a real download even if the old request settles late.
+      const fetch = window.fetch,
+        signals = [],
+        pending = Promise.withResolvers();
+      window.fetch = (url, options) => {
+        if (!String(url).endsWith(path)) return fetch(url, options);
+        signals.push(options.signal);
+        return pending.promise;
+      };
+      let shared;
+      try {
+        await toggle(cards[0]);
+        await toggle(cards[1]);
+        await toggle(cards[0]);
+        shared = signals.length === 1 && !signals[0]?.aborted;
+        await toggle(cards[1]);
+      } finally {
+        window.fetch = fetch;
+      }
+      await toggle(cards[0]);
+      pending.reject(new DOMException('Closed notice', 'AbortError'));
+      return { shared, aborted: signals[0]?.aborted };
+    },
+    { urls: urls.slice(0, 2), path },
+  );
+  assert.deepEqual(lifecycle, { shared: true, aborted: true });
+  const card = page.locator(`.resource-card[data-project="${urls[0]}"]`),
+    pre = card.locator('pre').nth(projectLicense(urls[0]).notices.indexOf(path));
+  await pre.waitFor();
+  await pre.scrollIntoViewIfNeeded();
+  const view = await pre.evaluate(async (pre) => {
+    const [first, second] = pre.children,
+      range = new Range(),
+      selection = getSelection();
+    range.setStart(first.firstChild, first.textContent.length - 20);
+    range.setEnd(second.firstChild, 20);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const copied = selection.toString();
+    selection.removeAllRanges();
+    pre.scrollTop = pre.scrollHeight;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const distance =
+      pre.getBoundingClientRect().bottom - pre.lastElementChild.getBoundingClientRect().bottom;
+    return {
+      deferred: getComputedStyle(second).contentVisibility === 'auto',
+      copied,
+      raw: range.toString(),
+      tailVisible: pre.scrollTop > 0 && distance >= 0 && distance < pre.clientHeight,
+    };
+  });
+  assert(
+    view.deferred && view.tailVisible,
+    'large notice defers offscreen layout and scrolls to its end',
+  );
+  assert.equal(view.copied, view.raw, 'selecting across sections keeps the original line breaks');
+  await card.locator('summary').click();
+  await pre.waitFor({ state: 'detached' });
 }

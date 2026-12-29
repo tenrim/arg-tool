@@ -167,7 +167,9 @@ try {
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '১');
   await page.locator('#characters-language').selectOption('he');
   await page.locator('#characters-search').fill('');
-  await page.locator('#characters-view').selectOption('numbers');
+  assert.equal(await page.locator('#characters-view option[value="numbers"]').count(), 0);
+  assert((await page.locator('#characters-grid button').count()) > 0);
+  await page.locator('#characters-search').fill('U+0041');
   assert.equal(await page.locator('#characters-grid button').count(), 0);
   assert(await page.locator('#characters-copy').isDisabled());
   assert(await page.locator('#characters-download').isDisabled());

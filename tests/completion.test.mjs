@@ -13,6 +13,8 @@ import {
   resistor,
   capacitor,
   encodeComponent,
+  keyboardCode,
+  nato,
 } from '../public/completion/codes.js';
 import { validateFold, selectFoldFrame, foldSnapshot } from '../public/completion/fold-model.js';
 import { hamming } from '../public/completion/hamming.js';
@@ -23,6 +25,60 @@ import { flagGroups, marine } from '../public/completion/marine.js';
 import { prussianCode, prussianSegments, prussianSVG } from '../public/completion/prussian.js';
 import { queryMarineBook } from '../public/discovery/reference-core.js';
 import { keyboardLayouts, layoutCode } from '../public/completion/keyboard-layout.js';
+test('完整英文键盘三行 33 键逐位互逆，包含末尾斜线', () => {
+  const keys = "qwertyuiop[]asdfghjkl;'zxcvbnm,./";
+  const dvorak = "',.pyfgcrl/=aoeuidhtns-;qjkxbmwvz";
+  assert.equal(keyboardCode(keys, 'dvorak', 'encode'), dvorak);
+  assert.equal(keyboardCode(dvorak, 'dvorak', 'decode'), keys);
+  assert.equal(keyboardCode('a/b', 'dvorak', 'encode'), 'azx');
+  assert.equal(keyboardCode('/', 'dvorak', 'encode'), 'z');
+  assert.notEqual(keyboardCode('a/b', 'dvorak', 'encode'), keyboardCode('ab', 'dvorak', 'encode'));
+});
+test('多击和键盘坐标保留空格、空白符和原有手写分组语法', async () => {
+  const layouts = await keyboardLayouts();
+  for (const mode of ['coordinates', 'column-row', 'multitap', 'layout-positions']) {
+    const run = (text, direction) =>
+      mode === 'layout-positions'
+        ? layoutCode(text, { mode, direction }, layouts)
+        : keyboardCode(text, mode, direction);
+    for (const text of [
+      'cat\n',
+      '  cat',
+      'cat  dog  ',
+      '\r\ncat\tdog\u3000',
+      'cat\u00a0dog',
+      ' ',
+    ]) {
+      assert.equal(run(run(text, 'encode'), 'decode'), text, mode);
+    }
+  }
+  assert.equal(keyboardCode('222 2 8/3 666 4', 'multitap', 'decode'), 'cat dog');
+  assert.throws(
+    () =>
+      layoutCode(
+        '2,',
+        { mode: 'layout-positions', direction: 'decode', columnOrigin: '-1' },
+        layouts,
+      ),
+    /坐标/,
+  );
+});
+test('双旗仅休止可单独输入，原始字母表校验早于大小写转换', () => {
+  const decode = (text, representation = 'angle') =>
+    semaphore(text, { direction: 'decode', representation }).output;
+  assert.equal(decode('180'), ' ');
+  assert.equal(decode('6', 'clock'), ' ');
+  assert.equal(decode('180, 225; 180；180，225'), 'A A');
+  for (const text of ['180,', ',180', '90,', '180,,0', '180,  ,0', '180,180', '90', '0x0,180'])
+    assert.throws(() => decode(text));
+  for (const text of ['6,', ',6', '3,', '13.5,6']) assert.throws(() => decode(text, 'clock'));
+  for (const text of ['ß', 'ſ', 'ﬀ', 'AＢ']) {
+    assert.throws(() => nato(text, 'encode'), /A–Z/);
+    assert.throws(() => semaphore(text, { direction: 'encode' }), /A–Z/);
+  }
+  assert.equal(nato('a s', 'encode'), 'Alfa / Sierra');
+  assert.equal(decode(semaphore('a s', { direction: 'encode' }).output), 'A S');
+});
 test('all 46 keyboard layout definitions drive actual position transforms', async () => {
   const layouts = await keyboardLayouts();
   assert.equal(Object.keys(layouts).length, 46);
@@ -64,6 +120,25 @@ test('complete GS8 published tables preserve all symbols, conflicts and multicel
   assert.equal(gs8('', { direction: 'table' }, data).split('\n').length, 210);
   assert.throws(() => gs8('😀', {}, data));
   assert.equal(gs8('{ABC}', {}, data).length, 5);
+});
+test('marine substitutes must decode to the original class and reject non-ASCII expansions', () => {
+  for (const input of ['A1A', '1B1', 'AB4B', 'A1.A']) {
+    assert.throws(() => flagGroups(input), /换行分组/);
+    const direct = flagGroups(input, { substitutes: 'no' })[0].tokens.join(' ');
+    assert.equal(flagGroups(direct, { direction: 'decode' })[0].text, input);
+  }
+  for (const input of ['A1BA', '111', '1.1', 'L2330', 'abc', 'AAA/222']) {
+    const encoded = flagGroups(input)
+      .map((g) => g.tokens.join(' '))
+      .join('\n');
+    assert.deepEqual(
+      flagGroups(encoded, { direction: 'decode' }).map((g) => g.text),
+      input.toUpperCase().split('/'),
+    );
+  }
+  for (const value of ['ß', 'ﬂ', 'ı', 'ſ', 'Ⅳ', 'A-2'])
+    for (const direction of ['encode', 'decode'])
+      assert.throws(() => flagGroups(value, { direction }), /字符/);
 });
 test('International Signals full book, flag classes, decimal point and substitutes', async () => {
   const fetchBefore = globalThis.fetch;
@@ -265,7 +340,13 @@ test('FOLD keeps complete source metadata and rejects invalid graph references',
   const fold = validateFold(fixture);
   assert.deepEqual(fold.custom_data, fixture.custom_data);
   assert.deepEqual(fold.edges_foldAngle, [null, null, null]);
-  const result = foldSnapshot(fixture, fold, new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]));
+  const rest = new Float32Array([0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const result = foldSnapshot(
+    fixture,
+    { ...fold, vertices_coords: fold.vertices_coords.map(([x, y]) => [x, 0, y]) },
+    rest,
+    { rest, scale: 1 },
+  );
   assert.deepEqual(result.mist_original, fixture);
   assert.throws(() => validateFold({ ...fixture, faces_vertices: [[0, 1, 99]] }));
   const multi = {
@@ -277,6 +358,39 @@ test('FOLD keeps complete source metadata and rejects invalid graph references',
   assert.throws(() =>
     selectFoldFrame({ ...fixture, file_frames: [{ frame_inherit: true, frame_parent: 1 }] }, 1),
   );
+});
+test('FOLD restores source units, offset and real 3D movement from solver positions', () => {
+  const original = {
+    ...fixture,
+    vertices_coords: [
+      [13, -8],
+      [133, -8],
+      [13, 82],
+    ],
+    frame_attributes: ['2D', 'custom'],
+    frame_unit: 'mm',
+  };
+  const triangulated = {
+    ...original,
+    vertices_coords: original.vertices_coords.map(([x, y]) => [x, 0, y]),
+  };
+  const rest = new Float32Array([-0.8, 0, -0.6, 0.8, 0, -0.6, -0.8, 0, 0.6]);
+  const transform = { rest, scale: 1 / 75 };
+  const reset = foldSnapshot(original, triangulated, rest, transform);
+  assert.deepEqual(reset.vertices_coords, triangulated.vertices_coords);
+  assert.equal(reset.frame_unit, 'mm');
+  assert.deepEqual(reset.frame_attributes, ['3D', 'custom']);
+  assert.deepEqual(reset.mist_original, original);
+  const moved = rest.slice();
+  moved[7] = 0.5;
+  const folded = foldSnapshot(original, triangulated, moved, transform);
+  assert.deepEqual(folded.vertices_coords[2], [13, 37.5, 82]);
+  assert.throws(
+    () => foldSnapshot(original, triangulated, moved, { rest, scale: 0 }),
+    /模拟结果无效/,
+  );
+  moved[7] = NaN;
+  assert.throws(() => foldSnapshot(original, triangulated, moved, transform), /模拟结果无效/);
 });
 test('QR BCH format damage is corrected or explicitly rejected, never guessed', () => {
   const { pixs, pixx } = bwip.raw({

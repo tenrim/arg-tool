@@ -19,8 +19,12 @@ import {
 } from './ui/index.js';
 import { resultRecording } from './result-recording.js';
 import { pngPalette } from './png-palette.js';
+import { rgbaBytes } from './image-png.js';
 export { pngPalette } from './png-palette.js';
-export function mountStegExtras(host, { getImage, request, apply, stop }) {
+export function mountStegExtras(
+  host,
+  { getImage, decodeImage, request, apply, stop, resetEmbedding },
+) {
   const payload = Input({ id: 'steg-embed-file', type: 'file' }),
     hidden = Input({ id: 'steg-hidden-image', type: 'file', attrs: { accept: 'image/*' } }),
     channel = Select({ id: 'steg-embed-channel' });
@@ -39,17 +43,25 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
       autoSize: true,
       maxRows: 12,
     });
-  let revision = 0;
+  let revision = 0,
+    loading;
   const recording = resultRecording({
     id: 'steg-extra-result',
     anchor: output,
     panel: host.closest('.panel'),
   });
-  const clear = () => {
+  const cancel = () => {
     revision++;
+    loading?.abort();
+    loading = null;
     stop();
+  };
+  const clear = () => {
+    cancel();
     recording.clear();
     setTextareaValue(output, '');
+    updateStatus(status, '');
+    resetEmbedding();
   };
   function options() {
     const selectedBits = {};
@@ -76,10 +88,19 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
     try {
       let text;
       if (action === 'rgba') {
-        const raw = new Uint8Array(image.pixels);
-        const file = new File([raw], '原始像素-' + image.width + 'x' + image.height + '.rgba', {
-          type: 'application/octet-stream',
-        });
+        const raw = rgbaBytes(image.samples ?? image.storedPixels ?? image.pixels);
+        const file = new File(
+          [raw],
+          '原始像素-' +
+            image.width +
+            'x' +
+            image.height +
+            (image.samples ? '-16bit-BE' : '') +
+            '.rgba',
+          {
+            type: 'application/octet-stream',
+          },
+        );
         recording.publish({ files: [file] });
         const a = Box({ tag: 'a' }),
           u = URL.createObjectURL(file);
@@ -88,7 +109,14 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
         a.click();
         setTimeout(() => URL.revokeObjectURL(u), 1000);
         text = JSON.stringify(
-          { width: image.width, height: image.height, channels: 'RGBA', bytes: raw.length },
+          {
+            width: image.width,
+            height: image.height,
+            channels: 'RGBA',
+            bitsPerChannel: image.samples ? 16 : 8,
+            ...(image.samples ? { byteOrder: '大端（高字节在前）' } : {}),
+            bytes: raw.length,
+          },
           null,
           2,
         );
@@ -101,34 +129,29 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
         let result;
         if (action === 'embed') {
           const f = payload.files[0];
-          if (!f || f.size > 1024 * 1024) throw Error('请选择最多 1 MB 的载荷文件');
+          if (!f?.size || f.size > 1024 * 1024) throw Error('请选择不超过 1 MB 的非空载荷文件');
           const bytes = new Uint8Array(await f.arrayBuffer());
           if (current !== revision || getImage() !== image) return;
           result = await request('embed', { ...options(), payload: bytes });
           text =
-            '已按 StegOnline 原始算法嵌入完整载荷。嵌入仅更新当前视图；原图保留。上游数据嵌入不支持 Alpha 通道。';
+            (image.samples
+              ? '已在 16 位样本中嵌入完整载荷。'
+              : '已按 StegOnline 原始算法嵌入完整载荷。') +
+            '嵌入仅更新当前视图，原图保留。上游数据嵌入不支持 Alpha 通道。';
         } else {
           const f = hidden.files[0];
           if (!f || f.size > 32 * 1024 * 1024) throw Error('请选择最多 32 MB 的隐藏图片');
-          const bitmap = await createImageBitmap(f);
-          try {
-            if (bitmap.width > image.width || bitmap.height > image.height)
-              throw Error('隐藏图片必须完整放入载体，不会裁切');
-            const c = Box({ tag: 'canvas' });
-            c.width = bitmap.width;
-            c.height = bitmap.height;
-            c.getContext('2d').drawImage(bitmap, 0, 0);
-            const pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
-            if (current !== revision || getImage() !== image) return;
-            result = await request('embed-image', {
-              hidden: { pixels, width: c.width, height: c.height },
-              channel: channel.value,
-              bit: Number(bit.value),
-            });
-            text = '已使用 StegOnline 原始黑白极性嵌入所选通道图像。';
-          } finally {
-            bitmap.close();
-          }
+          loading = new AbortController();
+          const decoded = await decodeImage(f, loading.signal);
+          if (current !== revision || getImage() !== image) return;
+          if (decoded.width > image.width || decoded.height > image.height)
+            throw Error('隐藏图片必须完整放入载体，不会裁切');
+          result = await request('embed-image', {
+            hidden: decoded,
+            channel: channel.value,
+            bit: bit.valueAsNumber,
+          });
+          text = '已使用 StegOnline 原始黑白极性嵌入所选通道图像。';
         }
         if (current !== revision || getImage() !== image) return;
         apply(result, image.width, image.height);
@@ -137,7 +160,7 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
       setTextareaValue(output, text);
       updateStatus(status, '完成', 'success');
     } catch (e) {
-      if (current === revision) updateStatus(status, e.message, 'error');
+      if (current === revision) updateStatus(status, e?.message || String(e), 'error');
     }
   };
   const root = Card({
@@ -181,15 +204,22 @@ export function mountStegExtras(host, { getImage, request, apply, stop }) {
   });
   host.append(root);
   for (const node of [payload, hidden, channel, bit, pad]) node.addEventListener('input', clear);
-  const changed = () => clear();
+  const changed = () => {
+    clear();
+    for (const field of [payload, hidden]) {
+      field.value = '';
+      field.dispatchEvent(new Event('change'));
+    }
+  };
   document.addEventListener('arg:imagechange', changed);
   const task = ({ detail }) => {
-    if (detail?.panel === 'image') clear();
+    if (detail?.panel === 'image') cancel();
   };
   document.addEventListener('arg:nativetaskchange', task);
   onDisconnect(root, () => {
-    clear();
+    cancel();
     document.removeEventListener('arg:imagechange', changed);
     document.removeEventListener('arg:nativetaskchange', task);
   });
+  return clear;
 }

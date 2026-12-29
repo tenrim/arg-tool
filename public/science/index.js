@@ -306,11 +306,13 @@ export async function initScience(nextSlice) {
     $(id + '-stop').onclick = () => invalidate('已停止，输入仍保留。');
     $(id + '-clear').onclick = () => invalidate('结果已清空。');
     $(id + '-copy').onclick = async () => {
+      const version = revision,
+        active = lifecycle.action();
+      const current = () => active() && version === revision;
       try {
-        await copy(text);
-        message.textContent = '已复制完整结果。';
+        if ((await copy(text, current)) && current()) message.textContent = '已复制完整结果。';
       } catch (e) {
-        message.textContent = e.message;
+        if (current()) message.textContent = e.message;
       }
     };
     $(id + '-download').onclick = () => download(text, id + '-result.txt');

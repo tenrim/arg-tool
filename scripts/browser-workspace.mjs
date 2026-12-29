@@ -112,6 +112,28 @@ try {
   }
   await menu.click();
   await rail.waitFor({ state: 'visible' });
+  for (const [width, height] of [
+    [568, 320],
+    [667, 288],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await menu.click();
+    const category = drawer.locator('.rail-category-link').first();
+    await category.waitFor();
+    await category.focus();
+    await page.waitForFunction(() => {
+      const el = document.activeElement;
+      const rect = el.getBoundingClientRect();
+      return (
+        el.classList.contains('rail-category-link') &&
+        rect.top >= 0 &&
+        rect.bottom <= innerHeight &&
+        el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      );
+    });
+    await page.keyboard.press('Escape');
+    await drawer.waitFor({ state: 'hidden' });
+  }
   await page.setViewportSize({ width: 390, height: 844 });
   await menu.click();
   await page.keyboard.press('Escape');
@@ -152,11 +174,42 @@ try {
   );
   await page.locator('.rail-directory-button').click();
   await page.waitForSelector('.directory-capability');
+  await page.keyboard.press('Control+k');
+  await page.locator('.tool-directory').waitFor({ state: 'hidden' });
+  assert(
+    await page.locator('#workspace-search-input').evaluate((n) => document.activeElement === n),
+  );
+  await page.keyboard.press('Escape');
+  await page.locator('.rail-directory-button').click();
+  await page.waitForSelector('.directory-capability');
   assert.equal(
     await page.locator('.directory-capability').count(),
     60,
     'The full capability directory is progressively rendered',
   );
+  const results = page.locator('.directory-results');
+  await results.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  assert(await results.evaluate((node) => node.scrollTop > 0));
+  await page.locator('[data-filter="reference"]').click();
+  assert.equal(await results.evaluate((node) => node.scrollTop), 0);
+  for (const id of ['world', 'characters-reference']) {
+    const group = page.locator('[data-directory-group="' + id + '"]');
+    const style = () => group.evaluate((node) => getComputedStyle(node).borderColor);
+    const initial = await style();
+    await results.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await group.click();
+    assert.equal(await results.evaluate((node) => node.scrollTop), 0);
+    assert.equal(await group.getAttribute('aria-pressed'), 'true');
+    assert(await group.evaluate((node) => document.activeElement === node));
+    await group.evaluate((el) =>
+      Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))),
+    );
+    assert.notEqual(await style(), initial);
+  }
   await page.locator('[data-filter="favorites"]').click();
   const cryptoEntries = registry.entries.filter(
     (e) =>
@@ -468,6 +521,36 @@ try {
   );
   await originalInput.dispose();
   await originalSearch.dispose();
+  await page.evaluate(async () =>
+    (await import('./preferences.js')).setPreferences({ recordRecent: false }),
+  );
+  await chooseOperation(page, 'To Base64');
+  await page.getByRole('combobox', { name: '操作', exact: true }).click();
+  await page
+    .getByRole('option', { name: /Base64.*解码|解码.*Base64/ })
+    .first()
+    .click();
+  const star = page.locator('#panel-encoding .tool-favorite');
+  await page.waitForFunction(
+    () => document.querySelector('#ct-encoding').dataset.operation === 'From Base64',
+  );
+  await star.click();
+  const exported = await page.evaluate(async () => {
+    const prefs = await import('./preferences.js');
+    return {
+      favorites: JSON.parse(prefs.exportPreferences()).favorites,
+      recent: prefs.getRecentEntries(),
+    };
+  });
+  assert.deepEqual(exported.recent, []);
+  assert(
+    exported.favorites.some(
+      (route) => new URLSearchParams(route.split('?')[1]).get('op') === 'From Base64',
+    ),
+  );
+  await page.evaluate(async () =>
+    (await import('./preferences.js')).setPreferences({ recordRecent: true }),
+  );
   await page.evaluate(() =>
     localStorage.setItem('arg.ui.favorites.v1', JSON.stringify([null, 42, {}, 'paper', 'missing'])),
   );

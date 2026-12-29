@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 // Named, directional integration contracts; additions need a concrete owner
 // and matching behavior coverage, not a blanket feature-to-feature exemption.
 export const bridges = [
@@ -47,16 +49,6 @@ export const bridges = [
     '转换文本、字节、图案和音频由站内统一记录租约交接。',
   ],
   [
-    'public/clue-analysis/chef-adapter.js',
-    'public/chef-tools/catalog.js',
-    '线索分析读取固定操作名称和参数，使用原有引擎执行。',
-  ],
-  [
-    'public/clue-analysis/chef-puzzle-adapters.js',
-    'public/chef-tools/catalog.js',
-    '线索分析从固定目录获取允许的解谜操作及原始参数。',
-  ],
-  [
     'public/feedback/ui.js',
     'public/deployment.js',
     '部署者显式配置同源反馈；独立部署回归覆盖本机默认行为。',
@@ -86,6 +78,11 @@ export const bridges = [
     'public/forensics/local-image-checks.js',
     'public/animation/client.js',
     '综合分析复用可取消的完整动画解码与合成帧导出；图片综合分析浏览器回归。',
+  ],
+  [
+    'public/image-worker.js',
+    'public/animation/core.js',
+    '图片工作台复用 PNG 原始样本和无损导出，避免透明像素预乘。由 image-png、image-loading 和 media-workspace 验证。',
   ],
   [
     'public/forensics/png-evidence.js',
@@ -204,6 +201,11 @@ export const bridges = [
   ],
   [
     'public/clue-analysis/puzzle-worker.js',
+    'public/round1/hanzi-resources.js',
+    '普通汉字的拼音与逐字属性按同一段原文取音，hanzi-resources 测试核对多音字。',
+  ],
+  [
+    'public/clue-analysis/puzzle-worker.js',
     'public/hunt-extract.js',
     '页面与分析共用同一答案提取所有者，Unicode 与索引语义不分叉。',
   ],
@@ -302,6 +304,11 @@ export const bridges = [
     'public/file-workbench/model.js',
     'public/round2/archive-engine.js',
     '版本比较复用有界 ZIP 列表与 CRC 校验；file-workbench 模型和浏览器验证目录、损坏与限制',
+  ],
+  [
+    'public/material-tools/panel.js',
+    'public/round2/archive-engine.js',
+    '素材打包前按需复用 ZIP 路径校验，防止文件覆盖目录。由 material-tools 和 file-workbench 验证。',
   ],
   [
     'public/file-workbench/page.js',
@@ -419,6 +426,86 @@ export const bridges = [
     'Static completion task help; knowledge and catalogue checks',
   ],
   [
+    'public/chef-tools/worker-image.js',
+    'public/forensics/image-format.js',
+    'Choose the raster decoder from the loaded byte signature; Chef image and round-two checks',
+  ],
+  [
+    'public/chef-tools/worker-image.js',
+    'public/image-tiff.js',
+    'Preserve straight alpha in TIFF exports with the shared directory reader; image-loading',
+  ],
+  [
+    'public/chef-tools/worker-image.js',
+    'public/image-bitmap.js',
+    'Share native WebP channel reads with the image panel, preserving unassociated RGB; chef-tools and image-loading',
+  ],
+  [
+    'public/chef-tools/worker-image.js',
+    'public/animation/core.js',
+    'Read PNG channels before alpha multiplication for transparent TIFF conversion; chef-tools',
+  ],
+  [
+    'public/fun-tools/worker.js',
+    'public/image-bitmap.js',
+    'Reuse native WebP channels for reversible image permutations; fun-tools',
+  ],
+  [
+    'public/forensics/local-image-checks.js',
+    'public/image-tiff.js',
+    'Convert TIFF through the bounded local reader for the barcode scanner; image-survey-local',
+  ],
+  [
+    'public/animation/core.js',
+    'public/image-png.js',
+    'Decode and preview PNG samples with the same bit-depth conversion; animation and image-loading',
+  ],
+  [
+    'public/fun-tools/image-page.js',
+    'public/forensics/image-format.js',
+    'Detect the source format from its bytes before selecting a lossless pixel path; fun-tools',
+  ],
+  [
+    'public/fun-tools/image-page.js',
+    'public/image-png.js',
+    'Render a separate RGBA preview without quantizing the input file; fun-tools',
+  ],
+  [
+    'public/fun-tools/worker.js',
+    'public/image-png.js',
+    'Locate the PNG datastream while retaining the original attachment; fun-tools',
+  ],
+  [
+    'public/fun-tools/worker.js',
+    'public/animation/core.js',
+    'Use the lossless sample reader and writer for reversible pixel permutations; fun-tools',
+  ],
+  [
+    'public/chef-tools/coordinate-format.js',
+    'public/round2/coordinate-values.js',
+    'Use one coordinate parser and geodesic calculation for recipes and native tools; chef-calculations',
+  ],
+  [
+    'public/expansion/score-view.js',
+    'public/round2/midi-timeline.js',
+    'Score and instrument exports share the same rest-aware MIDI timeline; MIDI and score tests',
+  ],
+  [
+    'public/completion/views.js',
+    'public/tool-preferences.js',
+    'Restore only the active tool settings after lazy parameter creation; browser-chef-compatibility',
+  ],
+  [
+    'public/chef-tools/result-view.js',
+    'public/handoff/model.js',
+    'Use the shared byte signature and text checks before offering copy or handoff; handoff and Chef tests',
+  ],
+  [
+    'public/chef-tools/source-preview.js',
+    'public/handoff/model.js',
+    '回用结果的预览与输出区共用可显示文本判定，原始输入字节保持不变。browser-retained-results chefio 验证。',
+  ],
+  [
     'public/completion/views.js',
     'public/expansion/session.js',
     'Shared cancellation, byte result and notebook leases; browser-completion',
@@ -484,11 +571,6 @@ export const bridges = [
     'Pure exact IANA aliases and territory-code Chinese labels; timezone and CLDR regressions preserve compiled zone identity',
   ],
   [
-    'public/timezones/index.js',
-    'public/reference-locale/names.js',
-    'Display the fixed locale version from its sole metadata owner; timezone UI regression keeps language scope visible',
-  ],
-  [
     'public/timezones/core.js',
     'public/reference/chinese-search.js',
     'Local search-only orthographic normalization; timezone regressions preserve original TZif bytes and rule IDs',
@@ -507,6 +589,11 @@ export const bridges = [
     'public/it-reference/model.js',
     'public/reference/chinese-search.js',
     'Pure local orthographic normalization only; reference Chinese regressions preserve original registry values and no network or persistent storage',
+  ],
+  [
+    'public/online-query/reading-text.js',
+    'public/handoff/model.js',
+    '在线资料预览沿用完整字形截取，原始记录与下载独立保留。online-reading 单测验证。',
   ],
   [
     'public/online-query/external.js',
@@ -535,8 +622,8 @@ export const bridges = [
   ],
   [
     'public/basics/session.js',
-    'public/result-recording.js',
-    'Original controller publishes complete current result and clears revisions; browser-native-notes and affected owner suites validate capture and invalidation',
+    'public/conversion-session.js',
+    '基础转换保留原引擎，共用输入、取消和结果交接。result-session 与 browser-retained-results 验证。',
   ],
   [
     'public/chef-tools/task-view.js',
@@ -555,11 +642,6 @@ export const bridges = [
   ],
   [
     'public/round1/analysis.js',
-    'public/result-recording.js',
-    'Original controller publishes complete current result and clears revisions; browser-native-notes and affected owner suites validate capture and invalidation',
-  ],
-  [
-    'public/round1/cube.js',
     'public/result-recording.js',
     'Original controller publishes complete current result and clears revisions; browser-native-notes and affected owner suites validate capture and invalidation',
   ],
@@ -660,8 +742,8 @@ export const bridges = [
   ],
   [
     'public/expansion/session.js',
-    'public/handoff/button.js',
-    'Immutable real result to notebook and graphics; browser-expansion validates source leases',
+    'public/conversion-session.js',
+    '扩展转换保留原引擎，共用输入、取消和完整结果保存。result-session 与 browser-retained-results 验证。',
   ],
   [
     'public/expansion/morse-view.js',
@@ -694,6 +776,26 @@ export const bridges = [
     'Typed editable drawing attachments; graphics unit and browser-graphics validate backup and reopen',
   ],
   [
+    'public/notebook/index-ui.js',
+    'public/graphics/model.js',
+    '笔记索引展示可再编辑的图稿。browser-notebook-continuity 与 browser-notebook-links 验证。',
+  ],
+  [
+    'public/notebook/files-ui.js',
+    'public/graphics/model.js',
+    '附件使用原图稿身份重新进入编辑。browser-notebook-links 与 browser-graphics 验证。',
+  ],
+  [
+    'public/notebook/model.js',
+    'public/graphics/model.js',
+    'Restore validated drawing identities from portable Markdown attachments; notebook round-trip tests',
+  ],
+  [
+    'public/notebook/model.js',
+    'public/handoff/model.js',
+    '笔记标题和附件名按同一字形边界截取。notebook-management、handoff 单测验证。',
+  ],
+  [
     'public/notebook/management.js',
     'public/graphics/model.js',
     'Typed drawing search and atomic asset management; notebook-management tests',
@@ -714,29 +816,69 @@ export const bridges = [
     'Bounded existing ZIP parser for XMind; notebook-management format tests',
   ],
   [
+    'public/graphics/interchange.js',
+    'public/notebook/model.js',
+    '导入文件以笔记标题规则生成图稿短标题。graphics 单测和 browser-notebook-continuity 验证。',
+  ],
+  [
+    'public/graphics/engines.js',
+    'public/handoff/model.js',
+    '图稿引擎按完整字形限制来源预览。graphics 单测和 browser-notebook-continuity 验证。',
+  ],
+  [
+    'public/graphics/picker-ui.js',
+    'public/handoff/model.js',
+    '图稿选择器按完整字形显示来源预览。browser-notebook-continuity 验证。',
+  ],
+  [
+    'public/graphics/mindmap-ui.js',
+    'public/handoff/model.js',
+    '节点属性标题沿用同一字形边界。graphics 和 handoff 单测验证截取规则。',
+  ],
+  [
     'public/handoff/button.js',
     'public/graphics/bridge.js',
     'Explicit result snapshot subscription; browser-graphics validates source lease and original bytes',
   ],
   [
-    'public/graphics/page.js',
+    'public/graphics/sources.js',
     'public/handoff/model.js',
-    'Immutable byte snapshot; graphics and handoff units',
+    '图稿沿用完整来源快照。browser-graphics 验证。',
   ],
   [
     'public/graphics/page.js',
     'public/notebook/model.js',
-    'Pure base64 serialization only; notebook transaction service is injected by app.js; browser-graphics',
+    '图稿页使用统一笔记标题。browser-graphics 验证。',
   ],
   [
-    'public/notebook/page.js',
+    'public/graphics/session.js',
+    'public/notebook/model.js',
+    '图稿会话沿用笔记标题。browser-notebook-continuity 验证。',
+  ],
+  [
+    'public/graphics/picker-ui.js',
+    'public/notebook/model.js',
+    '图稿选择器沿用笔记标题。browser-notebook-links 验证。',
+  ],
+  [
+    'public/graphics/sources.js',
+    'public/notebook/model.js',
+    '图稿来源沿用笔记原字节的 Base64 表示。browser-graphics 验证。',
+  ],
+  [
+    'public/notebook/capture-ui.js',
     'public/handoff/button.js',
     'Explicit result capture subscription; browser-notebook validates stale source and original bytes',
   ],
   [
-    'public/notebook/page.js',
+    'public/notebook/capture-ui.js',
     'public/handoff/model.js',
     'Bounded immutable result snapshot; notebook and handoff tests',
+  ],
+  [
+    'public/notebook/files-ui.js',
+    'public/handoff/model.js',
+    '笔记附件沿用原结果快照和完整字节。browser-notebook 验证。',
   ],
   [
     'public/handoff/dialog.js',
@@ -902,6 +1044,16 @@ export function isDiscoveryData(file) {
     [
       'public/navigation.js',
       'public/capabilities/registry.js',
+      'public/capabilities/registry-model.js',
+      'public/capabilities/registry-index.js',
+      'public/capabilities/registry-discovery.js',
+      'public/capabilities/operation-entries.js',
+      'public/capabilities/native-entries.js',
+      'public/capabilities/native-catalog.js',
+      'public/capabilities/native/codec.js',
+      'public/capabilities/native/media.js',
+      'public/capabilities/native/other.js',
+      'public/capabilities/native/reference.js',
       'public/capabilities/analysis-access.js',
       'public/capabilities/routes.js',
       'public/capabilities/search.js',
@@ -946,6 +1098,31 @@ const model = (file) =>
   !file.startsWith('public/ui/') &&
   file !== 'public/round4/model.js' &&
   /\/(?:[^/]+-)?(?:core|model|engine|geometry)\.js$/.test(file);
+
+// Check the named contracts only against a complete inventory. Individual
+// boundary tests intentionally supply partial graphs to boundaryViolations.
+export function bridgeViolations(graph, contracts) {
+  const issues = [];
+  const seen = new Set();
+  for (const [from, to] of contracts) {
+    const edge = `${from} -> ${to}`;
+    if (seen.has(edge)) {
+      issues.push(`${edge}: duplicate bridge`);
+      continue;
+    }
+    seen.add(edge);
+    const owner = graph.get(from);
+    if (owner?.imports.includes(to)) continue;
+    // Workers use a module-relative URL and do not join the static import graph.
+    const urls = (owner?.source || '').matchAll(
+      /\bnew\s+URL\s*\(\s*(['"])(\.\.?\/[^'"\r\n]+)\1\s*,\s*import\.meta\.url\s*,?\s*\)/g,
+    );
+    if (![...urls].some(([, , path]) => posix.join(posix.dirname(from), path) === to))
+      issues.push(`${edge}: stale bridge (no literal import or module-relative URL)`);
+  }
+  return issues;
+}
+
 export function boundaryViolations(graph, closure) {
   const issues = [];
   for (const [file, node] of graph) {

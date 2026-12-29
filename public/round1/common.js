@@ -5,6 +5,7 @@ import {
   ToolHeader,
   Provenance,
   fragment,
+  copyText,
   updateStatus,
   setState,
 } from '../ui/index.js';
@@ -81,21 +82,12 @@ export function download(data, name, type = 'text/plain;charset=utf-8') {
   a.click();
   setTimeout(() => URL.revokeObjectURL(u), 1000);
 }
-export async function copy(text) {
+export async function copy(text, isCurrent) {
   if (!text) throw Error('没有可复制的结果。');
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    const t = uiElement('textarea');
-    t.value = text;
-    document.body.append(t);
-    t.select();
-    const ok = document.execCommand('copy');
-    t.remove();
-    if (!ok) throw Error('请选中结果手动复制。');
-  }
+  return copyText(text, isCurrent);
 }
 export function sendTo(id, text, target) {
+  if (!text?.trim()) return;
   $(id).value = text;
   $(id).dispatchEvent(new Event('input', { bubbles: true }));
   location.hash = target;

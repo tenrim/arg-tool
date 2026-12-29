@@ -31,6 +31,7 @@ import {
 import { GROUPS, getCatalogue, classifyCatalogue, IMAGE_INPUT, NETWORK_OPS } from './catalog.js';
 import { defaults, schemas, renderParameters } from './schema.js';
 import { resultView } from './result-view.js';
+import { htmlRecording } from './html-preview.js';
 import { guidance, inputGuidance, INPUT_EXAMPLES } from './guidance.js';
 import { inputWarnings, errorGuidance } from './input-diagnostics.js';
 import { checkImageSize } from './limits.js';
@@ -130,7 +131,9 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     client = null,
     busy = false,
     revision = 0,
+    copyRevision = 0,
     selectionRevision = 0,
+    explicitSource = null,
     localFile = null,
     previous = null,
     previousOrigin = null,
@@ -141,6 +144,15 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
   const inputText = () =>
     inputSnapshot?.display === q('.ct-input').value ? inputSnapshot.text : q('.ct-input').value;
   let recorded = null;
+  const resultFile = (result) => {
+    const data = result.export || { bytes: result.response.bytes, kind: result.kind };
+    return {
+      bytes: data.bytes,
+      name: operationName(result.op) + '.' + (data.kind?.ext || 'txt'),
+      mime: data.kind?.mime || 'text/plain',
+      files: result.response.files,
+    };
+  };
   const recording = resultRecording({
     id: id + '-result',
     anchor: q('.ct-actions'),
@@ -167,7 +179,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
       recording.clear();
     } else if (recorded !== r) {
       recorded = r;
-      recording.publish({ bytes: r.export?.bytes || r.response.bytes, files: r.response.files });
+      recording.publish(htmlRecording(resultFile(r), r.html));
     }
     directionSelect.value = selected;
     q('.ct-use').disabled = !r || !!r.response.files;
@@ -370,7 +382,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
           throw Error('请切换至直接粘贴文字或选择 CSV 文件。');
         return typeof data === 'string'
           ? data
-          : new TextDecoder('utf-8', { fatal: true }).decode(data);
+          : new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data);
       });
       workspace.panes.before(csv.root);
     }
@@ -408,6 +420,8 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     if (!preserveSource) {
       if (id === 'ct-image' && q('.ct-source').value !== 'result') {
         q('.ct-source').value = IMAGE_INPUT.has(op) ? 'shared' : 'text';
+      } else if (id === 'ct-file' && catalogue.operations[op].inputType === 'string') {
+        q('.ct-source').value = 'text';
       } else if (
         shared &&
         !selected.startsWith('Generate') &&
@@ -423,13 +437,8 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     animatePresence(workspace.root);
     return true;
   }
-  root.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !q('.ct-run').disabled) {
-      e.preventDefault();
-      q('.ct-run').click();
-    }
-  });
   q('.ct-source').onchange = () => {
+    explicitSource = q('.ct-source').value;
     rememberSource();
     invalidate();
     mode();
@@ -482,7 +491,9 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
         if (gen === revision) message(text);
       });
       const snapshot = recipe();
-      const warnings = inputWarnings(selected, data, step.args, mode);
+      const warnings = ['hex', 'base64'].includes(mode)
+        ? inputWarnings(snapshot[0].op, data, snapshot[0].args)
+        : inputWarnings(selected, data, step.args, mode);
       const response = await client.bake(data, snapshot, { structured: true });
       if (gen !== revision) return;
       await view.show(response, selected, step.args, {
@@ -502,7 +513,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
       });
       if (gen !== revision) return;
       message(
-        `处理完成 · ${Math.round(response.duration)} ms${response.files ? '' : ` · ${response.bytes.length.toLocaleString()} 字节`}${warnings.length ? '。' + warnings.join('；') : ''}`,
+        `${warnings.length ? '输入有疑点，请核对' : '处理完成'} · ${Math.round(response.duration)} ms${response.files ? '' : ` · ${response.bytes.length.toLocaleString()} 字节`}${warnings.length ? '。' + warnings.join(' ') : ''}`,
         false,
         warnings.length || view.get()?.binary ? 'warning' : 'success',
       );
@@ -546,24 +557,23 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
   q('.ct-download').onclick = () => {
     const r = view.get();
     if (r) {
-      const data = r.export || { bytes: r.response.bytes, kind: r.kind };
-      download(
-        data.bytes,
-        operationName(selected) + '.' + (data.kind?.ext || 'txt'),
-        data.kind?.mime || 'text/plain',
-      );
+      const data = resultFile(r);
+      download(data.bytes, data.name, data.mime);
     }
   };
   q('.ct-copy').onclick = async () => {
     const current = view.get();
     if (!current) return;
+    const request = ++copyRevision;
+    const canReport = () =>
+      request === copyRevision && current === view.get() && recording.visible();
     try {
       await navigator.clipboard.writeText(current.previewText || current.text || '');
-      if (current !== view.get()) return;
+      if (!canReport()) return;
       confirmAction(q('.ct-copy'));
       message('文本已复制。');
     } catch {
-      if (current === view.get()) message('请在结果文本框中选中并手动复制。');
+      if (canReport()) message('请在结果文本框中选中并手动复制。');
     }
   };
   if (applyImage)
@@ -687,11 +697,18 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
     const source = q('.ct-source').value;
     // Keep the original input object. Switching direction invalidates the output,
     // while explicit result-continuation actions adopt output bytes as input.
+    // ready() mounts the default operation before the actual route is known.
+    // Its empty file/image slot is not a user choice or a loaded file.
     const preserveSource =
+      source === explicitSource ||
       source === 'result' ||
       source === 'file' ||
       (['text', 'hex', 'base64'].includes(source) && !!q('.ct-input').value) ||
-      ['shared', 'view'].includes(source);
+      source === 'view' ||
+      (source === 'shared' &&
+        (!['ct-image', 'ct-file'].includes(id) ||
+          !!shared?.info?.(source) ||
+          !!shared?.dimensions?.(source)));
     // Related actions can require wholly different source kinds. Generation
     // starts with text, recognition with the unchanged original image; each
     // action then remembers the player's explicit file/view/result choice.
@@ -706,6 +723,7 @@ export function taskView({ id, groups, shared, applyImage, defaultOp, openRecipe
   function deactivate() {
     rememberSource();
     selectionRevision++;
+    copyRevision++;
     if (shared?.field) shared.field().hidden = false;
     help.hidden = true;
     if (busy || !view.get()) invalidate('');

@@ -11,7 +11,7 @@ function pixel(frame, x, y, expected, tolerance = 12) {
     frame.mode + ' (' + x + ',' + y + '): ' + actual + ' vs ' + expected,
   );
 }
-for (const rate of [44100, 48000]) {
+for (const rate of [6000, 6100, 7200, 7999, 8000, 44100, 48000]) {
   test('Robot 36 auto locks at ' + rate + ' Hz and follows clock drift', () => {
     const result = decodeSstv(robot36(rate, rate === 44100 ? 32 : 0));
     assert.deepEqual(
@@ -24,6 +24,19 @@ for (const rate of [44100, 48000]) {
     }
   });
 }
+test('6 kHz Robot 36 色条保持平稳，手动与自动均不改动原始录音', () => {
+  const recording = robot36(6000);
+  const original = recording.samples.slice();
+  for (const mode of ['auto', 'R36']) {
+    const result = decodeSstv({ ...recording, mode });
+    assert.equal(result.height, 240);
+    for (let y = 0; y < 240; y++) {
+      for (const x of [16, 54, 86, 127]) pixel(result, x, y, [255, 0, 0], 3);
+      for (const x of [180, 218, 245, 291]) pixel(result, x, y, [0, 0, 255], 3);
+    }
+    assert.deepEqual(recording.samples, original);
+  }
+});
 test('clipped Robot 36 can recover without VIS, correct odd line phase and report partial height', () => {
   const pcm = robot36(12000);
   for (const mode of ['auto', 'R36']) {
@@ -129,6 +142,100 @@ test('AVT 24 narrow QRM reconstructs alternating fields in display order', () =>
   const frame = decodeSstv(probe(mode, 120));
   assert.equal(frame.height, 120);
   for (const y of [0, 1, 118, 119]) pixel(frame, 64, y, [y % 2 ? 200 : 0, 0, 0]);
+});
+test('静音不补成扫描行，真实黑色音调和完整的行组仍能保留', () => {
+  for (const [id, expected] of [
+    ['AVT24', 10],
+    ['AVT24-N-QRM', 10],
+    ['R36', 8],
+    ['R72', 9],
+    ['M1', 9],
+    ['PD50', 18],
+    ['BW24', 9],
+  ]) {
+    const m = SSTV_MODES.find((v) => v.id === id);
+    const { samples, sampleRate } = probe(m);
+    // Preserve the last sync pulse, but remove the image that follows it.
+    const cut = m.avt
+      ? samples
+      : samples.slice(0, Math.round((910 + 9 * m.period + m.sync + 1) * 12));
+    const padded = new Float32Array(cut.length + sampleRate * 24);
+    padded.set(cut);
+    const short = decodeSstv({ samples: cut, sampleRate });
+    const tail = decodeSstv({ samples: padded, sampleRate });
+    assert.equal(short.height, expected, id);
+    assert.equal(tail.height, expected, id);
+    assert.deepEqual(tail.imageData, short.imageData, id);
+    padded[padded.length - 1] = 0.01;
+    assert.equal(decodeSstv({ samples: padded, sampleRate }).height, expected, id);
+    if (m.avt) pixel(tail, 60, 9, [255, 0, 0]);
+  }
+});
+test('无 VIS 的 Scottie 手动锁定跳过起始同步，保留首行和末行', () => {
+  for (const [mode, rate, delay, scan] of [
+    ['S1', 12000, 47, 138.24],
+    ['S2', 44100, 0, 88.064],
+  ]) {
+    const { tone, pcm } = waveform(rate, 112);
+    tone(0, delay);
+    tone(1200, 9);
+    for (let y = 0; y < 256; y++) {
+      for (const key of 'GBR') {
+        if (key === 'R') tone(1200, 9);
+        tone(1500, 1.5);
+        tone(key === (y === 0 ? 'G' : y === 255 ? 'B' : 'R') ? 2300 : 1500, scan);
+      }
+    }
+    const manual = decodeSstv({ ...pcm(), mode });
+    assert.equal(manual.mode, mode);
+    assert.equal(manual.estimated, false);
+    assert.equal(manual.height, 256);
+    assert.deepEqual(manual.imageData, decodeSstv(pcm()).imageData);
+    pixel(manual, 100, 0, [0, 255, 0]);
+    pixel(manual, 100, 110, [255, 0, 0]);
+    pixel(manual, 100, 255, [0, 0, 255]);
+  }
+});
+test('无信号头缺一处同步不会丢掉前段或把 Martin 1 判为 Martin 3', () => {
+  const { samples, sampleRate } = robot36(12000);
+  const body = samples.slice(Math.round(943 * 12));
+  const missing = Math.round(108 * 149.98 * 12);
+  body.fill(0, missing, missing + 9 * 12);
+  const robot = decodeSstv({ samples: body, sampleRate });
+  assert.deepEqual([robot.mode, robot.height], ['R36', 240]);
+  pixel(robot, 80, 108, [255, 0, 0]);
+  pixel(robot, 240, 109, [0, 0, 255]);
+  const { tone, pcm } = waveform(12000, 116);
+  for (let y = 0; y < 256; y++) {
+    tone(y === 108 ? 1500 : 1200, 4.862);
+    tone(1500, 0.572);
+    for (const key of 'GBR') {
+      tone(key === (y < 109 ? 'G' : 'B') ? 2300 : 1500, 146.432);
+      tone(1500, 0.572);
+    }
+  }
+  const martin = decodeSstv(pcm());
+  assert.deepEqual([martin.mode, martin.height], ['M1', 256]);
+  for (const y of [0, 108]) pixel(martin, 160, y, [0, 255, 0]);
+  for (const y of [109, 255]) pixel(martin, 160, y, [0, 0, 255]);
+  // An entire silent row separates two recordings and must not be bridged.
+  const start = Math.round(160 * 446.446 * 12);
+  pcm().samples.fill(0, start, Math.round(161 * 446.446 * 12));
+  assert.equal(decodeSstv({ ...pcm(), mode: 'M1' }).height, 160);
+});
+test('VIS 8 的最高位翻转不阻断行同步推测；有效 AVT 仍须有倒计时', () => {
+  const recording = robot36(12000);
+  const bit = waveform(12000, 0.03);
+  bit.tone(1100, 30);
+  // Seventh data bit only. Retain the original parity and merged stop/sync.
+  recording.samples.set(bit.pcm().samples, (33 + 610 + 30 + 6 * 30) * 12);
+  const result = decodeSstv(recording);
+  assert.deepEqual([result.mode, result.height, result.via], ['R36', 240, '行同步推测']);
+  assert.deepEqual(result.imageData, decodeSstv({ ...recording, mode: 'R36' }).imageData);
+  const w = waveform(12000, 5);
+  w.header(72);
+  w.tone(1500, 2000);
+  assert.throws(() => decodeSstv(w.pcm()), /AVT 倒计时/);
 });
 test('FAX480 skips the optional 244 Hz preamble and twenty white phasing rows', () => {
   const { tone, header, pcm } = waveform(12000, 16);

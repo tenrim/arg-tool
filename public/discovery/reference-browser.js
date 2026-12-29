@@ -164,7 +164,7 @@ export function mountDiscoveryBrowser(panel, tool, api) {
                       document
                         .getElementById('marine-query')
                         .value.replace(/\s/g, '')
-                        .toUpperCase() + r.id,
+                        .replace(/[a-z]/g, (letter) => letter.toUpperCase()) + r.id,
                     mode: 'sequence',
                     filter: '',
                   }

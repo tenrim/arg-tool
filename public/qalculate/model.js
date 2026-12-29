@@ -1,5 +1,7 @@
 // The catalogue is a projection of the actual engine, never a function or unit
 // allowlist. Translation keys come from the matching upstream Chinese PO file.
+import { unitTitle } from './unit-labels.js';
+
 export function translate(text, translations = {}) {
   return (
     translations[text] ||
@@ -23,7 +25,9 @@ export function catalogueItems(catalogue, kind, query = '', category = '', trans
           item.description,
           item.category,
           ...(item.aliases || []),
-          translate(item.title, translations),
+          kind === 'units'
+            ? unitTitle(item.title, translations)
+            : translate(item.title, translations),
           translate(item.description, translations),
           translate(item.category, translations),
         ]

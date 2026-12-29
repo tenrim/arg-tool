@@ -368,6 +368,25 @@ try {
         !backup.includes('保留文件'),
     );
     const snapshot = await page.evaluate(() => localStorage.getItem('arg.ui.preferences.v1'));
+    const settingsFile = page.locator('#settings-import');
+    await settingsFile.evaluate((input) => {
+      const item = new File(['{}'], 'pending.json', { type: 'application/json' });
+      item.text = () =>
+        new Promise((resolve) => {
+          window.finishSettingsRead = () => resolve('{}');
+        });
+      const files = new DataTransfer();
+      files.items.add(item);
+      input.files = files.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await go('home');
+    await page.evaluate(() => {
+      window.finishSettingsRead();
+      delete window.finishSettingsRead;
+    });
+    await go('settings');
+    assert.equal(await settingsFile.inputValue(), '', '离页后可重新选择同一备份');
     await page.locator('#settings-import').setInputFiles({
       name: 'bad.json',
       mimeType: 'application/json',
@@ -404,6 +423,7 @@ try {
     await page.waitForFunction(
       () => document.querySelector('#settings-status').textContent === '设置与收藏已导入',
     );
+    assert.equal(await settingsFile.inputValue(), '');
     assert.equal(await page.locator('#setting-motion').inputValue(), 'reduce');
     await page.locator('#setting-startPage').selectOption('last');
     await go('encoding');
@@ -422,13 +442,16 @@ try {
     const versions = page.locator('#about-versions'),
       versionSummary = versions.locator(':scope>summary'),
       currentVersion = versions.locator(`[data-current-version="${APP_VERSION}"]`);
-    assert.equal(APP_VERSION, 'V2.6.1');
+    assert.equal(APP_VERSION, 'V2.7');
     assert.equal(await versions.getAttribute('open'), null, 'Version history starts collapsed');
     assert.equal(await versionSummary.textContent(), `版本更新 · ${APP_VERSION}`);
     assert.equal(await currentVersion.isVisible(), false);
     await versionSummary.click();
     await currentVersion.waitFor({ state: 'visible' });
-    assert.equal(await currentVersion.textContent(), `${APP_VERSION} · SSTV 声音还原图片升级`);
+    assert.equal(
+      await currentVersion.textContent(),
+      `${APP_VERSION} · 工具结果校正、材料保留与工作台整理`,
+    );
     assert.equal(
       await versions.locator('[data-release-version="V1.0"]').count(),
       1,
@@ -458,6 +481,25 @@ try {
       '关于页与本站公告存档逐条一致',
     );
     for (const feature of [
+      '长文本',
+      '笔记本',
+      '图片隐写综合分析',
+      'JPSeek',
+      '文件取证',
+      '代码运行',
+      'Kotlin',
+      'PowerShell',
+      'CyberChef',
+      '单位不兼容',
+      '查询失败',
+      '视频抽帧',
+      '工具目录',
+    ]) {
+      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+    }
+    const v261Changes = await versions.locator('[data-release-version="V2.6.1"]').textContent();
+    assert.match(v261Changes, /SSTV 声音还原图片升级/);
+    for (const feature of [
       'Robot 36',
       '87 个模拟接收选项',
       '实验模式',
@@ -470,7 +512,7 @@ try {
       '8 分钟',
       '浏览器本地',
     ]) {
-      assert.ok(currentChanges.includes(feature), feature + ' 列入当前公告');
+      assert.ok(v261Changes.includes(feature), feature + ' 保留在 V2.6.1 历史公告');
     }
     const v26Changes = await versions.locator('[data-release-version="V2.6"]').textContent();
     assert.match(v26Changes, /游戏文字与谜题、特色编码与自定义字表/);

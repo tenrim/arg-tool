@@ -5,7 +5,7 @@ import { chromium } from '../test-tools/node_modules/playwright/index.mjs';
 import { startBrowserTestSite } from './browser-test-site.mjs';
 import { chooseNativeTask } from './browser-navigation.mjs';
 import { CODEC_TASKS } from '../public/puzzle-codecs/catalog.js';
-import { eyeSamples } from '../public/vendor/puzzle-codecs/tables/eyes.js';
+import { eyeSamples } from '../public/puzzle-codecs/tables/eyes.js';
 
 const site = await startBrowserTestSite();
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -427,6 +427,10 @@ async function readEyePng(name, expected) {
     await page.locator('#eye-screenshot').evaluate((n) => n.files[0]?.name),
     'output.png',
   );
+  assert.equal(
+    await page.locator('#eye-screenshot ~ [data-ui=file-name]').textContent(),
+    'output.png',
+  );
   if (name === 'E1') await checkRepeatedDrop(png);
   assert.equal(await field(id, 'input').inputValue(), expected, '先预览，读取前不覆盖手打材料');
   await page.locator('#eye-layout').selectOption('print', { force: true });
@@ -473,11 +477,37 @@ async function eyes() {
   await field(id, 'input').fill(expected.slice(0, -1));
   assert.match(await page.locator('.codec-eye-panel').innerText(), /缺/);
   await field(id, 'clear').click();
+  assert.equal(await page.locator('#eye-screenshot').inputValue(), '');
+  assert.equal(
+    await page.locator('#eye-screenshot ~ [data-ui=file-name]').textContent(),
+    '尚未选择文件',
+  );
   await page.locator('#panel-noita-eyes [data-puzzle-key="↑ 1"]').click();
   assert.equal(await field(id, 'input').inputValue(), '1');
 }
 
 async function desk() {
+  const bytes = 'base36-bytes';
+  await open(bytes, 'encode');
+  await select(bytes, 'option-charset', 'latin1');
+  await field(bytes, 'example').click();
+  assert.equal(await field(bytes, 'input').inputValue(), 'Aé');
+  await convert(bytes);
+  await field(bytes, 'use').click();
+  assert.equal(await convert(bytes), 'Aé');
+  assert.deepEqual(await download(field(bytes, 'save')), Buffer.from([65, 233]));
+  await open(bytes, 'encode');
+  await select(bytes, 'option-charset', 'utf-8');
+  await select(bytes, 'source', 'hex');
+  await field(bytes, 'input').fill('0x0 0x1 0x2 0x3');
+  await field(bytes, 'run').click();
+  await field(bytes, 'status').filter({ hasText: '每字节需要两位' }).waitFor();
+  assert.equal(await field(bytes, 'output').inputValue(), '');
+  await field(bytes, 'input').fill('0x00 0x01 0x02 0x03');
+  await convert(bytes);
+  await field(bytes, 'use').click();
+  await convert(bytes);
+  assert.deepEqual(await download(field(bytes, 'save')), Buffer.from([0, 1, 2, 3]));
   const id = 'custom-base';
   await open(id, 'encode');
   await field(id, 'clear').click();
@@ -501,6 +531,28 @@ async function desk() {
   await page.waitForFunction(() => !document.getElementById('custom-base-run').disabled);
   assert.equal(await field(id, 'output').inputValue(), '');
   assert.ok(await field(id, 'record-notebook').isDisabled());
+  await select(id, 'option-unit', 'char');
+  await select(id, 'order', 'first');
+  await select(id, 'option-padType', 'auto');
+  await field(id, 'option-separator').fill('|');
+  await field(id, 'input').fill('春|夏|秋|冬');
+  await field(id, 'extract').click();
+  await page.getByRole('button', { name: '采用提取字表' }).click();
+  assert.equal(await field(id, 'option-alphabet').inputValue(), '春夏秋冬');
+  await convert(id);
+  assert.deepEqual(await download(field(id, 'save')), Buffer.from([27]));
+  await select(id, 'option-padType', 'none');
+  await select(id, 'option-unit', 'emoji');
+  await field(id, 'input').fill('🇨|🇳|🇺|🇸');
+  await field(id, 'extract').click();
+  await page.getByRole('button', { name: '采用提取字表' }).click();
+  assert.equal(await field(id, 'option-unit').inputValue(), 'words');
+  assert.equal(await field(id, 'option-alphabet').inputValue(), '🇨\n🇳\n🇺\n🇸');
+  await convert(id);
+  assert.deepEqual(await download(field(id, 'save')), Buffer.from([27]));
+  await select(id, 'option-unit', 'char');
+  await field(id, 'option-alphabet').fill('春夏秋冬');
+  await field(id, 'option-separator').fill('');
 
   await open('base128', 'decode');
   assert.equal(
@@ -508,6 +560,22 @@ async function desk() {
     'auto',
     '首次解码可自动比较实现',
   );
+  await select('base128', 'direction', 'encode');
+  await field('base128', 'input').fill('@@@@@@');
+  assert.equal(await convert('base128'), 'WG842106');
+  await field('base128', 'use').click();
+  assert.equal(await field('base128', 'option-variant').inputValue(), 'latin');
+  assert.equal(await convert('base128'), '@@@@@@');
+  assert.deepEqual(await download(field('base128', 'save')), Buffer.from('@@@@@@'));
+  await open('base2048', 'encode');
+  await open('base128', 'decode');
+  assert.equal(await field('base128', 'input').inputValue(), 'WG842106');
+  assert.equal(await field('base128', 'option-variant').inputValue(), 'latin');
+  await field('base128', 'input').fill('cÏgrY5aÄ0');
+  assert.equal(await field('base128', 'option-variant').inputValue(), 'auto');
+  await select('base128', 'direction', 'encode');
+  await select('base128', 'direction', 'decode');
+  assert.equal(await field('base128', 'option-variant').inputValue(), 'auto');
   await field('base128', 'input').fill('cÏgrY5aÄ0');
   assert.equal(await convert('base128'), 'MISTARG');
   await field('base128', 'use').click();
@@ -533,6 +601,21 @@ async function desk() {
     buffer: blocks,
   });
   assert.equal(await convert('base128'), 'MISTARGMISTARG!');
+  await select('base128', 'option-variant', 'auto');
+  await select('base128', 'direction', 'encode');
+  await select('base128', 'direction', 'decode');
+  assert.equal(await field('base128', 'option-variant').inputValue(), 'auto');
+  await open('ecoji', 'decode');
+  assert.equal(await field('ecoji', 'option-version').inputValue(), 'auto');
+  await select('ecoji', 'direction', 'encode');
+  await select('ecoji', 'source', 'text');
+  await field('ecoji', 'input').fill('迷雾');
+  await convert('ecoji');
+  await field('ecoji', 'use').click();
+  assert.equal(await field('ecoji', 'option-version').inputValue(), '2');
+  assert.equal(await convert('ecoji'), '迷雾');
+  await field('ecoji', 'clear').click();
+  assert.equal(await field('ecoji', 'option-version').inputValue(), 'auto');
   await open('base16384', 'encode');
   await field('base16384', 'file').setInputFiles({
     name: 'all.bin',
@@ -621,6 +704,30 @@ async function keys() {
     await page.locator('#panel-' + id + ' [data-puzzle-key="' + key + '"]').click();
     assert.equal(await convert(id), expected);
   }
+  await open('dni', 'decode');
+  await field('dni', 'input').fill('1 2');
+  assert.equal(await convert('dni'), '27');
+  await page.locator('#panel-dni [data-puzzle-key="3"]').click();
+  assert.equal(await convert('dni'), '678');
+  await open('fez', 'encode');
+  for (const [mode, text, expected] of [
+    ['moves', '上右下', '上右'],
+    ['numbers', '0,10,3', '0,10'],
+    ['letters', '[K/Q][U/V]', '[K/Q]'],
+  ]) {
+    await select('fez', 'option-fezSet', mode);
+    await field('fez', 'input').fill(text);
+    await convert('fez');
+    await page.locator('#panel-fez').getByRole('button', { name: '撤回末格' }).click();
+    assert.equal(await field('fez', 'input').inputValue(), expected);
+    assert.ok(await field('fez', 'save').isDisabled());
+    await convert('fez');
+  }
+  await open('trunic', 'encode');
+  await field('trunic', 'input').fill('/s/');
+  await convert('trunic');
+  await field('trunic', 'use').click();
+  assert.equal(await convert('trunic'), 's');
   await open('trunic', 'decode');
   await field('trunic', 'clear').click();
   const rune = page.locator('#panel-trunic');

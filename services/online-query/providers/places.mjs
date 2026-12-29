@@ -146,9 +146,9 @@ async function execute(parameters, ctx) {
         ? [row.province_name, row.city_name, row.area_name, row.place_type]
             .filter(Boolean)
             .join(' · ')
-        : row.count === undefined
+        : p.mode === 'divisions'
           ? '行政区划层级；包含接口返回的全部子级'
-          : `数量：${row.count}`,
+          : `地名数量：${String(row.count ?? '').trim() || '原站未提供'}`,
     fields: row,
     sourceURL,
     ...(p.mode === 'search' && typeof row.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(row.id)

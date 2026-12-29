@@ -17,6 +17,13 @@ import {
   resolveCapability,
 } from '../public/capabilities/registry.js';
 import { classifyCatalogue } from '../public/chef-tools/catalog.js';
+import {
+  NATIVE_TASKS,
+  appendNativePages,
+  collectNativeTasks,
+} from '../public/capabilities/native-catalog.js';
+import { nativeEntry } from '../public/capabilities/native-entries.js';
+import { indexEntry } from '../public/capabilities/registry-index.js';
 import { LANGUAGES } from '../public/coderunner/model.js';
 import { TYPES } from '../public/round3/board-model.js';
 import { matchesSearch } from '../public/tool-search.js';
@@ -27,6 +34,98 @@ const catalogue = JSON.parse(
   await readFile(new URL('../public/vendor/cyberchef/catalogue.json', import.meta.url), 'utf8'),
 );
 const registry = createRegistry(catalogue);
+
+test('单条原生声明生成页面、搜索和打开目标，共用面板的成员保持独立选择', () => {
+  const task = { id: 'fixture', title: '示例工具', group: 'maths', aliases: ['测试入口'] };
+  const controls = [{ selector: '#fixture-mode', value: 'detail', event: 'change' }];
+  const tasks = collectNativeTasks([
+    { id: 'detail', title: '示例详情', group: 'maths', open: { route: 'fixture', controls } },
+    task,
+  ]);
+  const section = { id: 'maths', items: [['existing', '原有页面']] };
+  appendNativePages([section], tasks);
+  assert.deepEqual(section.items, [
+    ['existing', '原有页面'],
+    ['fixture', '示例工具'],
+  ]);
+  const context = {
+    groupMap: new Map([['maths', { category: 'other' }]]),
+    toolMap: new Map(section.items.map(([route, title]) => [route, { route, title }])),
+    operationMap: new Map(),
+  };
+  const entries = tasks.map((item) => indexEntry(nativeEntry(item, context), context));
+  const selected = searchEntries({ entries }, '测试入口')[0];
+  assert.equal(selected.id, 'native:fixture');
+  assert.equal(selected.open.route, 'fixture');
+  assert.equal(selected.category, 'other');
+  assert.deepEqual(entries[0].sourceToolIds, ['fixture']);
+  assert.deepEqual(entries[0].open.controls, controls);
+  assert.equal(entries[0].id, 'native:detail');
+  assert.equal(Object.hasOwn(task, 'open'), false, '不能回写原业务声明');
+});
+
+test('原生声明拒绝重复身份、同组重名、错误别名、未知组和无主打开路径', () => {
+  const task = { id: 'fixture', title: '示例工具', group: 'maths', aliases: ['测试入口'] };
+  const register = (...items) =>
+    appendNativePages([{ id: 'maths', items: [] }], collectNativeTasks(items));
+  assert.throws(() => register(task, task), /标识重复.*fixture/);
+  assert.throws(() => register(task, { ...task, id: 'another' }), /同组重名.*示例工具/);
+  assert.throws(() => register({ ...task, aliases: '别名' }), /搜索别名.*fixture/);
+  assert.throws(() => register({ ...task, group: 'missing' }), /分组未登记.*missing/);
+  assert.throws(() => register({ ...task, open: {} }), /缺少打开路径.*fixture/);
+  assert.throws(() => register({ ...task, open: { route: 'wrong' } }), /打开路径未登记.*wrong/);
+  assert.throws(
+    () =>
+      register(task, {
+        id: 'detail',
+        title: '详情',
+        group: 'maths',
+        open: { route: 'fixture/wrong' },
+      }),
+    /打开路径未登记.*fixture\/wrong/,
+  );
+});
+
+test('全部原生声明在真实目录各有一个入口，专题别名还原其原始页面、控件和搜索词', () => {
+  const nativeMembers = registry.entries
+    .flatMap((entry) => (entry.variants?.length ? entry.variants : [entry]))
+    .filter((entry) => entry.id.startsWith('native:'));
+  const members = new Map(nativeMembers.map((member) => [member.id, member]));
+  assert.equal(members.size, nativeMembers.length);
+  assert.equal(members.size, NATIVE_TASKS.length);
+  for (const task of NATIVE_TASKS) {
+    const id = 'native:' + task.id;
+    const member = members.get(id);
+    assert.ok(member, id);
+    assert.equal(member.title, task.title, id);
+    assert.equal(member.group, task.group, id);
+    assert.deepEqual(member.sourceToolIds, [task.open.route.split('/')[0]], id);
+    assert.ok(
+      task.aliases.every((alias) => member.aliases.includes(alias)),
+      id,
+    );
+    for (const [key, value] of Object.entries(task.open))
+      assert.deepEqual(member.open[key], value, id + ' / ' + key);
+    assert.deepEqual(resolveCapability(registry, id).entry.open, member.open, id);
+  }
+});
+
+test('ZIP 目录、解压和创建入口都指向有实际控件的压缩包工作区', () => {
+  for (const term of [
+    '压缩包目录',
+    '读取压缩包目录',
+    'ZIP结构',
+    '创建 ZIP',
+    'ZIP 打包',
+    '打包并下载 ZIP',
+    '解压 ZIP',
+  ]) {
+    const first = searchEntries(registry, term)[0];
+    assert.equal(first.id, 'op:Unzip', term);
+    assert.equal(first.open.slice, 'archive', term);
+  }
+  assert.equal(searchEntries(registry, '文件识别与字节查看')[0].id, 'native:file');
+});
 test('两组新工具的真实目录、独立科普及双向搜索不会落到泛化能力', async () => {
   const { CODEC_TASKS } = await import('../public/puzzle-codecs/catalog.js');
   const { capabilityRoute } = await import('../public/capabilities/routes.js');
@@ -126,7 +225,80 @@ test('blank incompatible tools cannot erase another input; an adopting owner can
     assert.equal(session.peek(chef).text, '');
   }
 });
+test('拒收文件或特殊输入后，非空历史草稿也不能夺回共用槽，实际编辑可以', async () => {
+  const { createInputSession } = await import('../public/capabilities/input-session.js');
+  const chef = registry.byOperation.get('To Base64'),
+    native = resolveCapability(registry, 'native:ascii').entry;
+  for (const source of [
+    { kind: 'text', source: 'hex', text: '4D495354' },
+    { kind: 'text', source: 'base64', text: 'TUlTVA==' },
+    { kind: 'file', source: 'file', file: new File(['MIST'], 'clue.txt') },
+    { kind: 'bytes', source: 'result', bytes: new TextEncoder().encode('MIST') },
+  ]) {
+    let draft = 'OLD ARG';
+    const session = createInputSession(),
+      original = {
+        getInputModel: () => source,
+        adoptInput: () => assert.fail('重复回放会清除原结果'),
+      },
+      other = { getInput: () => draft, adoptInput: () => false };
+    session.capture(native, other);
+    session.capture(chef, original);
+    assert.equal(session.adopt(native, other), false);
+    assert.equal(session.capture(native, other), false);
+    assert.deepEqual(session.peek(chef), source);
+    assert.equal(session.adopt(chef, original), true);
+    session.adopt(native, other);
+    draft = 'NEW ARG';
+    assert.equal(session.capture(native, other), true);
+    assert.equal(session.peek(chef).text, draft);
+    draft = '';
+    assert.equal(session.capture(native, other), true);
+    assert.equal(session.peek(chef).text, '');
+  }
+});
 const entry = (id) => registry.byId.get(id);
+test('迁移备份只能在确认后跳过真实的未解锁项，畸形查询和未知 ID 仍然拒绝', async () => {
+  const { createPreferenceTargets } = await import('../public/capabilities/preference-targets.js');
+  const locked = createPreferenceTargets(createRegistry(catalogue, { includeLocked: false }));
+  const fresh = await import('../public/preferences.js?locked-backup');
+  const original = { document: globalThis.document, localStorage: globalThis.localStorage };
+  const storage = new Map();
+  globalThis.document = { documentElement: { dataset: {} }, dispatchEvent() {} };
+  globalThis.localStorage = {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+  };
+  try {
+    const link = 'analysis?task=native%3Acipher-detect';
+    fresh.configurePreferenceTargets(locked);
+    const data = {
+      format: 'arg-tool-preferences',
+      version: 2,
+      preferences: { theme: 'pine', startPage: link },
+      favorites: ['image', link],
+    };
+    const text = JSON.stringify(data);
+    assert.deepEqual(fresh.parsePreferencesBackup(text).locked, { startPage: true, favorites: 1 });
+    assert.throws(() => fresh.importPreferences(text), /尚未解锁/);
+    assert.equal(storage.size, 0);
+    assert.ok(fresh.importPreferences(text, { skipLocked: true }));
+    assert.equal(fresh.getPreferences().startPage, 'home');
+    assert.equal(fresh.getPreferences().theme, 'pine');
+    assert.deepEqual([...fresh.favorites()], [locked.resolve('image').route]);
+    assert.ok(!fresh.exportPreferences().includes('cipher-detect'));
+    for (const bad of [link + '&key=secret', link + '&task=native%3Aascii', 'not-real']) {
+      const value = JSON.stringify({ ...data, favorites: [bad] });
+      assert.throws(() => fresh.importPreferences(value, { skipLocked: true }), /无效工具/);
+    }
+    fresh.configurePreferenceTargets(createPreferenceTargets(registry));
+    assert.ok(fresh.importPreferences(text));
+    assert.equal(fresh.initialRoute(), link);
+    assert.ok(fresh.favorites().has(link));
+  } finally {
+    Object.assign(globalThis, original);
+  }
+});
 const resolved = (id) => resolveCapability(registry, id).entry;
 const classified = classifyCatalogue(catalogue);
 
@@ -404,6 +576,74 @@ test('capabilities: inverse pairs remain named tasks and retain exact engine ope
   }
 });
 
+test('搜索在中英文动词前置和后置时均保留真实算法，短数字名称不误跳到近似工具', () => {
+  for (const [terms, id, op] of [
+    [
+      ['Base64解码', '解码Base64', 'base64 decode', 'Decode Base 64', '解码 Ｂａｓｅ６４'],
+      'topic:base-family',
+      'From Base64',
+    ],
+    [['Base58 encode', '编码Base58'], 'topic:base-family', 'To Base58'],
+    [['解码URL', 'decode URL'], 'topic:text-escapes', 'URL Decode'],
+    [['A1Z26 Decode', '解码A1Z26'], 'native:a1z26', 'A1Z26 Cipher Decode'],
+    [['SHA1'], 'topic:hash-digests', 'SHA1'],
+    [['MD5'], 'topic:hash-digests', 'MD5'],
+    [['日历'], 'native:calendar'],
+    [['地理坐标', '地理 坐标'], 'native:coordinates'],
+    [['货币换算', '汇率换算'], 'native:units-currency'],
+  ]) {
+    for (const term of terms) {
+      const [hit] = searchEntries(registry, term);
+      assert.equal(hit?.id, id, term);
+      assert.equal(hit.preferredOperation, op, term);
+    }
+  }
+  for (const [terms, id, field, value, selector, expected] of [
+    [
+      ['sha256', 'sha-256', 'SHA 256'],
+      'native:file-batch',
+      'preferredDirection',
+      'sha256',
+      '#file-batch-operation',
+      'sha256',
+    ],
+    [
+      ['提取音频', '音频提取', '视频提取音频', '提取 音频'],
+      'topic:video',
+      'preferredVariant',
+      'native:video-audio',
+      '#video-mode',
+      'audio',
+    ],
+    [
+      ['PDF提取文字', '提取 PDF 文字', 'pdf 提取文本', 'PDF 文字提取', 'pdf提取图片'],
+      'native:forensics-pdfinfo',
+      'preferredDirection',
+      'extract',
+      '#pdfinfo-operation',
+      'extract',
+    ],
+  ]) {
+    for (const term of terms) {
+      const [hit] = searchEntries(registry, term);
+      assert.equal(hit?.id, id, term);
+      assert.equal(hit[field], value, term);
+      const { entry, direction } = resolveCapability(
+        registry,
+        id,
+        undefined,
+        hit.preferredDirection,
+        hit.preferredVariant,
+      );
+      const controls =
+        entry.open.nativeDirections?.find((item) => item.id === direction)?.controls ||
+        entry.open.controls;
+      assert.equal(controls.find((c) => c.selector === selector)?.value, expected, term);
+    }
+  }
+  assert.deepEqual(searchEntries(registry, 'SHA257'), []);
+  assert.equal(entry('topic:base-family').preferredOperation, undefined);
+});
 test('capabilities: shared search selects an explicit direction without duplicating or mutating families', () => {
   for (const [query, id, operation] of [
     ['From Base64', 'topic:base-family', 'From Base64'],

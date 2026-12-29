@@ -720,3 +720,9 @@
   visibility: hidden;
   pointer-events: none;
 }
+/* In Chromium a single skipped details box can stall selection in an unrelated
+   long textarea. Keep summaries and open panels intact. Restore the native
+   closed box on blur, before the summary takes focus and starts its transition. */
+.site-ui.workbench-app:has(textarea:focus) details:not([open])::details-content {
+  display: none;
+}

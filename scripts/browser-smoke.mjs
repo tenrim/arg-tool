@@ -663,12 +663,25 @@ try {
     null,
     { timeout: 90000 },
   );
+  await page.waitForFunction(() => {
+    const [panel, query] = location.hash.split('?');
+    return panel === '#cyberchef' && new URLSearchParams(query).get('task') === 'native:cyberchef';
+  });
+  assert.equal(
+    await page
+      .locator('#panel-cyberchef:visible [data-current-capability]')
+      .getAttribute('data-current-capability'),
+    'native:cyberchef',
+    'The old pipeline link opens the complete recipe editor',
+  );
+  await page.goto('https://arg-tools.test/#basics/unknown');
   await page.waitForFunction(() => location.hash === '#browse');
   assert.equal(
     new URL(page.url()).hash,
     '#browse',
-    'Retired aggregate links lead to the tool directory',
+    'Unmapped aggregate links lead to the tool directory',
   );
+  assert.ok(await page.locator('#panel-browse').isVisible());
   await go(page, 'cyberchef');
 
   await page.evaluate(() => document.fonts.ready);

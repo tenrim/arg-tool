@@ -11,11 +11,11 @@ import {
 } from '../ui/index.js';
 import { input, choose, field, grid, today, textRows } from './view-helpers.js';
 import { workspace } from './form.js';
-import { countdown } from './dates.js';
+import { countdown, integer } from './dates.js';
 import { timeClient } from './time-client.js';
 import { zonePicker } from './timezone-picker.js';
 const localStamp = (seconds) =>
-  new Date(seconds * 1000).toISOString().slice(0, 19).replace('T', ' ');
+  new Date(seconds * 1000).toISOString().split('.')[0].replace('T', ' ');
 function timeFields(id) {
   const zone = zonePicker(id + '-zone'),
     date = input(id + '-datetime', today() + 'T09:00', 'datetime-local', { step: 1 }),
@@ -124,7 +124,7 @@ export function mountMeeting(main) {
         zone: f.zone.select.value,
         dateTime: f.date.value,
         choice: f.choice.value,
-        duration: Number(duration.value),
+        duration: integer(duration.value, '会议时长（分钟）', 1, 1440),
         search: search.checked,
         participants: places.map((p) => ({
           zone: p.zone.select.value,

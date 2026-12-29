@@ -342,6 +342,8 @@ export function mountAtlas(main) {
               click: () => {
                 query.value = '';
                 filters.composerId.value = record.composerId;
+                filters.genre.value = '';
+                filters.epoch.value = '';
                 page = 0;
                 execute();
               },

@@ -50,6 +50,88 @@ export function mountGraphicSources(panels) {
     },
   );
 }
+
+// Several projects share the same bundled notice. Keep one read only while
+// it has open viewers, and let the last viewer cancel any unfinished download.
+const openNotices = new Map();
+function readNotice(path, signal) {
+  let notice = openNotices.get(path);
+  if (!notice) {
+    const controller = new AbortController();
+    const text = fetch(new URL('./' + path, import.meta.url), { signal: controller.signal }).then(
+      (response) => {
+        if (!response.ok) throw Error('许可文件读取失败。');
+        return response.text();
+      },
+    );
+    notice = { controller, text, readers: 0 };
+    openNotices.set(path, notice);
+    text.catch(() => {
+      if (openNotices.get(path) === notice) openNotices.delete(path);
+    });
+  }
+  notice.readers++;
+  signal.addEventListener(
+    'abort',
+    () => {
+      if (--notice.readers) return;
+      if (openNotices.get(path) === notice) openNotices.delete(path);
+      notice.controller.abort();
+    },
+    { once: true },
+  );
+  return notice.text;
+}
+
+function noticeText(text) {
+  if (text.length < 128 * 1024) return element('pre', text);
+  // Leave every character in the same pre for selection and browser find.
+  // Whole lines let the browser skip layout of offscreen sections independently.
+  const pre = element('pre');
+  for (let start = 0; start < text.length;) {
+    let end = start,
+      lines = 0;
+    while (lines < 512 && end < text.length) {
+      const newline = text.indexOf('\n', end);
+      end = newline < 0 ? text.length : newline + 1;
+      lines++;
+    }
+    const part = element('span', text.slice(start, end), 'notice-section');
+    part.style.setProperty('--notice-height', lines + 'lh');
+    pre.append(part);
+    start = end;
+  }
+  return pre;
+}
+
+function bindNotices(details, body, render) {
+  let controller;
+  const release = () => {
+    controller?.abort();
+    controller = undefined;
+    body.replaceChildren();
+  };
+  details.addEventListener('toggle', () => {
+    if (!details.open) return release();
+    if (controller || !details.isConnected) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    const parent = details.parentElement.closest('details');
+    parent?.addEventListener(
+      'toggle',
+      () => {
+        if (!parent.open) {
+          details.open = false;
+          release();
+        }
+      },
+      { signal },
+    );
+    render(signal);
+  });
+  onDisconnect(details, release);
+}
+
 function appendNoticeDisclosure(row, project) {
   if (
     [...row.querySelectorAll(':scope>.project-notices')].some(
@@ -60,43 +142,39 @@ function appendNoticeDisclosure(row, project) {
   const details = element('details', undefined, 'project-notices'),
     summary = element('summary', `查看许可与声明原文（${project.notices.length} 份）`),
     list = element('ul'),
-    controller = new AbortController();
+    selected = new Set();
   details.dataset.projectNotices = project.url;
   details.append(summary, list);
-  let ready = false;
-  details.addEventListener('toggle', () => {
-    if (!details.open || ready) return;
-    ready = true;
+  bindNotices(details, list, (signal) => {
     for (const path of project.notices) {
       const item = element('li'),
         link = element('a', path.split('/').pop());
       link.dataset.projectNotice = path;
       link.href = new URL('./' + path, import.meta.url);
-      let loading = false,
-        loaded = false,
-        body;
-      link.addEventListener('click', async (event) => {
-        event.preventDefault();
-        if (loading || loaded || controller.signal.aborted) return;
-        loading = true;
-        body?.remove();
-        body = element('p', '正在读取许可原文…');
-        item.append(body);
+      let pending = false;
+      const show = async () => {
+        if (pending || signal.aborted || item.querySelector('pre')) return;
+        pending = true;
+        selected.add(path);
+        const status = element('p', '正在读取许可原文…');
+        item.querySelector('p')?.remove();
+        item.append(status);
         try {
-          const response = await fetch(link.href, { signal: controller.signal });
-          if (!response.ok) throw Error('读取失败，可再次点击重试。');
-          const text = await response.text();
-          if (controller.signal.aborted) return;
-          body.replaceWith(element('pre', text));
-          loaded = true;
-        } catch (error) {
-          if (!controller.signal.aborted) body.textContent = error.message;
+          const text = await readNotice(path, signal);
+          if (!signal.aborted && details.open) status.replaceWith(noticeText(text));
+        } catch {
+          if (!signal.aborted) status.textContent = '读取失败，可再次点击重试。';
         } finally {
-          loading = false;
+          pending = false;
         }
+      };
+      link.addEventListener('click', (event) => {
+        event.preventDefault();
+        show();
       });
       item.append(link);
       list.append(item);
+      if (selected.has(path)) show();
     }
     const archive = sourceArchiveLink(project);
     if (archive) {
@@ -105,7 +183,6 @@ function appendNoticeDisclosure(row, project) {
       list.append(item);
     }
   });
-  onDisconnect(details, () => controller.abort());
   row.append(details);
 }
 // Live units and the two Braille input views retain the same actual engines;
@@ -330,31 +407,17 @@ export function* projectSourceSteps(main) {
       summary = element('summary', `查看许可原文（${project.notices.length} 份）`),
       body = element('div');
     details.append(summary, body);
-    let loaded = false,
-      loading = false;
-    details.addEventListener('toggle', async () => {
-      if (!details.open || loaded || loading) return;
-      loading = true;
+    bindNotices(details, body, async (signal) => {
       body.replaceChildren(element('p', '正在读取随站点提供的许可文件…'));
       try {
-        const notices = await Promise.all(
-          project.notices.map(async (path) => {
-            const response = await fetch(new URL('./' + path, import.meta.url));
-            if (!response.ok) throw Error('许可文件读取失败，请收起后重新展开。');
-            return { path, text: await response.text() };
-          }),
-        );
+        const texts = await Promise.all(project.notices.map((path) => readNotice(path, signal)));
+        if (signal.aborted || !details.open) return;
         body.replaceChildren();
-        for (const notice of notices)
-          body.append(
-            element('p', notice.path.split('/').pop(), 'micro-label'),
-            element('pre', notice.text),
-          );
-        loaded = true;
-      } catch (error) {
-        body.replaceChildren(element('p', error.message));
-      } finally {
-        loading = false;
+        for (const [index, path] of project.notices.entries())
+          body.append(element('p', path.split('/').pop(), 'micro-label'), noticeText(texts[index]));
+      } catch {
+        if (!signal.aborted)
+          body.replaceChildren(element('p', '许可文件读取失败，请收起后重新展开。'));
       }
     });
     const archive = sourceArchiveLink(project);

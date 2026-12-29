@@ -32,6 +32,7 @@ export function mountElements(host) {
   limit.node.step = '1';
   const view = ConversionWorkbench({
     id,
+    inputLimit: { codeUnits: 8 * 1024 * 1024 },
     settings: [
       mode.field,
       dictionary.field,
@@ -43,7 +44,6 @@ export function mountElements(host) {
     ],
     inputLabel: '文字（拆分）／自定义词表（筛词，可留空）',
   });
-  view.input.maxLength = 8 * 1024 * 1024;
   const p = panel(host, id, '元素符号拼词', view.root);
   let current = null,
     wordPageOffset = 0;

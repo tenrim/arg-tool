@@ -5,7 +5,7 @@ import { mountVideo } from './video/index.js';
 import { download } from './hunt-tools.js';
 import { resultRecording, canvasRecord } from './result-recording.js';
 const $ = (id) => document.getElementById(id);
-export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
+export function initHuntMedia(ui, getImage, getAudio, { beginBarcode, drawImage } = {}) {
   const { button, status, action } = ui;
   uiInsert(
     document.querySelector('#inspect-controls'),
@@ -58,12 +58,12 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       barcode ||= import('./barcode-reader.js');
       const { scanBarcodes } = await barcode;
       if (!current()) return;
-      const input =
-        $('image-analysis-source').value === 'view'
-          ? $('image-canvas')
-              .getContext('2d')
-              .getImageData(0, 0, $('image-canvas').width, $('image-canvas').height)
-          : new ImageData(new Uint8ClampedArray(image.pixels), image.width, image.height);
+      const source = getImage($('image-analysis-source').value);
+      const input = new ImageData(
+        new Uint8ClampedArray(source.pixels),
+        source.width,
+        source.height,
+      );
       const rows = await scanBarcodes(input);
       if (!current()) return;
       if (
@@ -113,13 +113,7 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
         return;
       }
       $('stereo-shift').value = data.shift;
-      document.dispatchEvent(new Event('arg:imageviewchange'));
-      const canvas = $('image-canvas');
-      canvas.width = image.width;
-      canvas.height = image.height;
-      canvas
-        .getContext('2d')
-        .putImageData(new ImageData(data.pixels, image.width, image.height), 0, 0);
+      drawImage(data.pixels, image.width, image.height);
       $('image-status').textContent = `立体图差分 · 水平位移 ${data.shift} 像素`;
     };
     w.onerror = () => {
@@ -146,12 +140,16 @@ export function initHuntMedia(ui, getImage, getAudio, { beginBarcode } = {}) {
       <div class="button-row wrap">${button('sstv-run', '解码 SSTV')}<button id="sstv-stop" disabled>停止</button><button id="sstv-download" disabled>下载图片</button></div>
     </div>
     <p class="hint" id="sstv-hint"></p>
-    ${status('sstv-status')}<canvas id="sstv-canvas" width="320" height="240" hidden aria-label="SSTV 解码图片"></canvas></div>`,
+    ${status('sstv-status')}<canvas id="sstv-canvas" width="320" height="240" hidden aria-label="SSTV 解码图片"></canvas>
+    <details class="sstv-references"><summary>制式与行时序参考</summary>
+      <p><a href="https://www.sstv-handbook.com/download/sstv-handbook.pdf" target="_blank" rel="noopener noreferrer">SSTV Handbook（第 4、5 章，PDF）</a>
+      · <a href="https://jbdubbs.github.io/QSSTV-Experimental/pages/sstv-modes.html" target="_blank" rel="noopener noreferrer">QSSTV 制式表</a></p>
+    </details></div>`,
   );
   uiInsert(
     document.querySelector('#panel-audio .tool-provenance ul'),
     'beforeend',
-    '<li><a href="https://github.com/Equinoxis/sstv-decoder" target="_blank" rel="noopener noreferrer">SSTV Decoder</a><span>经典制式时序 · MIT</span></li><li><a href="https://www.sstv-handbook.com/download/sstv-handbook.pdf" target="_blank" rel="noopener noreferrer">SSTV Handbook</a> · <a href="https://jbdubbs.github.io/QSSTV-Experimental/pages/sstv-modes.html" target="_blank" rel="noopener noreferrer">QSSTV</a><span>制式与行时序参考</span></li>',
+    '<li><a href="https://github.com/Equinoxis/sstv-decoder" target="_blank" rel="noopener noreferrer">SSTV Decoder</a><span>经典制式时序 · MIT</span></li>',
   );
   const sstvRecording = resultRecording({
     id: 'sstv-result',

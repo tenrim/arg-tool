@@ -93,6 +93,7 @@ test('places administration preserves whole nested tree and all four statistics 
     ctx({ data: tree, status: 200, total: 1 }),
   );
   assert.deepEqual(result.records[0].fields, tree);
+  assert.match(result.records[0].summary, /行政区划层级/);
   for (const mode of [
     'same-name-region',
     'same-name-type',
@@ -108,6 +109,37 @@ test('places administration preserves whole nested tree and all four statistics 
     );
     assert.deepEqual(r.records[0].fields, row);
     assert.equal(r.records[0].fields.count, 3);
+  }
+});
+test('place statistics retain a real zero and never label an absent count as a division', async () => {
+  const data = [
+    { code: '11', count: 0 },
+    { code: '12', count: null },
+    { code: '13' },
+    { code: '14', count: ' ' },
+    { code: '15', count: 8 },
+  ];
+  for (const mode of [
+    'same-name-region',
+    'same-name-type',
+    'same-pinyin-region',
+    'same-pinyin-type',
+  ]) {
+    const result = await provider.execute({ mode, name: '示例', distCode: '11' }, ctx({ data }));
+    assert.deepEqual(
+      result.records.map((row) => row.summary),
+      [
+        '地名数量：0',
+        '地名数量：原站未提供',
+        '地名数量：原站未提供',
+        '地名数量：原站未提供',
+        '地名数量：8',
+      ],
+    );
+    assert.deepEqual(
+      result.records.map((row) => row.fields),
+      data,
+    );
   }
 });
 test('places distinguishes upstream errors from empty results', async () => {
